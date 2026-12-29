@@ -10,24 +10,24 @@ import { explode, grips, moveGrip, rotation, scaling, stretch, transform, trimAt
 import { plot } from '../src/core/plot';
 import { Runner } from '../src/core/runner';
 
-const run = () => { const h = new Runner(new Doc()), errs: string[] = []; h.register(COMMANDS); h.log = (s, e) => { if (e) errs.push(s); }; return Object.assign(h, { errs, go: (...a: string[]) => a.forEach(s => h.submit(s)) }); };
+const run = () => { const h = new Runner(new Doc()), errs: string[] = []; h.register(COMMANDS); h.log = (s, e) => { if (e) errs.push(s); }; return Object.assign(h, { errs, cmd: (...a: string[]) => a.forEach(s => h.submit(s)) }); };
 const tri: WipeS = { type: 'wipe', v: [pt(0, 0), pt(10, 0), pt(5, 8)] };
 const wipes = (d: Doc) => d.list().filter((e): e is Entity & WipeS => e.type === 'wipe');
 
 test('vẽ theo điểm, lùi điểm, khép kín', () => {
-  const h = run(); h.go('WIPEOUT', '0,0', '10,0', '99,99', 'U', '5,8', ''); expect(wipes(h.doc).map(e => e.v)).toEqual([tri.v]);
-  h.go('WIPEOUT', '0,0', '1,0', ''); expect(h.errs).toHaveLength(1); expect(wipes(h.doc)).toHaveLength(1);
+  const h = run(); h.cmd('WIPEOUT', '0,0', '10,0', '99,99', 'U', '5,8', ''); expect(wipes(h.doc).map(e => e.v)).toEqual([tri.v]);
+  h.cmd('WIPEOUT', '0,0', '1,0', ''); expect(h.errs).toHaveLength(1); expect(wipes(h.doc)).toHaveLength(1);
 });
 test('lấy từ đa tuyến kín, chọn xóa hoặc giữ; đa tuyến hở hoặc có cung bị từ chối', () => {
   const h = run(), a = h.doc.add(poly([pt(0, 0), pt(9, 0), pt(9, 9)], true)), b = h.doc.add(poly([pt(20, 0), pt(29, 0), pt(29, 9)]));
-  h.go('WIPEOUT', 'P'); h.pick(a, pt(4, 0)); h.go(''); expect(h.doc.get(a)).toBeTruthy(); expect(wipes(h.doc)).toHaveLength(1);
-  h.go('WIPEOUT', ''); h.pick(a, pt(4, 0)); h.go('Y'); expect(h.doc.get(a)).toBeUndefined(); expect(wipes(h.doc)).toHaveLength(2);
-  h.go('WIPEOUT', 'P'); h.pick(b, pt(24, 0)); expect(h.errs).toHaveLength(1);
+  h.cmd('WIPEOUT', 'P'); h.pick(a, pt(4, 0)); h.cmd(''); expect(h.doc.get(a)).toBeTruthy(); expect(wipes(h.doc)).toHaveLength(1);
+  h.cmd('WIPEOUT', ''); h.pick(a, pt(4, 0)); h.cmd('Y'); expect(h.doc.get(a)).toBeUndefined(); expect(wipes(h.doc)).toHaveLength(2);
+  h.cmd('WIPEOUT', 'P'); h.pick(b, pt(24, 0)); expect(h.errs).toHaveLength(1);
 });
 test('chỉ chọn được bằng khung; khung ẩn thì không', () => {
   const h = run(), id = h.doc.add(tri); expect(h.hit(pt(5, 0.1), 0.5)?.id).toBe(id); expect(h.hit(pt(5, 3), 0.5)).toBeNull();
-  h.go('WIPEOUT', 'F', '0'); expect(h.doc.wipeFrame).toBe(0); expect(h.hit(pt(5, 0.1), 0.5)).toBeNull(); expect(h.hits(pt(5, 0.1), 0.5)).toEqual([]);
-  h.go('WIPEOUTFRAME', '2'); expect(h.doc.wipeFrame).toBe(2); h.doc.undo(); expect(h.doc.wipeFrame).toBe(0);
+  h.cmd('WIPEOUT', 'F', '0'); expect(h.doc.wipeFrame).toBe(0); expect(h.hit(pt(5, 0.1), 0.5)).toBeNull(); expect(h.hits(pt(5, 0.1), 0.5)).toEqual([]);
+  h.cmd('WIPEOUTFRAME', '2'); expect(h.doc.wipeFrame).toBe(2); h.doc.undo(); expect(h.doc.wipeFrame).toBe(0);
 });
 test('dời, xoay, tỷ lệ, kéo giãn, nắm đỉnh, xén khung', () => {
   const r = transform(transform(tri, rotation(pt(0, 0), Math.PI / 2)), scaling(pt(0, 0), 2)) as WipeS; expect(r.v[1].x).toBeCloseTo(0); expect(r.v[1].y).toBeCloseTo(20);
@@ -56,5 +56,20 @@ test('lưới card đồ họa: khung có dấu riêng, vùng che nằm trong re
   expect(mesh.rest).toEqual([e]); expect(mesh.seg.length).toBe(18); expect(looks).toMatchObject([{ wipe: true }]);
 });
 test('chép và dán, hoàn tác', () => {
-  const h = run(), id = h.doc.add(tri); h.sel = new Set([id]); h.go('COPY', '0,0', '20,0', ''); expect(wipes(h.doc)).toHaveLength(2); h.undo(); expect(wipes(h.doc)).toHaveLength(1);
+  const h = run(), id = h.doc.add(tri); h.sel = new Set([id]); h.cmd('COPY', '0,0', '20,0', ''); expect(wipes(h.doc)).toHaveLength(2); h.undo(); expect(wipes(h.doc)).toHaveLength(1);
+});
+test('DXF khai báo đúng số đối tượng của từng lớp: khai 0 thì AutoCAD biến chúng thành proxy', () => {
+  const classes = (d: Doc) => { const s = writeDxf(d).split('\r\n'), n: Record<string, number> = {}, out: Record<string, string> = {}; let c = ''; const at = s.indexOf('ENTITIES') > 0 ? s.indexOf('TABLES') : 0;
+    for (let i = 0; i < at; i += 2) if (s[i] === '0') c = s[i + 1] === 'CLASS' ? '?' : ''; else if (c === '?' && s[i] === '1') c = s[i + 1]; else if (c && s[i] === '91') out[c] = s[i + 1];
+    for (let i = at + 1; i < s.length; i += 2) if (s[i] === '0') n[s[i + 1]] = (n[s[i + 1]] ?? 0) + 1;
+    for (const k in out) expect([k, out[k]]).toEqual([k, String(n[k] ?? 0)]); return out; };
+  const h = run(), d = h.doc; d.add(tri); d.defineBlock({ name: 'CHE', base: pt(0, 0), ents: [{ ...tri, id: 1, layer: '0' }] as Entity[] }); h.cmd('LAYOUT', 'N', 'Giay'); h.cmd('WIPEOUT', '10,10', '20,10', '20,20', '');
+  expect(d.tab).not.toBe(0); expect(classes(d)).toEqual({ WIPEOUT: '3', WIPEOUTVARIABLES: '1' });
+  const e = new Doc(); e.setWipeFrame(0); expect(classes(e)).toEqual({ WIPEOUT: '0', WIPEOUTVARIABLES: '1' });
+  const g = run(); g.cmd('MLEADER', '0,0', '10,10', 'ghi chú'); g.cmd('MLEADER', '0,0', '10,20', ''); const t = classes(g.doc); expect(t.MULTILEADER).toBe('2'); expect(Number(t.MLEADERSTYLE)).toBeGreaterThan(0);
+});
+test('MLEADER mới: chữ gõ ngay tại chỗ, để trống thì chỉ có mũi tên', () => {
+  const h = run(); h.cmd('MLEADER', '0,0', '10,10'); const r = h.req!; if (r.kind !== 'text') throw new Error(r.kind);
+  expect(r.at).toMatchObject({ s: '', ha: 0 }); expect(r.ghost).toHaveLength(1); h.cmd('A\\PB'); const e = h.doc.list()[0]; expect(e).toMatchObject({ type: 'leader', text: { s: 'A\nB', p: r.at!.p, h: r.at!.h } });
+  h.cmd('MLEADER', '0,0', '10,20', ''); expect(h.doc.list()).toHaveLength(2); expect(h.doc.list()[1]).not.toHaveProperty('text');
 });

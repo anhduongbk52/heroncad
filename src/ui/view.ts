@@ -75,12 +75,14 @@ export class View {
   static editing?: number;
   theme: Theme = THEMES.dark;
   scale = 4; ox = 60; oy = 0; w = 1; h = 1;
+  /** Góc trên bên trái của khung vẽ trong cửa sổ. */
+  private x = 0; private y = 0;
   private past: [number, number, number][] = [];
   toS = (p: Pt) => pt(p.x * this.scale + this.ox, this.oy - p.y * this.scale);
   toW = (p: Pt) => pt((p.x - this.ox) / this.scale, (this.oy - p.y) / this.scale);
   /** Tab và khung nhìn mà khung vẽ đang theo. Khi làm việc trong khung nhìn, scale/ox/oy là của mô hình còn paper là của tờ giấy. */
   private tab = 0; private port?: Vp; private paper: Map3 | null = null;
-  private tabs = new Map<number, Map3 & { h: number }>();
+  private tabs = new Map<number, Map3 & { x: number; y: number }>();
   /** Giới hạn phần cần vẽ, dùng cho hình bên trong khung nhìn. */
   private lim?: Box;
   private get map(): Map3 { return { scale: this.scale, ox: this.ox, oy: this.oy }; }
@@ -94,9 +96,9 @@ export class View {
     const e = doc.port;
     let first = false;
     if (doc.tab !== this.tab) {
-      this.tabs.set(this.tab, { ...(this.paper ?? this.map), h: this.h }); this.tab = doc.tab; this.port = undefined; this.paper = null; this.past = [];
+      this.tabs.set(this.tab, { ...(this.paper ?? this.map), x: this.x, y: this.y }); this.tab = doc.tab; this.port = undefined; this.paper = null; this.past = [];
       const m = this.tabs.get(doc.tab);
-      if (m) this.map = { ...m, oy: m.oy + this.h - m.h }; else first = true;
+      if (m) this.map = { ...m, ox: m.ox + m.x - this.x, oy: m.oy + m.y - this.y }; else first = true;
       if (first && doc.layout) this.fit(sheetOf(doc.layout), 0.94);
     }
     if (e !== this.port) {
@@ -119,13 +121,14 @@ export class View {
   }
   /** Khung nhìn chưa khóa đang làm việc, và vị trí tờ giấy: để dời ảnh cũ cho đúng phần khi kéo. */
   get spot() { return { sheet: this.paper ?? this.map, port: this.port, map: this.map }; }
-  resize(w: number, h: number, keep: boolean) { if (keep) { this.oy += h - this.h; if (this.paper) this.paper = { ...this.paper, oy: this.paper.oy + h - this.h }; } this.w = w; this.h = h; }
+  /** x, y: góc trên bên trái của khung vẽ trong cửa sổ. Khung vẽ đổi cỡ thì hình vẫn đứng yên trên màn hình. */
+  resize(w: number, h: number, keep: boolean, x = 0, y = 0) { const dx = this.x - x, dy = this.y - y; if (keep) { this.ox += dx; this.oy += dy; if (this.paper) this.paper = { ...this.paper, ox: this.paper.ox + dx, oy: this.paper.oy + dy }; } this.w = w; this.h = h; this.x = x; this.y = y; }
   /** Về tab Model của một bản vẽ mới. */
   blank() { this.tab = 0; this.port = undefined; this.paper = null; this.tabs = new Map(); this.past = []; }
   get box(): Box { if (this.lim) return this.lim; const a = this.toW(pt(0, this.h)), b = this.toW(pt(this.w, 0)); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; }
-  /** Trạng thái khung nhìn của một bản vẽ, kèm chiều cao lúc rời đi để bù khi cửa sổ đổi cỡ. */
-  save() { return { ...this.map, h: this.h, past: this.past, tab: this.tab, port: this.port, paper: this.paper, tabs: this.tabs }; }
-  restore(s: ReturnType<View['save']>) { this.scale = s.scale; this.ox = s.ox; this.oy = s.oy + this.h - s.h; this.past = s.past; this.tab = s.tab; this.port = s.port; this.tabs = s.tabs; this.paper = s.paper && { ...s.paper, oy: s.paper.oy + this.h - s.h }; }
+  /** Trạng thái khung nhìn của một bản vẽ, kèm vị trí khung vẽ lúc rời đi để bù khi khung đổi chỗ. */
+  save() { return { ...this.map, x: this.x, y: this.y, past: this.past, tab: this.tab, port: this.port, paper: this.paper, tabs: this.tabs }; }
+  restore(s: ReturnType<View['save']>) { this.scale = s.scale; const dx = s.x - this.x, dy = s.y - this.y; this.ox = s.ox + dx; this.oy = s.oy + dy; this.past = s.past; this.tab = s.tab; this.port = s.port; this.tabs = s.tabs; this.paper = s.paper && { ...s.paper, ox: s.paper.ox + dx, oy: s.paper.oy + dy }; }
   remember() { this.past.push([this.scale, this.ox, this.oy]); if (this.past.length > 50) this.past.shift(); }
   previous() { const p = this.past.pop(); if (p) [this.scale, this.ox, this.oy] = p; }
   zoom(at: Pt, k: number) {

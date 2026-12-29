@@ -9,7 +9,8 @@ import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
 
 type Lead = Entity & LeadS;
-function* note(): G<string> { const a = yield { kind: 'text', msg: tr('Nội dung ghi chú (gõ \\P để xuống dòng)'), def: '' }; return a && 'text' in a ? a.text.trim().replace(/\\P/g, '\n') : ''; }
+/** Hỏi chữ của đường dẫn đi qua ps, gõ ngay tại chỗ chữ sẽ nằm. */
+function* note(h: Runner, ps: Pt[]): G<string> { const { text, ...bare } = make(h, ps, 'x'), a = yield { kind: 'text', msg: tr('Nội dung ghi chú (gõ \\P để xuống dòng)'), def: '', at: { ...text!, s: '' }, ghost: [bare] }; return a && 'text' in a ? a.text.trim().replace(/\\P/g, '\n') : ''; }
 const make = (h: Runner, ps: Pt[], s = '') => mkLead(ps, h.dimH, { s, bare: h.mem.leadBare, curved: h.mem.leadCurve });
 
 /** LEADER: đi qua nhiều điểm rồi nhập chữ. */
@@ -23,7 +24,7 @@ function* cLeader(h: Runner): Cmd {
     if ('opt' in q) { if (q.opt === 'S') m.leadCurve = !m.leadCurve; else if (q.opt === 'A') m.leadBare = !m.leadBare; else { ps.pop(); h.last = ps[ps.length - 1]; } continue; }
     if (isPt(q) && !same(q, ps[ps.length - 1])) ps.push(q);
   }
-  if (ps.length > 1) h.doc.add(make(h, ps, yield* note()));
+  if (ps.length > 1) h.doc.add(make(h, ps, yield* note(h, ps)));
 }
 /** MLEADER: mũi tên, điểm đặt chữ, chữ; thứ tự đổi được như AutoCAD. */
 function* cMleader(h: Runner): Cmd {
@@ -43,7 +44,7 @@ function* cMleader(h: Runner): Cmd {
   const q = yield* askPt(m.leadLand ? tr('Điểm đặt mũi tên') : tr('Điểm đặt đoạn ngang'), { base: from, preview: q => (same(q, from) ? [] : [make(h, order(q))]) });
   if (!isPt(q)) return;
   if (same(q, from)) throw new O.OpError(tr('Hai điểm trùng nhau.'));
-  h.doc.add(make(h, order(q), yield* note()));
+  h.doc.add(make(h, order(q), yield* note(h, order(q))));
 }
 function* pickOption(h: Runner): G<string | null> {
   const a = yield { kind: 'value', msg: tr('Chọn một tùy chọn'), opts: { S: h.mem.leadCurve ? tr('Nét thẳng') : tr('Nét cong'), A: h.mem.leadBare ? tr('Có mũi tên') : tr('Bỏ mũi tên'), H: tr('Cỡ chữ'), X: tr('Xong') } };

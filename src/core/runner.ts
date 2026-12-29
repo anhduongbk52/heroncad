@@ -21,7 +21,7 @@ export type Req =
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
   | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
-  | { kind: 'text'; msg: string; def?: string; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean };
+  | { kind: 'text'; msg: string; def?: string; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
 /** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
 export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */

@@ -122,6 +122,7 @@ function paint() {
   const req = h.req, m = mouse, cur = view.toS(h.cursor);
   if (h.doc.port) { const b = vpBox(h.doc.port), s = view.sheet, a = s.toS(pt(b.x0, b.y1)), z = s.toS(pt(b.x1, b.y0)); oc.strokeStyle = view.theme.ink; oc.lineWidth = 3; oc.setLineDash([]); oc.strokeRect(a.x, a.y, z.x - a.x, z.y - a.y); }
   if (h.show) view.highlight(oc, h.show(1 / view.scale), view.theme.acc, 1.5);
+  if (req?.kind === 'text' && req.ghost) view.highlight(oc, req.ghost.map(s => h.doc.lens(s)), view.theme.acc, 1, [], h.doc);
   if (!inside) { $('dyn').hidden = true; return; }
   if (req?.kind === 'point') {
     if (req.base) {
@@ -393,7 +394,7 @@ function writing() {
   const r = h.req, t = r?.kind === 'text' ? r.at : undefined;
   if (r === lastReq && (writer || !t)) return; writer?.close(); writer = null; View.editing = undefined;
   if (!t || r?.kind !== 'text') return;
-  writer = editText(stage, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { if (s) h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); });
+  writer = editText(stage, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { if (s || r.def === '') h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); });
   View.editing = t.id; draw(true);
 }
 // Bấm ra ngoài ô gõ chữ là xong; cú bấm đó trên bản vẽ không làm gì thêm
@@ -940,7 +941,7 @@ let first = true;
 new ResizeObserver(() => {
   const r = devicePixelRatio || 1, w = stage.clientWidth, H = stage.clientHeight;
   if (!w || !H) return;
-  view.resize(w, H, !first);
+  const at = stage.getBoundingClientRect(); view.resize(w, H, !first, at.x, at.y);
   for (const c of [base, mark, over]) { c.width = Math.round(w * r); c.height = Math.round(H * r); }
   if (first) { first = false; extents(); }
   baseDirty = true; paint();
