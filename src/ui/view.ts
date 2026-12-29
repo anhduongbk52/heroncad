@@ -8,8 +8,12 @@ import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { Face, faceOf } from '../core/style';
 import type { Doc, Vp } from '../core/doc';
+import { Mat, transform } from '../core/ops';
 import { sheetOf, vpBox, vpLoop, vpSees } from '../core/vport';
 import { cssColor } from '../core/color';
+import type { Ghost } from '../core/runner';
+import { Look } from '../core/mesh';
+import { Gpu, Pen, Scene, newScene, theGpu } from './gpu';
 
 export const THEMES = {
   dark: { light: false, bg: '#15191d', minor: '#1c2126', major: '#272e34', ax: '#6b3a3a', ay: '#38603f', ink: '#e4e8eb', acc: '#f2b84b', sel: '#6fb7ff', hover: '#9fcfff', cut: '#ff6b5e', tip: '#2b3238e6', guide: '#6f8f6f' },
@@ -29,6 +33,18 @@ export function canvasTheme(base: 'dark' | 'light', bg: string): Theme {
 type Map3 = { scale: number; ox: number; oy: number };
 const mctx = document.createElement('canvas').getContext('2d')!;
 const cssFont = (f: Face, px: number) => `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${px}px ${f.css}`;
+/** Bản vẽ ít nét hơn số này thì canvas vẽ đủ nhanh. */
+const HEAVY = 1500;
+const rgbs = new Map<string, [number, number, number]>();
+const rgb = (css: string) => { let c = rgbs.get(css); if (!c) { mctx.fillStyle = css; const h = mctx.fillStyle; rgbs.set(css, (c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number])); } return c; };
+const scenes = new WeakMap<Doc, Map<number, Scene>>(), marks = new WeakMap<readonly Entity[], Scene>();
+/** Cảnh của một danh sách không đổi; chọn hết thì dùng lại cảnh của cả bản vẽ. */
+function markScene(g: Gpu, es: readonly Entity[], doc?: Doc): Scene {
+  const s = doc && scenes.get(doc)?.get(doc.space);
+  if (s && es.length === doc.list().length) { g.sync(s, doc.slots(), doc.version); return s; }
+  let m = marks.get(es); if (!m) marks.set(es, (m = newScene()));
+  g.sync(m, es, 0); return m;
+}
 const caps = new Map<Face, number>();
 // AutoCAD lấy chiều cao chữ hoa làm chiều cao chữ, tỷ lệ này mỗi font một khác
 metrics.cap = t => {
@@ -46,6 +62,8 @@ metrics.width = (s, h, t) => {
 };
 
 export class View {
+  /** Cho phép dùng card đồ họa. */
+  static gpu = true;
   theme: Theme = THEMES.dark;
   scale = 4; ox = 60; oy = 0; w = 1; h = 1;
   private past: [number, number, number][] = [];
@@ -218,27 +236,48 @@ export class View {
     }
     return n + this.space(c, doc, { ...o, bare: true }, l.id, doc.ltscale * this.scale, new Map(on));
   }
+  /** Vẽ nét của một cảnh bằng card đồ họa rồi chép vào c, theo đúng vùng cắt và phép xoay đang đặt trên c. */
+  private strokes(g: Gpu, c: CanvasRenderingContext2D, s: Scene, pen: (l: Look) => Pen | undefined, over?: Pen, by?: Mat) {
+    const t = c.getTransform(), m = new DOMMatrix([t.a, t.b, t.c, t.d, t.e, t.f]).multiplySelf(new DOMMatrix([this.scale, 0, 0, -this.scale, this.ox, this.oy]));
+    if (by) m.multiplySelf(new DOMMatrix([by.a, by.b, by.c, by.d, by.e, by.f]));
+    g.draw(s, c.canvas.width, c.canvas.height, m, by ? null : this.box, pen, over);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.drawImage(g.canvas, 0, 0); c.restore();
+  }
   /** Vẽ một không gian. bare: không tô nền, không lưới; dk: số điểm ảnh của một đơn vị mẫu nét. */
   private space(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean; bare?: boolean }, k0: number, dk: number, on?: Map<string, boolean>): number {
     c.setLineDash([]); c.globalAlpha = 1;
     if (!o.bare) { c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h); if (o.grid) this.drawGrid(c); }
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
+    const seen = (n: string) => (on ? on.get(n) ?? true : (layers.get(n) ?? doc.layers[0]).visible && !(k0 ? undefined : doc.port?.frz)?.includes(n));
+    const g = doc.slots(k0).length > HEAVY ? theGpu(View.gpu) : null;
     let key = '', open = false;
     const flush = () => { if (open) { c.stroke(); open = false; } };
     c.lineCap = 'butt'; c.lineJoin = 'round';
     const items: Entity[] = [];
     // Đối tượng nhỏ hơn một điểm ảnh chỉ còn là một chấm; mỗi điểm ảnh chấm một lần là đủ
-    const W = Math.ceil(this.w) + 12, seen = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
-    const tone = (e: Entity) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const W = Math.ceil(this.w) + 12, hit = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
+    const tone = (e: Look) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
     const take = (e: Entity, size: number) => {
-      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if ((on ? on.get(k.layer) ?? true : (layers.get(k.layer) ?? doc.layers[0]).visible) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if (seen(k.layer) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
       const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
-      if (x < -6 || x >= W - 6 || !(i >= 0 && i < seen.length) || seen[i]) return;
-      seen[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
+      if (x < -6 || x >= W - 6 || !(i >= 0 && i < hit.length) || hit[i]) return;
+      hit[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
     };
-    if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
+    if (g) { // card đồ họa vẽ nét; canvas chỉ còn mảng tô (nằm dưới), chữ, kích thước và vài loại lẻ (nằm trên)
+      let all = scenes.get(doc); if (!all) scenes.set(doc, (all = new Map()));
+      let s = all.get(k0); if (!s) all.set(k0, (s = newScene()));
+      g.sync(s, doc.slots(k0), doc.version);
+      const near = s.rest.filter(e => seen(e.layer) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
+      for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e); } }
+      this.strokes(g, c, s, l => {
+        if (!seen(l.layer) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
+        const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : (l.ltype === 'BYBLOCK' ? undefined : l.ltype) ?? y.ltype;
+        return { rgb: rgb(tone(l)), w: (o.lw && y.lw > 0 ? Math.max(1, y.lw * 0.0378) : 1) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
+      });
+      for (const e of near) if (e.type !== 'hatch') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
+    } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     for (const e of items) {
       const l = layers.get(e.layer) ?? doc.layers[0];
@@ -280,9 +319,27 @@ export class View {
     c.strokeStyle = this.theme.ay; c.beginPath(); c.moveTo(o.x, 0); c.lineTo(o.x, this.h); c.stroke();
   }
   /** Phủ màu các đối tượng (đang chọn, xem trước...). */
-  highlight(c: CanvasRenderingContext2D, es: (Entity | Shape)[], color: string, width: number, dash: number[] = []) {
+  highlight(c: CanvasRenderingContext2D, es: readonly (Entity | Shape | Ghost)[], color: string, width: number, dash: number[] = [], doc?: Doc) {
     c.strokeStyle = c.fillStyle = color; c.lineWidth = width;
-    for (const e of es) { if (!overlap(bbox(e), this.box, 5 / this.scale)) continue; c.setLineDash(dash); this.shape(c, e); }
+    const g = es.length > 400 || es.some(e => e.type === 'ghost') ? theGpu(View.gpu) : null;
+    if (g && es.length > 400) { this.crowd(g, c, es as Entity[], color, width, doc); return; }
+    for (const e of es) {
+      if (e.type === 'ghost') { if (g) this.crowd(g, c, e.es, color, width, doc, e.m); else for (const k of e.es.slice(0, 400)) this.shape(c, transform(k as Shape, e.m)); continue; }
+      if (!overlap(bbox(e), this.box, 5 / this.scale)) continue; c.setLineDash(dash); this.shape(c, e);
+    }
     c.setLineDash([]);
+  }
+  /** Phủ màu rất nhiều đối tượng: nét do card đồ họa vẽ, chữ và mảng tô vẽ bằng canvas như thường. by: phép biến đổi của hình xem trước. */
+  private crowd(g: Gpu, c: CanvasRenderingContext2D, es: Entity[], color: string, width: number, doc?: Doc, by?: Mat) {
+    const s = markScene(g, es, doc), kr = Math.hypot(c.getTransform().a, c.getTransform().b), over: Pen = { rgb: rgb(color), w: width * kr, dash: [] };
+    this.strokes(g, c, s, l => (l.gap && l.gap * this.scale < 2.5 ? undefined : over), over, by);
+    const at = this.box, m = 1 / this.scale; let n = 0;
+    c.setLineDash([]);
+    for (const e of s.rest) {
+      const k = by ? undefined : bbox(e);
+      if (k && (!overlap(k, at, 5 * m) || (k.x1 - k.x0 < m && k.y1 - k.y0 < m))) continue;
+      if (by && ++n > 400) break;
+      this.shape(c, by ? transform(e as Shape, by) : e);
+    }
   }
 }

@@ -3,7 +3,7 @@ import { tr } from './lang';
 import { Pt, overlap, pt } from './geom';
 import { CircleS, Entity, Shape, bbox, poly } from './entities';
 import * as O from './ops';
-import type { Ans, Req, Runner } from './runner';
+import type { Ans, Ghost, Req, Runner } from './runner';
 
 export type G<T> = Generator<Req, T, Ans>;
 export type R<K extends Req['kind']> = Omit<Extract<Req, { kind: K }>, 'kind' | 'msg'>;
@@ -32,7 +32,7 @@ export function* select(h: Runner, msg = tr('Chọn đối tượng, Enter để
 }
 export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
 export const rect = (a: Pt, b: Pt) => poly([a, pt(b.x, a.y), b, pt(a.x, b.y)], true);
-export const moved = (es: Entity[], m: O.Mat) => es.slice(0, 400).map(e => O.transform(e as Shape, m));
+export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length > 400 ? [{ type: 'ghost', es, m }] : es.map(e => O.transform(e as Shape, m)));
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
 export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */

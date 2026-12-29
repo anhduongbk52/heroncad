@@ -89,11 +89,16 @@ export class Doc {
     return this.list(k).filter(e => m.get(e.layer) ?? true);
   }
   private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
+  private index(k: number): Index {
+    const s = this.sp(k), k0 = k;
+    if (!s.ix) { const es = this.list(k0), ix: Index = (s.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }); es.forEach((e, i) => this.box(ix, i, e)); }
+    return s.ix;
+  }
+  /** Đối tượng của không gian k theo thứ tự vẽ; chỗ đã xóa là undefined. Mảng được sửa tại chỗ khi bản vẽ đổi. */
+  slots(k = this.space): readonly (Entity | undefined)[] { return this.index(k).es; }
   /** Duyệt theo thứ tự vẽ các đối tượng đang hiện có khung bao chạm b (nới thêm tol); size là cạnh dài của khung bao. */
   scan(b: Box, tol: number, f: (e: Entity, size: number) => void, k0 = this.space, on = this.shown(k0)) {
-    const s = this.sp(k0);
-    if (!s.ix) { const es = this.list(k0), ix: Index = (s.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }); es.forEach((e, i) => this.box(ix, i, e)); }
-    const { es, b: v } = s.ix, x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
+    const { es, b: v } = this.index(k0), x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
     for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if (on.get(e.layer) ?? true) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
   }
   near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
@@ -130,7 +135,10 @@ export class Doc {
   /** Các đối tượng được ghi kể từ mốc n. */
   since(n: number) { return new Set(this.tx?.log.slice(n).map(l => l[0])); }
   back(n: number) { const t = this.tx; while (t && t.log.length > n) { const [id, e] = t.log.pop()!; t.ents.get(id)![1] = e; this.write(id, e); } }
+  /** Đang đọc file: chưa có gì để hoàn tác nên không ghi lại từng bước. settle() kết thúc việc này. */
+  loading = false;
   private run<T>(f: () => T): T {
+    if (this.loading) return f();
     const own = !this.tx;
     this.begin();
     const r = f();
@@ -138,6 +146,7 @@ export class Doc {
     return r;
   }
   private put(id: number, e: Entity | undefined) {
+    if (this.loading) { this.write(id, e); return; }
     const t = this.tx!, old = this.ents.get(id), rec = t.ents.get(id);
     t.log.push([id, old]);
     if (rec) rec[1] = e; else t.ents.set(id, [old, e]);
@@ -365,5 +374,5 @@ export class Doc {
     return null;
   }
   /** Xóa lịch sử sau khi nạp file. */
-  settle() { this.commit(); this.undos = []; this.redos = []; this.saved = 0; }
+  settle() { this.loading = false; this.commit(); this.undos = []; this.redos = []; this.saved = 0; }
 }

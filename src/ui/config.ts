@@ -9,13 +9,13 @@ export interface Cfg {
   polar: number; snapStep: number; wheel: number; wheelFlip: boolean;
   rclick: 'enter' | 'menu'; saveMin: number; backup: boolean; /** Loại file gợi ý cho bản vẽ mới, và đời DWG khi ghi. */ saveAs: 'dxf' | 'dwg'; dwgVer: string;
   textH: number; dimH: number; dimDec: number; dimCen: number;
-  grid: boolean; gsnap: boolean; ortho: boolean; polarOn: boolean; dyn: boolean; lw: boolean;
+  grid: boolean; gsnap: boolean; ortho: boolean; polarOn: boolean; dyn: boolean; lw: boolean; /** Vẽ nét bằng card đồ họa. */ gpu: boolean;
   /** Cho trợ lý AI trên máy này đọc và sửa bản vẽ qua MCP. */ mcp: boolean;
 }
 export const DEFAULTS: Readonly<Cfg> = {
   cursor: 5, pickbox: 6, grip: 4, grips: true, gripMax: 200, bg: '', cross: '', badge: true, hover: true, pickAdd: true, dblEdit: true,
   polar: 15, snapStep: 0, wheel: 60, wheelFlip: false, rclick: 'enter', saveMin: 10, backup: true, saveAs: 'dxf', dwgVer: '2018', textH: 3.5, dimH: 2.5, dimDec: 2, dimCen: 2.5,
-  grid: true, gsnap: false, ortho: false, polarOn: true, dyn: true, lw: false, mcp: true,
+  grid: true, gsnap: false, ortho: false, polarOn: true, dyn: true, lw: false, gpu: true, mcp: true,
 };
 type NumKey = { [K in keyof Cfg]: Cfg[K] extends number ? K : never }[keyof Cfg];
 /** Khoảng hợp lệ: nhỏ nhất, lớn nhất, chỉ nhận số nguyên. */

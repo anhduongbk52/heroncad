@@ -97,7 +97,11 @@ export function plainMtext(s: string): string {
 }
 
 /** Mọi số trong hình đều hữu hạn. */
-const finite = (o: object): boolean => Object.entries(o).every(([k, v]) => k === 'def' || (typeof v === 'number' ? Number.isFinite(v) : !v || typeof v !== 'object' || finite(v)));
+function finite(o: object): boolean {
+  if (Array.isArray(o)) { for (const v of o) if (typeof v === 'number' ? !Number.isFinite(v) : v && typeof v === 'object' && !finite(v)) return false; return true; }
+  for (const k in o) { const v = (o as Record<string, unknown>)[k]; if (typeof v === 'number' ? !Number.isFinite(v) : k !== 'def' && v && typeof v === 'object' && !finite(v)) return false; }
+  return true;
+}
 
 export interface ImportResult { doc: Doc; skipped: Record<string, number>; converted: Record<string, number> }
 
@@ -107,10 +111,12 @@ function lines(text: string) {
   const L = text.length;
   const next = (i: number) => { while (i < L) { const c = text.charCodeAt(i); if (c === 10 || c === 13) break; i++; } return i; };
   const skip = (i: number) => (text.charCodeAt(i) === 13 && text.charCodeAt(i + 1) === 10 ? i + 2 : i + 1);
+  /** Mã nhóm viết bằng chữ số thường; dạng khác trả NaN để parseInt xử lý. */
+  const digits = (i: number, e: number) => { while (i < e && text.charCodeAt(i) === 32) i++; if (i === e || e - i > 6) return NaN; let v = 0; for (; i < e; i++) { const c = text.charCodeAt(i) - 48; if (c < 0 || c > 9) return NaN; v = v * 10 + c; } return v; };
   for (let i = 0; i < L;) {
     const e = next(i);
     if (e >= L) { if (Number.isNaN(parseInt(text.slice(i, e), 10)) && text.slice(i, e).trim()) throw new Error(tr`File DXF hỏng tại dòng ${2 * n + 1}.`); break; }
-    const a = skip(e), z = next(a), v = parseInt(text.slice(i, e), 10);
+    const a = skip(e), z = next(a), q = digits(i, e), v = Number.isNaN(q) ? parseInt(text.slice(i, e), 10) : q;
     if (Number.isNaN(v)) { if (!text.slice(i, e).trim() && !text.slice(a).trim()) break; throw new Error(tr`File DXF hỏng tại dòng ${2 * n + 1}.`); }
     if (n === cap) { cap *= 2; const grow = (o: Int32Array) => { const x = new Int32Array(cap); x.set(o); return x as typeof code; }; code = grow(code); from = grow(from); to = grow(to); }
     code[n] = v; from[n] = a; to[n++] = z;
@@ -125,6 +131,7 @@ class Span implements Rec {
     for (let i = a; i < z; i++) if (code[i] === 101 && text.startsWith('Embedded', from[i])) { this.z = i; break; }
   }
   first(c: number): string | undefined { for (let i = this.a; i < this.z; i++) if (this.code[i] === c) return this.text.slice(this.from[i], this.to[i]); return undefined; }
+  has(c: number) { for (let i = this.a; i < this.z; i++) if (this.code[i] === c) return true; return false; }
   private all?: Pair[];
   /** Bỏ bản đã tách, khi đã dùng xong bản ghi. */
   drop() { this.all = undefined; this.sub.forEach(r => (r as Span).drop?.()); }
@@ -135,7 +142,7 @@ export function readDxf(text: string): ImportResult {
   const { n: total, code, from, to } = lines(text), at = (i: number) => text.slice(from[i], to[i]);
   const S = (r: Rec, c: number, d = '') => (r instanceof Span ? r.first(c) : r.c.find(p => p[0] === c)?.[1]) ?? d;
   const N = (r: Rec, c: number, d = 0) => { const v = parseFloat(S(r, c)); return Number.isFinite(v) ? v : d; };
-  const has = (r: Rec, c: number) => (r instanceof Span ? r.first(c) !== undefined : r.c.some(p => p[0] === c));
+  const has = (r: Rec, c: number) => (r instanceof Span ? r.has(c) : r.c.some(p => p[0] === c));
   const P = (r: Rec, c: number) => pt(N(r, c), N(r, c + 10));
 
   // Chia thành section -> bản ghi; nội dung bản ghi chỉ được tách ra khi cần để file lớn không ngốn bộ nhớ
@@ -168,7 +175,8 @@ export function readDxf(text: string): ImportResult {
     return out;
   };
 
-  const doc = new Doc(), skipped: Record<string, number> = {}, converted: Record<string, number> = {};
+  const doc = new Doc(); doc.loading = true;
+  const skipped: Record<string, number> = {}, converted: Record<string, number> = {};
   const note = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
   const styles = new Map<string, { h: number; dec: number; tx: string; lf?: number; k?: number; asz?: number; tip?: string }>(), blockAt = new Map<string, string>(), texts = new Map<string, TextStyle>(), byHandle = new Map<string, TextStyle>();
   const colorOf = (r: Rec): Color | undefined => {
@@ -244,6 +252,7 @@ export function readDxf(text: string): ImportResult {
   for (const rs of [secs.ENTITIES ?? [], ...[...blocks.values()].map(b => b.recs)]) {
     const want = new Map(rs.filter(r => r.type === 'LEADER' && has(r, 340)).map(r => [S(r, 340).trim().toUpperCase(), r]));
     if (want.size) for (const r of rs) {
+      if (['LINE', 'ARC', 'CIRCLE', 'SPLINE', 'LWPOLYLINE', 'ELLIPSE'].includes(r.type)) continue;
       const l = want.get(S(r, 5).trim().toUpperCase());
       if (!l) continue;
       if (r.type === 'MTEXT' && [6, 8, 62, 420, 60].every(c => S(r, c).trim().toUpperCase() === S(l, c).trim().toUpperCase()) && S(r, 1).trim()) joined.set(S(r, 5).trim().toUpperCase(), r); else note(converted, tr('Chữ của LEADER → đối tượng rời'));

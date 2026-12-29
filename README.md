@@ -77,6 +77,7 @@ Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` v�
 ## Mã nguồn
 
 - `src/core`: hình học, gạch mặt cắt, khối, đối tượng, hiệu chỉnh, bộ máy lệnh, DXF. Không phụ thuộc giao diện.
+- `src/core/mesh.ts`, `src/ui/gpu.ts`: nét của bản vẽ lớn (trên 1.500 đối tượng) do card đồ họa vẽ bằng WebGL2; máy không có thì tự vẽ bằng canvas.
 - `src/ui`: canvas, bảng điều khiển, chuột và bàn phím.
 - `electron`: vỏ desktop và máy chủ MCP (`mcp.cjs` là cầu stdio, `mcp-host.cjs` chạy trong ứng dụng, `mcp-tools.cjs` khai báo công cụ).
 

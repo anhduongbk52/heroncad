@@ -1,7 +1,7 @@
 /** Kiểu đối tượng bản vẽ và các truy vấn hình học trên chúng. */
 import { tr } from './lang';
 import {
-  Pt, Prim, ArcP, Box, TAU, len, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, sweep, mid, primAt, primNearest, primLen,
+  Pt, Prim, ArcP, BezP, Box, TAU, len, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, sweep, mid, primAt, primNearest, primLen,
   bulgePrim, bezDeriv, boxOf, boxSegs, inBox, overlap, intersect, ellAt, norm, cross,
 } from './geom';
 import { SplineS, bezOf } from './spline';
@@ -227,7 +227,13 @@ export function bbox(e: Shape): Box {
   if (!b) boxes.set(e, (b = calcBox(e)));
   return b;
 }
+/** Mọi điểm điều khiển nằm trong khung của hai đầu: đường cong cũng vậy, không phải tìm cực trị. */
+function calm(p: BezP) {
+  const c = p.c, a = c[0], b = c[c.length - 1], x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  return c.every(q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1) && !p.w?.some(w => !(w > 0));
+}
 function calcBox(e: Shape): Box {
+  if (e.type === 'line') return { x0: Math.min(e.a.x, e.b.x), y0: Math.min(e.a.y, e.b.y), x1: Math.max(e.a.x, e.b.x), y1: Math.max(e.a.y, e.b.y) };
   if (e.type === 'point') return boxOf([e.p]);
   if (e.type === 'text') return boxOf(textCorners(e));
   if (e.type === 'dim') { const g = dimGeo(e); return boxOf([...g.segs.flat(), ...g.tris.flat(), ...textCorners(g.text), ...(g.arc ? Array.from({ length: 33 }, (_, i) => primAt(g.arc!, i / 32)) : [])]); }
@@ -237,7 +243,7 @@ function calcBox(e: Shape): Box {
   const ps: Pt[] = isWide(e) ? bands(e).flat() : [];
   for (const p of prims(e)) {
     ps.push(primAt(p, 0), primAt(p, 1));
-    if (p.k === 's') continue;
+    if (p.k === 's' || (p.k === 'b' && calm(p))) continue;
     if (p.k === 'b' && !p.w && p.c.length === 4) { // bậc 3: đạo hàm là phương trình bậc hai
       for (const ax of ['x', 'y'] as const) {
         const [q0, q1, q2, q3] = p.c.map(q => q[ax]), a = q3 - 3 * q2 + 3 * q1 - q0, b = q0 - 2 * q1 + q2, c = q1 - q0, D = b * b - a * c;

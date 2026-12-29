@@ -5,7 +5,7 @@ import { Entity, InsertS, Shape } from './entities';
 import { BlockDef, makeAtts, uses } from './blocks';
 import { Doc, Layer } from './doc';
 import { readDxf, writeDxf } from './dxf';
-import { askPt, isPt } from './ask';
+import { askPt, isPt, moved } from './ask';
 import * as O from './ops';
 import type { Cmd, Runner } from './runner';
 
@@ -51,7 +51,7 @@ export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
   const put = (es: Entity[], v: Pt) => { h.sel = new Set(es.map(e => h.doc.add(O.transform(e as Shape, O.translate(v)), { layer: e.layer, color: e.color, ltype: e.ltype }))); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
-  const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => (c.es.length > 400 ? [] : c.es.map(e => O.transform(e as Shape, O.translate(sub(q, c.base))))) });
+  const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
   const es = bring(h.doc, c);
   if (mode === 'at') return put(es, sub(a, c.base));

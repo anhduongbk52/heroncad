@@ -8,7 +8,7 @@ import { Entity, Shape, hitDist, bbox, nearest } from './entities';
 import { isWide } from './width';
 import { overlap } from './geom';
 import { Doc } from './doc';
-import { OpError } from './ops';
+import { Mat, OpError } from './ops';
 import { SNAP_MODES, SnapMode } from './snap';
 import { parseScale } from './scale';
 import { mkVp, sheetOf } from './vport';
@@ -16,11 +16,13 @@ import { boundsOf } from './ops';
 
 type Opts = Record<string, string>;
 export type Req =
-  | { kind: 'point'; msg: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => Shape[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
+  | { kind: 'point'; msg: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
   | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
   | { kind: 'text'; msg: string; def?: string };
+/** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
+export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
 export type Ans = { pt: Pt } | { num: number; /** Số gõ kèm XP: tỷ lệ so với giấy. */ xp?: boolean } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
 export type Cmd = Generator<Req, void, Ans>;

@@ -37,8 +37,8 @@ import { plotDialog, setPlotWindow } from './plot';
 import { colorButton, ltypeSelect, renderBlocks, renderInspector, renderLayers } from './panels';
 
 const h = new Runner(new Doc()), view = new View();
-const stage = $('stage'), base = $<HTMLCanvasElement>('base'), over = $<HTMLCanvasElement>('over'), input = $<HTMLInputElement>('input');
-const bc = base.getContext('2d', { alpha: false })!, oc = over.getContext('2d')!;
+const stage = $('stage'), base = $<HTMLCanvasElement>('base'), mark = $<HTMLCanvasElement>('mark'), over = $<HTMLCanvasElement>('over'), input = $<HTMLInputElement>('input');
+const bc = base.getContext('2d', { alpha: false })!, mc = mark.getContext('2d')!, oc = over.getContext('2d')!;
 Object.assign(h.mem, { textH: cfg.textH, dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
 const set = { grid: cfg.grid, gsnap: cfg.gsnap, ortho: cfg.ortho, polar: cfg.polarOn, osnap: osnap.on, dyn: cfg.dyn, lw: cfg.lw };
 const tracker = new Tracker();
@@ -82,19 +82,26 @@ function paintBase(r: number) {
   sc.drawImage(base, 0, 0); shot = { doc: h.doc, version: h.doc.version, ...view.spot };
 }
 function draw(all = false) { baseDirty ||= all; if (!queued) { queued = true; requestAnimationFrame(paint); } }
+/** Phần đang chọn có lớp riêng: rê chuột không phải vẽ lại. */
+let chosen: Entity[] = [], chosenOf = { sel: h.sel, n: -1, doc: h.doc, v: -1 }, markKey = '';
+function paintMark(r: number, all: boolean) {
+  if (chosenOf.sel !== h.sel || chosenOf.n !== h.sel.size || chosenOf.doc !== h.doc || chosenOf.v !== h.doc.version) { chosen = [...h.sel].map(i => h.doc.get(i)!).filter(Boolean); chosenOf = { sel: h.sel, n: h.sel.size, doc: h.doc, v: h.doc.version }; all = true; }
+  const key = `${!h.active}`; if (!all && key === markKey) return;
+  markKey = key; mc.setTransform(r, 0, 0, r, 0, 0); mc.clearRect(0, 0, view.w, view.h);
+  if (chosen.length) view.highlight(mc, chosen, view.theme.sel, 2, [], h.doc);
+  if (!h.active && chosen.length && cfg.grips && chosen.length <= cfg.gripMax) {
+    const k = cfg.grip; mc.fillStyle = '#2f7fd6'; mc.strokeStyle = '#dcecff'; mc.lineWidth = 1;
+    for (const e of chosen) for (const g of grips(e)) { const s = view.toS(g); mc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); mc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
+  }
+}
 function paint() {
   queued = false;
-  const r = devicePixelRatio || 1;
+  const r = devicePixelRatio || 1, all = baseDirty;
   if (baseDirty) paintBase(r);
+  paintMark(r, all);
   oc.setTransform(r, 0, 0, r, 0, 0); oc.clearRect(0, 0, view.w, view.h);
   const req = h.req, m = mouse, cur = view.toS(h.cursor);
   if (h.doc.port) { const b = vpBox(h.doc.port), s = view.sheet, a = s.toS(pt(b.x0, b.y1)), z = s.toS(pt(b.x1, b.y0)); oc.strokeStyle = view.theme.ink; oc.lineWidth = 3; oc.setLineDash([]); oc.strokeRect(a.x, a.y, z.x - a.x, z.y - a.y); }
-  const chosen = [...h.sel].map(i => h.doc.get(i)!).filter(Boolean);
-  if (chosen.length) view.highlight(oc, chosen, view.theme.sel, 2);
-  if (!h.active && chosen.length && cfg.grips && chosen.length <= cfg.gripMax) {
-    const k = cfg.grip; oc.fillStyle = '#2f7fd6'; oc.strokeStyle = '#dcecff'; oc.lineWidth = 1;
-    for (const e of chosen) for (const g of grips(e)) { const s = view.toS(g); oc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); oc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
-  }
   if (h.show) view.highlight(oc, h.show(1 / view.scale), view.theme.acc, 1.5);
   if (!inside) { $('dyn').hidden = true; return; }
   if (req?.kind === 'point') {
@@ -102,7 +109,7 @@ function paint() {
       const b = view.toS(req.base);
       if (polarHit !== null) { const f = add(b, mul(pt(Math.cos(polarHit), -Math.sin(polarHit)), 9999)); oc.strokeStyle = view.theme.guide; oc.setLineDash([2, 5]); oc.lineWidth = 1; oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(f.x, f.y); oc.stroke(); oc.setLineDash([]); }
     }
-    if (req.preview) view.highlight(oc, req.preview(h.cursor).map(s => h.doc.lens(s)), view.theme.acc, 1);
+    if (req.preview) view.highlight(oc, req.preview(h.cursor).map(s => (s.type === 'ghost' ? s : h.doc.lens(s))), view.theme.acc, 1, [], h.doc);
     if (req.box) selBox(view.toS(req.box), cur, false);
   } else if (req?.kind === 'pick') {
     const e = h.hit(view.toW(m), cfg.pickbox / view.scale);
@@ -711,7 +718,7 @@ const by = (g: string) => [...h.commands.values()].filter(c => c.group === g);
 const go = (c: Command) => { closeMenus(); input.value = ''; h.start(c.name); };
 const paintTheme = () => { view.theme = h.doc.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
 function ui() {
-  applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
+  View.gpu = cfg.gpu; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
   for (const [n, on] of [['PANELS', prefs.side], ['TOOLBAR', prefs.tools]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
   draw(true);
 }
@@ -737,16 +744,17 @@ function status() { document.querySelectorAll<HTMLElement>('#status [data-k]').f
 
 // ---------- Đồng bộ giao diện ----------
 const insertBlock = (name: string) => { h.cancel(true); const c = h.find('INSERT')!; h.lastCmd = 'INSERT'; h.exec(c, insertCmd(h, name)); };
-let seen = { v: -1, doc: null as Doc | null, sel: '', spot: '' };
+let seen = { v: -1, doc: null as Doc | null, sel: [] as number[], spot: '' };
 function refresh() {
+  chosenOf.v = -1; // phần chọn có thể đổi mà số lượng vẫn thế
   if (view.sync(h.doc) && !h.doc.tab) extents();
   if (!!h.doc.tab !== (view.theme === SHEET)) { paintTheme(); baseDirty = true; }
   const spot = `${h.doc.tab}|${h.doc.vp}`; if (spot !== seen.spot) baseDirty = true;
-  const v = h.doc.version, sel = [...h.sel].join();
+  const v = h.doc.version, sel = [...h.sel], sameSel = sel.length === seen.sel.length && sel.every((x, i) => x === seen.sel[i]);
   if (v !== seen.v || h.doc !== seen.doc) {
     renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); propsBar(); baseDirty = true;
   }
-  if (v !== seen.v || h.doc !== seen.doc || sel !== seen.sel) renderInspector(h, refresh);
+  if (v !== seen.v || h.doc !== seen.doc || !sameSel) renderInspector(h, refresh);
   seen = { v, doc: h.doc, sel, spot };
   document.querySelectorAll<HTMLElement>('[data-cmd]').forEach(b => b.classList.toggle('on', b.dataset.cmd === h.active?.cmd.name));
   document.querySelectorAll<HTMLButtonElement>('[data-cmd=UNDO]').forEach(b => { b.disabled = !h.doc.canUndo; }); document.querySelectorAll<HTMLButtonElement>('[data-cmd=REDO]').forEach(b => { b.disabled = !h.doc.canRedo; });
@@ -794,7 +802,7 @@ new ResizeObserver(() => {
   const r = devicePixelRatio || 1, w = stage.clientWidth, H = stage.clientHeight;
   if (!w || !H) return;
   view.resize(w, H, !first);
-  for (const c of [base, over]) { c.width = Math.round(w * r); c.height = Math.round(H * r); }
+  for (const c of [base, mark, over]) { c.width = Math.round(w * r); c.height = Math.round(H * r); }
   if (first) { first = false; extents(); }
   baseDirty = true; paint();
 }).observe(stage);

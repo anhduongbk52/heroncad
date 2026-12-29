@@ -1531,4 +1531,5 @@ export const EN: Record<string, string> = {
   "Giấy và mô hình": "Paper and Model",
   "Trang giấy": "Sheet",
   "nút|Khóa": "Lock",
+  "Tăng tốc bằng card đồ họa": "Hardware acceleration",
 };
