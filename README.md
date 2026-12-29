@@ -23,6 +23,7 @@ npm test       # tests
 - Drag left to right to select objects fully inside the window, right to left to also select objects it touches. Hold Shift to deselect.
 - While drawing, type numbers into the boxes beside the cursor; Tab locks a box and moves to the next (length/angle, width/height, X/Y). F12 turns this off.
 - The View tab switches between light and dark and shows the left toolbar. Double-click a tab name to hide the ribbon.
+- `LA`, `ST` and `D` open the layer, text style and dimension style managers, laid out and named as in AutoCAD: freeze and lock layers, edit several at once, child styles, overrides and compare. Editing a style updates every object that uses it. Styles and layers are written as standard DXF/DWG records.
 - `MA` copies layer, color, linetype, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
 - The cursor changes with the current step: crosshair only for points, pickbox only for selecting objects, plus a symbol for the command (brush for `MA`, erase mark for `E`...).
 - With object snap or polar tracking, the crosshair stays with the mouse; the snap marker and preview show the point that will be used. Only grid snap (F9) makes the crosshair jump.
@@ -30,7 +31,6 @@ npm test       # tests
 - `LANG` selects English or Vietnamese (also on the first page of `OP`). The default is English, with AutoCAD terms.
 - `OP` opens the options: background color, crosshair and pickbox size, autosave, right-click, polar tracking, grips, text defaults.
 - Command options appear as buttons on the command line: click one or type the letter in parentheses. When asked to select objects, type ALL, L (last object) or P (previous selection).
-- `LA`, `ST` and `D` open the layer, text style and dimension style managers, laid out and named as in AutoCAD: freeze and lock layers, edit several at once, child styles, overrides and compare. Editing a style updates every object that uses it. Styles and layers are written as standard DXF/DWG records.
 - F3 object snap, F7 grid, F8 ortho, F9 grid snap, F10 polar tracking.
 
 | Group | Commands |
@@ -54,6 +54,12 @@ npm test       # tests
 | Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF |
 | Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE |
 
+## AI panel
+
+Press Ctrl+Shift+A (or type `AI`) to open a chat panel beside the drawing. Ask for what you need, for example "draw a D200 flange with 8 D18 holes on a 160 bolt circle", or select objects and say "make this 20 mm longer". The AI draws in the open drawing, asks you to click a point when it needs one, and Ctrl+Z undoes its work.
+
+The panel runs [Claude Code](https://claude.com/claude-code) as installed on your computer, with only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. You sign in to Claude Code yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic. HeronCAD is not affiliated with or endorsed by Anthropic.
+
 ## MCP: let AI assistants read and draw
 
 HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the HeronCAD desktop app, then register the bridge with your assistant. For Claude Code (Node.js 20 or later):
@@ -61,12 +67,6 @@ HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the Her
 ```powershell
 claude mcp add --scope user heroncad -- node "HERONCAD_FOLDER\electron\mcp.cjs"
 ```
-## AI panel
-
-Press Ctrl+Shift+A (or type `AI`) to open a chat panel beside the drawing. Ask for what you need, for example "draw a D200 flange with 8 D18 holes on a 160 bolt circle", or select objects and say "make this 20 mm longer". The AI draws in the open drawing, asks you to click a point when it needs one, and Ctrl+Z undoes its work.
-
-The panel runs [Claude Code](https://claude.com/claude-code) as installed on your computer, with only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. You sign in to Claude Code yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic. HeronCAD is not affiliated with or endorsed by Anthropic.
-
 
 For other apps, add a stdio server whose `command` is `node` and whose `args` is the path to `electron/mcp.cjs`.
 

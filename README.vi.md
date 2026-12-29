@@ -23,6 +23,7 @@ npm test       # kiểm thử
 - Quét trái sang phải chọn đối tượng nằm trọn trong khung, phải sang trái chọn cả đối tượng chạm khung. Shift để bỏ chọn.
 - Khi vẽ, gõ số vào ô cạnh con trỏ; Tab khóa ô đó và sang ô kế (dài/góc, rộng/cao, X/Y). F12 để tắt.
 - Tab Xem đổi nền sáng/tối, bật thanh công cụ trái. Nhấp đúp vào tên tab để ẩn Ribbon.
+- `LA`, `ST`, `D` mở bảng quản lý layer, kiểu chữ và kiểu kích thước, bố cục và tên gọi theo AutoCAD: đóng băng, khóa layer, sửa nhiều layer một lúc, kiểu con, giá trị đặt riêng, so sánh kiểu. Sửa một kiểu thì mọi đối tượng dùng nó đổi theo. Layer và kiểu được ghi thành bản ghi DXF/DWG chuẩn.
 - `MA` chép layer, màu, kiểu nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
 - Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
 - Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
@@ -30,7 +31,6 @@ npm test       # kiểm thử
 - `LANG` chọn giao diện tiếng Việt hoặc tiếng Anh (cũng ở trang đầu của `OP`). Mặc định là tiếng Anh, tên gọi theo AutoCAD.
 - `OP` mở cấu hình: màu nền, cỡ dấu thập và ô chọn, tự lưu, chuột phải, dò góc, điểm nắm, chữ mặc định.
 - Tùy chọn của mỗi lệnh hiện thành nút ở dòng lệnh: bấm nút hoặc gõ chữ cái trong ngoặc. Khi được hỏi chọn đối tượng, gõ ALL (tất cả), L (đối tượng cuối), P (nhóm trước).
-- `LA`, `ST`, `D` mở bảng quản lý layer, kiểu chữ và kiểu kích thước, bố cục và tên gọi theo AutoCAD: đóng băng, khóa layer, sửa nhiều layer một lúc, kiểu con, giá trị đặt riêng, so sánh kiểu. Sửa một kiểu thì mọi đối tượng dùng nó đổi theo. Layer và kiểu được ghi thành bản ghi DXF/DWG chuẩn.
 - F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc.
 
 | Nhóm | Lệnh |
@@ -54,6 +54,12 @@ npm test       # kiểm thử
 | In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector |
 | Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE |
 
+## Khung AI
+
+Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
+
+Khung này chạy [Claude Code](https://claude.com/claude-code) có sẵn trên máy bạn, chỉ với các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Bạn tự đăng nhập Claude Code bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic. HeronCAD không trực thuộc và không được Anthropic bảo trợ.
+
 ## MCP: để trợ lý AI đọc và vẽ
 
 HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code:
@@ -61,12 +67,6 @@ HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở Heron
 ```powershell
 claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
 ```
-## Khung AI
-
-Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
-
-Khung này chạy [Claude Code](https://claude.com/claude-code) có sẵn trên máy bạn, chỉ với các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Bạn tự đăng nhập Claude Code bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic. HeronCAD không trực thuộc và không được Anthropic bảo trợ.
-
 
 Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` và `args` là đường dẫn tới `electron/mcp.cjs`. Cần Node.js 20 trở lên.
 
