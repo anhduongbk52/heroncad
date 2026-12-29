@@ -27,6 +27,10 @@ import { enterVp, isVp } from '../core/commands7';
 import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
 import { inBox } from '../core/geom';
 import { buildRibbon } from './ribbon';
+import { UserCmds } from './usercmd';
+import { runCode } from './sandbox';
+import { Script } from '../core/script';
+import type { Args, UserCmd } from '../core/usercmd';
 import { applyPrefs, prefs, splitter } from './prefs';
 import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
@@ -702,6 +706,7 @@ h.register([
     saveCfg({ [k]: flag ? a.num === 1 : a.num }); r.log(`${name} = ${a.num}`); draw();
   } })),
   act('QUIT', tr('Thoát'), '', () => window.close(), ['EXIT'], tr('Tệp')),
+  act('MYCOMMANDS', tr('Lệnh của tôi...'), '', () => user.manage(n => h.start(n)), ['MYCMD'], tr('Công cụ')),
   act('TOOLBAR', tr('Thanh công cụ trái'), '', () => { prefs.tools = !prefs.tools; ui(); }, [], tr('Xem')),
 ]);
 
@@ -731,6 +736,18 @@ function ui() {
   draw(true);
 }
 const rb = buildRibbon(n => h.find(n)!, go, () => { prefs.ribbon = !prefs.ribbon; ui(); });
+/** Chạy mã của một lệnh đã cài. Cửa sổ được che trong lúc chạy để bản vẽ không bị đổi giữa chừng. */
+async function launch(c: UserCmd, a: Args) {
+  const doc = h.doc, s = new Script(doc, h.mem);
+  waiting.classList.add('soft');
+  try {
+    await wait(tr`Đang chạy ${c.label}...`);
+    const r = await runCode(c.code, s, 30, a); s.finish();
+    r.logs.forEach(l => log(l)); if (r.result !== null && r.result !== undefined) log(typeof r.result === 'string' ? r.result : JSON.stringify(r.result));
+  } catch (e) { log(`${c.name}: ${errText(e)}`, true); }
+  finally { wait(null); waiting.classList.remove('soft'); h.prune(); refresh(); draw(true); input.focus(); }
+}
+const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
 $('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, el('span', { id: 'filename' })), rb.body, docBar);
 rb.list.addEventListener('click', () => { if (!prefs.ribbon) { prefs.ribbon = true; ui(); } });
 splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
@@ -783,6 +800,7 @@ function propsBar() {
   $('props-bar').replaceChildren(el('label', {}, el('span', {}, 'Layer'), lay), el('label', {}, el('span', {}, tr('Màu')), colorButton(doc.color, tr('Màu vẽ'), true, c => { doc.color = c; propsBar(); })), el('label', {}, el('span', {}, tr('Nét')), ltypeSelect(h, doc.ltype, true, v => { doc.ltype = v; })));
 }
 startMcp({
+  user,
   mem: () => h.mem, log: s => log(s),
   tabs: () => { stash(); const open = document.querySelector('dialog[open]'); return tabs.map(t => ({ id: t.id, doc: t.host?.doc ?? t.doc, name: t.file.name, path: t.file.target?.path ?? t.file.src, dirty: tabDirty(t), current: t === cur, busy: t.host ? tr`đang sửa khối ${t.host.name}` : t.active ? tr`lệnh ${t.active.cmd.name}` : t === cur && open ? tr('đang mở một hộp thoại') : null })); },
   changed: t => { if (t.doc === h.doc) { h.prune(); refresh(); draw(true); } else docTabs(); },

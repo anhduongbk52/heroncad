@@ -12,7 +12,7 @@ else{if(m.id!==undefined)w.postMessage(m);busy=false;next()}});up({k:'ready'});<
 
 export interface Outcome { result: unknown; logs: string[] }
 /** Chạy mã trên phiên s; ném lỗi kèm số dòng nếu mã hỏng hoặc quá giờ. */
-export function runCode(code: string, s: Script, seconds: number): Promise<Outcome> {
+export function runCode(code: string, s: Script, seconds: number, args: object = {}): Promise<Outcome> {
   return new Promise((res, rej) => {
     const f = document.createElement('iframe'), logs: string[] = [];
     let size = 0, begun = false;
@@ -24,7 +24,7 @@ export function runCode(code: string, s: Script, seconds: number): Promise<Outco
     const on = (e: MessageEvent) => {
       if (e.source !== f.contentWindow) return;
       const m = (e.data && typeof e.data === 'object' ? e.data : {}) as { k?: unknown; id?: unknown; name?: unknown; args?: unknown; s?: unknown; stack?: unknown; line?: unknown };
-      if (!begun) { begun = true; send({ src: workerSource(code) }); } // khung luôn báo sẵn sàng trước khi có mã nào chạy
+      if (!begun) { begun = true; send({ src: workerSource(code, args) }); } // khung luôn báo sẵn sàng trước khi có mã nào chạy
       else if (m.k === 'call') { let r: object; try { r = { id: m.id, value: s.call(m.name, m.args) }; } catch (x) { r = { id: m.id, error: (x as Error).message }; } send(r); }
       else if (m.k === 'log') { const l = String(m.s); if ((size += l.length) < 20000) logs.push(l); send({}); }
       else if (m.k === 'fail') fail(String(m.s), typeof m.line === 'number' && m.line > 1 ? Math.min(m.line - 1, code.split('\n').length) : lineOf(String(m.stack ?? ''), code));

@@ -2,6 +2,8 @@
 const d = (x: number, y: number) => `<circle class="dot" cx="${x}" cy="${y}" r="1.9"/>`;
 const p = (s: string, c = '') => `<path${c && ` class="${c}"`} d="${s}"/>`;
 const ICONS: Record<string, string> = {
+  USERCMD: p('M9 7 4 12l5 5') + p('m15 7 5 5-5 5') + p('m13 5-2 14'),
+  MYCOMMANDS: p('M4 6h10') + p('M4 12h10') + p('M4 18h10') + d(19, 6) + d(19, 12) + d(19, 18),
   LINE: p('M5 19 19 5') + d(5, 19) + d(19, 5),
   PLINE: p('M4 18 9 7h5a5 5 0 0 1 0 10') + d(4, 18) + d(9, 7) + d(14, 17),
   CIRCLE: '<circle cx="12" cy="12" r="8"/>' + d(12, 12),
