@@ -127,6 +127,7 @@ export function clipTo(e: Shape, a: Pt, b: Pt): Shape[] | null {
   const box = boxOf([a, b]), eb = bbox(e);
   if (eb.x0 >= box.x0 && eb.x1 <= box.x1 && eb.y0 >= box.y0 && eb.y1 <= box.y1) return [e];
   if (e.type === 'hatch') { const l = combine([e.loops], [[rect(pt(box.x0, box.y0), pt(box.x1, box.y1)).v]], 'and'); return l.length ? [{ ...e, loops: l }] : []; }
+  if (e.type === 'wipe') return combine([[rect(a, b).v]], [[poly(e.v, true).v]], 'and').map(v => ({ ...e, v: v.map(p => pt(p.x, p.y)) }));
   if (e.type === 'point') return [];
   const ps = prims(e);
   if (!ps.length) return O_in(e, a, b) ? null : [];

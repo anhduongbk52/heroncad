@@ -13,6 +13,10 @@ import { FldEnv, HOST } from './field';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
 export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; desc?: string }
+/** Bộ thiết lập layer có tên (LAYERSTATE). mask: những gì được khôi phục, theo mã của AutoCAD; không có là tất cả. */
+export interface LayerState { name: string; desc?: string; current?: string; mask?: number; layers: Omit<Layer, 'desc'>[] }
+/** Phần của một layer mà bộ thiết lập trả lại. */
+const MASK: [number, (l: LayerState['layers'][number]) => Partial<Layer>][] = [[1, l => ({ visible: l.visible })], [2, l => ({ frozen: l.frozen })], [4, l => ({ locked: l.locked })], [8, l => ({ noPlot: l.noPlot })], [32, l => ({ color: l.color })], [64, l => ({ ltype: l.ltype })], [128, l => ({ lw: l.lw })]];
 export const isOn = (l: Layer) => l.visible && !l.frozen;
 /** AutoCAD bắt buộc layer Defpoints không in. */
 export const printable = (l: Layer) => !l.noPlot && !same(l.name, 'Defpoints');
@@ -27,7 +31,7 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[] }
+interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string } }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -50,7 +54,7 @@ export class Doc {
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [] };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, layerFor: { dim: '', hatch: '' } };
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
   modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
@@ -87,6 +91,27 @@ export class Doc {
   version = 0;
 
   get layers() { return this.st.layers; }
+  get states() { return this.st.states; }
+  setStates(states: LayerState[]) { this.setState({ states }); }
+  /** Ghi lại thiết lập của mọi layer dưới một tên; trùng tên thì thay. */
+  saveLayers(name: string, desc = '') {
+    const s: LayerState = { name, ...(desc && { desc }), current: this.current, layers: this.layers.map(({ desc: _, ...l }) => l) }, i = this.st.states.findIndex(x => same(x.name, name));
+    this.setStates(i < 0 ? [...this.st.states, s] : this.st.states.map((x, k) => (k === i ? s : x)));
+  }
+  /** Trả các layer về bộ đã lưu. Layer tạo sau khi lưu thì giữ nguyên; gone: có trong bộ nhưng bản vẽ không còn. */
+  restoreLayers(name: string): { n: number; gone: string[] } | null {
+    const s = this.st.states.find(x => same(x.name, name)); if (!s) return null;
+    const of = new Map(s.layers.map(l => [l.name.toLowerCase(), l])), mask = s.mask ?? 1023, names = new Set(this.layers.map(l => l.name.toLowerCase())); let n = 0;
+    const cur = (s.current && this.layers.find(l => same(l.name, s.current!))?.name) || this.current;
+    const layers = this.layers.map(l => { const o = of.get(l.name.toLowerCase()); if (!o) return l; n++; const r: Layer = Object.assign({ ...l }, ...MASK.filter(([b]) => mask & b).map(([, f]) => f(o))); for (const k of ['frozen', 'noPlot'] as const) if (!r[k]) delete r[k]; if (r.name === cur && r.frozen) delete r.frozen; return r; });
+    this.setState({ layers, current: cur }); return { n, gone: s.layers.filter(l => !names.has(l.name.toLowerCase())).map(l => l.name) };
+  }
+  get wipeFrame() { return this.st.wipeFrame; }
+  setWipeFrame(wipeFrame: 0 | 1 | 2) { this.setState({ wipeFrame }); }
+  get layerFor() { return this.st.layerFor; }
+  setLayerFor(kind: 'dim' | 'hatch', name: string) { this.setState({ layerFor: { ...this.st.layerFor, [kind]: name } }); }
+  /** Layer nhận đối tượng mới vẽ. */
+  private home(s: Shape) { const n = s.type === 'dim' ? this.st.layerFor.dim : s.type === 'hatch' ? this.st.layerFor.hatch : ''; return (n && this.layers.find(l => same(l.name, n))?.name) || this.current; }
   get current() { return this.st.current; }
   get ltscale() { return this.st.ltscale; }
   get blocks() { return this.st.blocks; }
@@ -320,7 +345,7 @@ export class Doc {
       s = this.restyle(s);
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
       const id = this.nextId++;
-      const props: Props = { layer: p?.layer ?? this.current };
+      const props: Props = { layer: p?.layer ?? this.home(s) };
       const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw;
       if (color !== undefined) props.color = color;
       if (ltype !== undefined) props.ltype = ltype;
@@ -522,6 +547,10 @@ export class Doc {
     }
     this.run(() => {
       this.setState({ layers: this.st.layers.map(l => (l.name === name ? { ...l, ...p } : l)), current: nn !== undefined && this.current === name ? nn : this.current });
+      if (nn !== undefined && nn !== name) {
+        if (this.st.states.some(s => s.current === name || s.layers.some(l => l.name === name))) this.setStates(this.st.states.map(s => ({ ...s, ...(s.current === name && { current: nn }), layers: s.layers.map(l => (l.name === name ? { ...l, name: nn } : l)) })));
+        for (const k of ['dim', 'hatch'] as const) if (this.st.layerFor[k] === name) this.setLayerFor(k, nn);
+      }
       if (nn !== undefined && nn !== name) this.swapLayer(name, nn, true);
     });
     return true;

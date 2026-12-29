@@ -58,6 +58,7 @@ function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number,
       const d = e.loops.map(v => prims({ type: 'poly', closed: true, v }).map((p, i) => curve(p, !i)).join('') + 'Z').join('');
       return `<path d="${d}" fill="${col}" fill-rule="evenodd"${e.pattern === 'SOLID' ? '' : ' fill-opacity="0.25"'}/>`;
     }
+    if (e.type === 'wipe') { const d = `M${e.v.map(P).join('L')}Z`; return `<path d="${d}" fill="#ffffff"/>` + (doc.wipeFrame === 1 ? path(d, dash) : ''); }
     if (e.type === 'point') { const q = T(e.p); return path(`M${n(q.x - 1)} ${n(q.y)}h2M${n(q.x)} ${n(q.y - 1)}v2`); }
     if (e.type === 'dim') {
       const g = dimGeo(e), tint = (c: number) => { const x = !c || mono ? col : cssColor(c === 256 ? l.color : c); return x === '#ffffff' ? '#000000' : x; }, [cd, ce, ct] = g.clr.map(tint), stroke = (d: string, c: string) => (d ? `<path d="${d}" stroke="${c}" stroke-width="${n(lw)}"/>` : ''), segs = (v: [Pt, Pt][]) => v.map(([x, y]) => `M${P(x)}L${P(y)}`).join('');

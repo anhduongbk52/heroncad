@@ -122,6 +122,7 @@ function* cBreakPoint(h: Runner): Cmd {
 }
 /** Các phần của e còn lại sau khi bỏ mọi thứ nằm cùng phía với q so với đường cắt; null nếu không cắt nhau. */
 export function trimSide(e: Shape, edge: Shape, q: Pt): Shape[] | null {
+  if (e.type === 'wipe') return null;
   const us = O.cutsOf(e, [edge]), n = prims(e).length, side = O.sideOf(edge, q), loop = isClosed(e);
   if (us.length < (loop ? 2 : 1)) return null;
   const at = (u: number) => { const v = ((u % n) + n) % n, i = Math.min(n - 1, Math.floor(v)); return primAt(prims(e)[i], v - i); }, cuts = loop ? [...us, us[0] + n] : [0, ...us, n], out: Shape[] = [];
@@ -137,7 +138,7 @@ function* cExtrim(h: Runner): Cmd {
   for (const e of h.doc.near(bbox(a.e), 1e-6)) { if (e.id === a.e.id || !h.doc.isEditable(e) || !prims(e).length || e.type === 'viewport') continue; const r = trimSide(e, a.e, q); if (r) { swap(h, e, r); n++; } }
   h.log(tr`Đã cắt ${n} đối tượng.`);
 }
-const DRAW: Partial<Record<Shape['type'], string>> = { line: 'LINE', circle: 'CIRCLE', arc: 'ARC', ellipse: 'ELLIPSE', poly: 'PLINE', spline: 'SPLINE', xline: 'XLINE', point: 'POINT', text: 'TEXT', hatch: 'HATCH', insert: 'INSERT', leader: 'MLEADER' };
+const DRAW: Partial<Record<Shape['type'], string>> = { line: 'LINE', circle: 'CIRCLE', arc: 'ARC', ellipse: 'ELLIPSE', poly: 'PLINE', spline: 'SPLINE', xline: 'XLINE', point: 'POINT', text: 'TEXT', hatch: 'HATCH', insert: 'INSERT', leader: 'MLEADER', wipe: 'WIPEOUT' };
 const DRAWDIM: Record<DimS['kind'], string> = { linear: 'DIMLINEAR', aligned: 'DIMALIGNED', radius: 'DIMRADIUS', diameter: 'DIMDIAMETER', angular: 'DIMANGULAR', ordinate: 'DIMORDINATE' };
 function* cAddSelected(h: Runner): Cmd {
   const one = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, a = one ? { e: one } : yield* pickOne(h, tr('Chọn đối tượng mẫu'));

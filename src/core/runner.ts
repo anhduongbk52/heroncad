@@ -5,7 +5,7 @@
 import { tr } from './lang';
 import { DimOver, DimStyle, textH } from './dimstyle';
 import { Box, Pt, add, dist, mul, pt, polar, sub, unit } from './geom';
-import { Entity, Shape, hitDist, bbox, nearest } from './entities';
+import { Entity, Shape, TextS, hitDist, bbox, nearest } from './entities';
 import { isWide } from './width';
 import { overlap } from './geom';
 import { Doc } from './doc';
@@ -21,7 +21,7 @@ export type Req =
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
   | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
-  | { kind: 'text'; msg: string; def?: string };
+  | { kind: 'text'; msg: string; def?: string; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean };
 /** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
 export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
@@ -185,12 +185,24 @@ export class Runner {
   hit(q: Pt, tol: number, editable = true): Entity | null {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
     for (const e of this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
-      if (editable && !this.doc.isEditable(e)) continue;
+      if ((editable && !this.doc.isEditable(e)) || (e.type === 'wipe' && !this.doc.wipeFrame)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
       const d = hitDist(e, q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn
       if (d <= bd) { bd = d; best = e; }
     }
     return best ?? under;
+  }
+  /** Mọi đối tượng nằm dưới q, cái hit() chọn đứng đầu, rồi tới gần dần ra xa; gạch và lòng nét rộng ở cuối. Mỗi nhóm chỉ có một đại diện. */
+  hits(q: Pt, tol: number, editable = true): Entity[] {
+    const first = this.hit(q, tol, editable); if (!first) return [];
+    const near: { e: Entity; d: number; i: number }[] = [];
+    this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).forEach((e, i) => {
+      if (e.id === first.id || (editable && !this.doc.isEditable(e)) || (e.type === 'wipe' && !this.doc.wipeFrame)) return;
+      const d = hitDist(e, q); if (d <= tol) near.push({ e, d: e.type === 'hatch' || (d === 0 && isWide(e) && nearest(e, q)!.d > tol) ? Infinity : d, i });
+    });
+    const seen = new Set(this.kin(first.id)), out = [first];
+    for (const { e } of near.sort((a, b) => (a.d === b.d ? b.i - a.i : a.d - b.d))) { if (seen.has(e.id)) continue; this.kin(e.id).forEach(i => seen.add(i)); out.push(e); }
+    return out;
   }
 }

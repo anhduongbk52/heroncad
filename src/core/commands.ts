@@ -10,10 +10,11 @@ import { MORE5 } from './commands5';
 import { LEADERS } from './commands6';
 import { LAYOUTS } from './commands7';
 import { MORE8 } from './commands8';
+import { MORE9 } from './commands9';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
-import { TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
+import { styled, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
 import { bare, wid } from './width';
 import * as O from './ops';
 import { InsertS, HatchS, edges } from './entities';
@@ -349,8 +350,9 @@ function* cText(h: Runner): Cmd {
   if (!fixed) h.mem.textH = height;
   const rot = (yield* askNum(tr('Góc xoay (độ)'), h.mem.textRot)) ?? 0;
   h.mem.textRot = rot;
-  const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)') };
-  if (a && 'text' in a && a.text.trim()) h.doc.add({ type: 'text', p, h: height, rot: rot * deg, s: a.text.replace(/\\P/g, '\n'), ha: JUST[h.mem.just][1], va: JUST[h.mem.just][2] });
+  const t: TextS = { type: 'text', p, h: height, rot: rot * deg, s: '', ha: JUST[h.mem.just][1], va: JUST[h.mem.just][2] };
+  const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)'), at: { ...t, ...styled(h.doc.textStyle) } };
+  if (a && 'text' in a && a.text.trim()) h.doc.add({ ...t, s: a.text.replace(/\\P/g, '\n') });
 }
 function* cEditText(h: Runner): Cmd {
   let e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined;
@@ -360,11 +362,11 @@ function* cEditText(h: Runner): Cmd {
     e = h.doc.get(a.id);
   }
   if (e?.type === 'text') {
-    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: e.s.replace(/\n/g, '\\P') };
+    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: e.s.replace(/\n/g, '\\P'), at: e, once: !e.s.includes('\n') && !e.ff };
     if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, { ...e, s: a.text.replace(/\\P/g, '\n') });
   } else if (e?.type === 'leader') {
     const p = e.arms[0].p, t: TextS = e.text ?? { type: 'text', p: add(p, pt(((e.arms[0].u.x < 0 ? -1 : 1) * e.z) / 2, e.z / 2)), h: e.z, rot: 0, s: '', ha: e.arms[0].u.x < 0 ? 2 : 0, va: 3 };
-    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: t.s.replace(/\n/g, '\\P') };
+    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: t.s.replace(/\n/g, '\\P'), at: t };
     if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, retext(e, { ...t, s: a.text.replace(/\\P/g, '\n') }));
   } else if (e?.type === 'dim') {
     const a = yield { kind: 'text', msg: tr('Chữ kích thước (<> là giá trị đo)'), def: e.text ?? '<>' };
@@ -943,6 +945,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

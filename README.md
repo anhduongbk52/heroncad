@@ -38,11 +38,15 @@ npm test       # tests
 - `LANG` selects English or Vietnamese (also on the first page of `OP`). The default is English, with AutoCAD terms.
 - `OP` opens the options: background color, crosshair and pickbox size, autosave, right-click, polar tracking, grips, text defaults.
 - Command options appear as buttons on the command line: click one or type the letter in parentheses. When asked to select objects, type ALL, L (last object) or P (previous selection).
-- F3 object snap, F7 grid, F8 ortho, F9 grid snap, F10 polar tracking.
+- F3 object snap, F7 grid, F8 ortho, F9 grid snap, F10 polar tracking, F11 object snap tracking.
+- Object snap tracking (F11): rest the crosshair on a snap point for a moment, without clicking, and it gets a + mark; then follow the dotted lines from the marked points, or the crossing of two of them. Type a distance to go that far along the line.
+- Objects lying on top of each other: point at them and press Shift+Space to step to the next one, then click. Ctrl+W turns on a list of the objects under the cursor (SELECTIONCYCLING).
+- Text is typed and edited in place, at its real size and angle. Enter starts a new line, Enter on an empty line or a click outside finishes, Esc cancels. When editing single-line text, Enter finishes.
+- `LAS` (Layer States Manager) saves and restores named sets of layer settings, stored in the DXF as AutoCAD does. DIMLAYER and HPLAYER put new dimensions and hatches on a layer of their own. Locked layers are dimmed (LAYLOCKFADECTL).
 
 | Group | Commands |
 |---|---|
-| Draw | L, PL (arcs by center, radius, direction, angle), C (T: tangent to 2 objects), A (center, end, angle, chord, direction, radius), REC (D: width then height, A: area, R: rotation, F: fillet, C: chamfer), POL, EL, PO, T, H (hatch), SPL (spline), XL (construction line), RAY, DO, REVCLOUD, BO, DIV, ME, TB (table: paste from Excel, double-click to edit), MLINE (ML, two parallel polylines, grouped), ADDSELECTED |
+| Draw | L, PL (arcs by center, radius, direction, angle), C (T: tangent to 2 objects), A (center, end, angle, chord, direction, radius), REC (D: width then height, A: area, R: rotation, F: fillet, C: chamfer), POL, EL, PO, T, H (hatch), SPL (spline), XL (construction line), RAY, DO, REVCLOUD, BO, DIV, ME, TB (table: paste from Excel, double-click to edit), MLINE (ML, two parallel polylines, grouped), ADDSELECTED, WIPEOUT (mask what is behind; P: from a closed polyline, F: frames) |
 | Blocks | B (create), I (insert), ATT (attributes), ED (edit values), X (explode), BE (edit a block, all inserts follow; BS saves, BC closes; double-clicking a block also works), BURST (explode, attribute values become text), ATTSYNC, RENAME |
 | Copy | CO (`A`: evenly spaced copies), NCOPY (copy objects nested in a block), Ctrl+C, COPYBASE (Ctrl+Shift+C, with base point), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, paste as block), PASTEORIG (original coordinates). Works between HeronCAD windows |
 | Modify | M, CO, RO, MI, SC, S, TR and EX (T: choose boundaries, F: fence, C: crossing, U: undo), O (E: erase source, L: layer, M: multiple), F and CHA (T: no trim, M: multiple, Shift: sharp corner), AR (R rectangular, PA path, PO polar), BR (the pick point is the first break point), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (edit hatch), DR (draw order), G (group), REVERSE, BLEND, BREAKATPOINT, EXTRIM (trim everything on one side), MOCORO, CHPROP, SETBYLAYER, OOPS, HATCHTOBACK, TEXTTOFRONT; text: TJUST, TXT2MTXT, TORIENT, TEXTFIT, TCOUNT, TCIRCLE |
@@ -53,11 +57,11 @@ npm test       # tests
 | Calculate and count | MASSPROP (area, centroid, moments of inertia), SUMLENGTH (total length by layer), DISTOBJ (shortest distance), BLOCKLIST (count blocks into a table) |
 | Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (Dimension Style Manager), MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance), DIMARC (arc length), DIMSPACE, DIMTEDIT, DIMEDIT, DIMOVERRIDE, DIMUPDATE |
 | Centers | DCE (center mark, per DIMCEN), CM (hole center lines), CL (center line between two edges) |
-| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYERP (undo layer changes), COPYTOLAYER, LAYCUR (move objects to the current layer), LAYMRG (merge), LAYDEL (delete with its objects) |
+| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYERP (undo layer changes), COPYTOLAYER, LAYCUR (move objects to the current layer), LAYMRG (merge), LAYDEL (delete with its objects), LAYERSTATE (LAS, layer states) |
 | Layouts | LAYOUT (LO) create, copy, rename, delete; MVIEW (MV) rectangular, polygonal, from object, 2/3/4 viewports, lock, on/off; VPSCALE scale; VPLAYER hide layers per viewport; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM accepts `1/50XP` |
 | Title block | TITLEBLOCK: border and title block, A4 to A0; select the frame and run it again, or double-click the frame, to edit. Plotting takes paper size and scale from the frame |
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |
-| Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
+| Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
 | Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF |
 | Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (calculator), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS |
 
@@ -109,8 +113,10 @@ To add a command, write a generator in `src/core/commands3.ts` and add it to `MO
 - Layouts, viewports, scales, clip boundaries and per-viewport layer visibility are read from and written to DXF/DWG. 3D viewports are skipped with a notice; rotated viewports can only be viewed and plotted.
 - DWG: reading and writing need ODA File Converter (free, opendesign.com), which converts through DXF; HeronCAD runs it for you on a copy. AutoCAD is not required and is used only if ODA is not installed. Desktop app only. When writing, the DWG is read back and its objects are counted before the file is replaced.
 - Polyline width: W (or H for half-width) in PL, W in REC and PE; editable in the properties panel and copied by MA. Tapered segments are drawn solid even on a dashed layer.
-- F and CHA work only on lines and straight polyline segments, not on arcs or circles. OFFSET does not support ellipses.
-- Not available yet: MLINE, GROUP, WIPEOUT; leaders with block content (lines are kept, the symbol is dropped).
+- F and CHA work only on lines and straight polyline segments, not on arcs or circles.
+- Not available yet: leaders with block content (lines are kept, the symbol is dropped).
+- WIPEOUT: straight edges only; masks that hide everything outside their boundary (inverted) are skipped with a notice.
+- Layer states: 24-bit colors are read back only by HeronCAD; other programs see the nearest of the 255 standard colors. Per-viewport settings are not stored.
 - Text and binary DXF can be read; text DXF is written. Text styles and fonts are kept on save; SHX fonts are displayed and plotted with a substitute of similar width.
 - Splines and ellipses cannot be joined with JOIN or extended with EXTEND; convert them to polylines with PE first.
 - Hatches do not follow boundary edits. Use HE to change pattern, scale or angle.

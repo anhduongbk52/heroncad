@@ -33,10 +33,15 @@ export function canvasTheme(base: 'dark' | 'light', bg: string): Theme {
 type Map3 = { scale: number; ox: number; oy: number };
 const mctx = document.createElement('canvas').getContext('2d')!;
 const cssFont = (f: Face, px: number) => `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${px}px ${f.css}`;
+/** Phông của chữ t ở cỡ px, kèm khoảng trên và dưới đường chân; dùng cho ô sửa chữ. */
+export function fontOf(t: TextS, px: number) { const f = faceOf(t), css = cssFont(f, px); mctx.font = css; const m = mctx.measureText('H'); return { css, sx: (t.wf ?? 1) * f.sx, up: m.fontBoundingBoxAscent, down: m.fontBoundingBoxDescent }; }
 /** Bản vẽ ít nét hơn số này thì canvas vẽ đủ nhanh. */
 const HEAVY = 1500;
 const rgbs = new Map<string, [number, number, number]>();
 const rgb = (css: string) => { let c = rgbs.get(css); if (!c) { mctx.fillStyle = css; const h = mctx.fillStyle; rgbs.set(css, (c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number])); } return c; };
+const blends = new Map<string, string>();
+/** Pha a về phía b một phần k. */
+function blend(a: string, b: string, k: number): string { const key = `${a}${b}${k}`; let c = blends.get(key); if (!c) { const p = rgb(a), q = rgb(b); blends.set(key, (c = '#' + p.map((v, i) => Math.round((v + (q[i] - v) * k) * 255).toString(16).padStart(2, '0')).join(''))); } return c; }
 const scenes = new WeakMap<Doc, Map<number, Scene>>(), marks = new WeakMap<readonly Entity[], Scene>();
 /** Cảnh của một danh sách không đổi; chọn hết thì dùng lại cảnh của cả bản vẽ. */
 function markScene(g: Gpu, es: readonly Entity[], doc?: Doc): Scene {
@@ -64,6 +69,10 @@ metrics.width = (s, h, t) => {
 export class View {
   /** Cho phép dùng card đồ họa. */
   static gpu = true;
+  /** Độ mờ của layer khóa, %. */
+  static fade = 50;
+  /** Đối tượng đang được sửa chữ tại chỗ: ô sửa hiện thay nó. */
+  static editing?: number;
   theme: Theme = THEMES.dark;
   scale = 4; ox = 60; oy = 0; w = 1; h = 1;
   private past: [number, number, number][] = [];
@@ -257,11 +266,13 @@ export class View {
     let key = '', open = false;
     const flush = () => { if (open) { c.stroke(); open = false; } };
     c.lineCap = 'butt'; c.lineJoin = 'round';
-    const items: Entity[] = [];
+    let items: Entity[] = [];
     // Đối tượng nhỏ hơn một điểm ảnh chỉ còn là một chấm; mỗi điểm ảnh chấm một lần là đủ
     const W = Math.ceil(this.w) + 12, hit = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
-    const tone = (e: Look) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const ink = (e: Look) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const tone = (e: Look) => { const css = ink(e); return View.fade > 0 && (layers.get(e.layer) ?? doc.layers[0]).locked ? blend(css, this.theme.bg, View.fade / 100) : css; };
     const take = (e: Entity, size: number) => {
+      if (e.id === View.editing && e.type === 'text') return;
       if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if (seen(k.layer) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
@@ -269,23 +280,25 @@ export class View {
       if (x < -6 || x >= W - 6 || !(i >= 0 && i < hit.length) || hit[i]) return;
       hit[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
     };
+    let masks: Entity[] = [];
     if (g) { // card đồ họa vẽ nét; canvas chỉ còn mảng tô (nằm dưới), chữ, kích thước và vài loại lẻ (nằm trên)
       let all = scenes.get(doc); if (!all) scenes.set(doc, (all = new Map()));
       let s = all.get(k0); if (!s) all.set(k0, (s = newScene()));
       g.sync(s, doc.slots(k0), doc.version);
       const near = s.rest.filter(e => seen(e.layer) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
+      masks = near.filter(e => e.type === 'wipe' && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
       for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e); } }
       this.strokes(g, c, s, l => {
-        if (!seen(l.layer) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
+        if (!seen(l.layer) || (l.wipe && !doc.wipeFrame) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
         const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : (l.ltype === 'BYBLOCK' ? undefined : l.ltype) ?? y.ltype;
         return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? y.lw) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
       });
-      for (const e of near) if (e.type !== 'hatch') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
+      for (const e of near) if (e.type !== 'hatch' && e.type !== 'wipe') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
     } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
-    for (const e of items) {
+    const paint = (es: Entity[]) => { for (const e of es) {
       const l = layers.get(e.layer) ?? doc.layers[0];
-      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = pen(ownLw(e) ?? l.lw), k = `${col}|${lt}|${lw}`;
+      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = pen(ownLw(e) ?? l.lw), k = `${col}|${lt}|${lw}|${l.locked}`;
       if (k !== key) {
         flush(); key = k;
         c.strokeStyle = c.fillStyle = tone(e);
@@ -293,15 +306,23 @@ export class View {
       }
       if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
+      else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
         if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }
         else this.path(c, e);
       }
+    } flush(); };
+    paint(items); let n = items.length;
+    // Card đồ họa vẽ mọi nét cùng lúc nên chưa che được gì: với mỗi vùng che, tô nền rồi vẽ lại phần nằm trên nó
+    for (const w of masks) {
+      const b = bbox(w); items = [];
+      if (on) doc.scan(b, 0, take, k0, on); else doc.scan(b, 0, take, k0);
+      const i = items.indexOf(w); if (i < 0) continue;
+      c.save(); c.setLineDash([]); c.beginPath(); this.path(c, w); c.closePath(); c.clip(); key = ''; paint(items.slice(i)); c.restore(); key = ''; n += items.length - i;
     }
-    flush();
-    return items.length;
+    return n;
   }
   private drawGrid(c: CanvasRenderingContext2D) {
     const g = this.grid, b = this.box;

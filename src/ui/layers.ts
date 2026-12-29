@@ -8,7 +8,7 @@ import { el } from './dom';
 import { icon } from './icons';
 
 type Col = 'name' | 'on' | 'frozen' | 'locked' | 'plot' | 'color' | 'ltype' | 'lw' | 'desc';
-export function layerManager(h: Runner, changed: () => void, focus: () => void) {
+export function layerManager(h: Runner, changed: () => void, focus: () => void, states: () => void) {
   let sel = new Set<string>(), anchor = '', used = false, find = '', sort: Col = 'name', down = 1, editing: { name: string; col: 'name' | 'desc' } | null = null;
   const rows = el('tbody'), msg = el('p', { className: 'hint', ariaLive: 'polite' }), cur = el('strong');
   const search = el('input', { type: 'search', placeholder: tr('Tìm layer'), ariaLabel: tr('Tìm layer'), oninput: () => { find = search.value; draw(); } });
@@ -92,7 +92,7 @@ export function layerManager(h: Runner, changed: () => void, focus: () => void) 
   const filters = () => tree.forEach((b, i) => { b.ariaPressed = String(!!i === used); }); filters();
   const title = el('header', {}, el('h2', {}, tr('Quản lý layer')), el('button', { type: 'button' as const, className: 'x', title: tr('Đóng'), ariaLabel: tr('Đóng'), onclick: () => show(false) }, '×'));
   const win = el('section', { id: 'layer-manager', hidden: true, tabIndex: -1, ariaLabel: tr('Quản lý layer') }, title,
-    el('div', { className: 'lm-top' }, btns.add, btns.froze, btns.del, btns.cur, el('span', { className: 'lm-cur' }, tr('Layer hiện hành: '), cur), search),
+    el('div', { className: 'lm-top' }, btns.add, btns.froze, btns.del, btns.cur, tool('LAYERSTATE', tr('Bộ thiết lập layer (LAS)'), states), el('span', { className: 'lm-cur' }, tr('Layer hiện hành: '), cur), search),
     el('div', { className: 'lm-body' }, el('nav', { ariaLabel: tr('Bộ lọc') }, ...tree), view), el('footer', {}, count, msg));
   title.onpointerdown = e => {
     if ((e.target as HTMLElement).closest('button')) return;

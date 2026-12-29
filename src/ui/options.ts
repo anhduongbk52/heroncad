@@ -6,6 +6,7 @@ import { drawCursor } from './cursor';
 import { glyph } from './osnap';
 import { el } from './dom';
 
+/** selCycle trong hộp thoại chỉ có 0, 1, 2. */
 export interface Draft extends Cfg { lang: Lang; theme: 'dark' | 'light'; side: boolean; tools: boolean; ribbon: boolean; osnap: boolean; tip: boolean; aper: number; mark: number; ltscale: number }
 const BASE: Partial<Draft> = { ...DEFAULTS, theme: 'dark', side: true, tools: false, ribbon: true, osnap: true, tip: true, aper: 13, mark: 6 };
 type Of<T> = { [K in keyof Draft]-?: Draft[K] extends T ? K : never }[keyof Draft];
@@ -17,14 +18,14 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
   let d = o.get();
   const demo = el('canvas', { width: 440, height: 220 }), apply = el('button', { type: 'button', disabled: true, onclick: () => { o.put(d); d = o.get(); apply.disabled = true; show(lastTab); } }, tr('Áp dụng'));
   const put = <K extends keyof Draft>(k: K, v: Draft[K]) => { d[k] = v; apply.disabled = false; preview(); };
-  const check = (k: Of<boolean>, label: string, also?: () => void) => { const i = el('input', { type: 'checkbox', checked: d[k], onchange: () => { put(k, i.checked); also?.(); } }); return el('label', { className: 'check' }, i, label); };
+  const check = (k: Of<boolean>, label: string, also?: () => void, hint = '') => { const i = el('input', { type: 'checkbox', checked: d[k], onchange: () => { put(k, i.checked); also?.(); } }); return el('label', { className: 'check', title: hint }, i, label); };
   const range = (k: Of<number>, label: string, min: number, max: number, unit = '') => { const out = el('output', {}, d[k] + unit), i = el('input', { type: 'range', min: String(min), max: String(max), value: String(d[k]), oninput: () => { put(k, +i.value); out.textContent = i.value + unit; } }); return el('label', { className: 'row slide' }, el('span', {}, label), i, out); };
   const num = (k: keyof typeof RANGE | 'ltscale', label: string, note = '') => {
     const i = el('input', { className: 'num', value: String(d[k]), oninput: () => { const v = parse(); i.classList.toggle('bad', v === null); if (v !== null) put(k, v); }, onchange: () => { i.value = String(d[k]); i.classList.remove('bad'); } });
     const parse = () => { const v = i.value.trim() ? Number(i.value.replace(',', '.')) : NaN; return (k === 'ltscale' ? v > 0 && Number.isFinite(v) : okNum(k, v)) ? v : null; };
     return el('label', { className: 'row' }, el('span', {}, label), i, el('small', {}, note));
   };
-  const pick = <K extends 'lang' | 'theme' | 'rclick' | 'polar' | 'saveAs' | 'dwgVer'>(k: K, label: string, opts: [Draft[K], string][]) => { const s = el('select', { onchange: () => put(k, opts[+s.value][0]) }, ...opts.map(([, l], i) => el('option', { value: String(i) }, l))); s.value = String(opts.findIndex(([v]) => v === d[k])); return el('label', { className: 'row' }, el('span', {}, label), s); };
+  const pick = <K extends 'lang' | 'theme' | 'rclick' | 'polar' | 'saveAs' | 'dwgVer' | 'selCycle'>(k: K, label: string, opts: [Draft[K], string][]) => { const s = el('select', { onchange: () => put(k, opts[+s.value][0]) }, ...opts.map(([, l], i) => el('option', { value: String(i) }, l))); s.value = String(opts.findIndex(([v]) => v === d[k])); return el('label', { className: 'row' }, el('span', {}, label), s); };
   const color = (k: 'bg' | 'cross', label: string, black = false) => {
     const auto = canvasTheme(d.theme, k === 'cross' ? d.bg : ''), i = el('input', { type: 'color', value: d[k] || (k === 'bg' ? auto.bg : auto.ink), ariaLabel: label, oninput: () => put(k, i.value) });
     const b = (t: string, v: string) => el('button', { type: 'button', onclick: () => { put(k, v); show(lastTab); } }, t);
@@ -37,7 +38,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
       box(tr('Ngôn ngữ (Language)'), pick('lang', tr('Hiển thị bằng'), LANGS)),
       box(tr('Màu và giao diện'), pick('theme', tr('Giao diện'), [['dark', tr('Tối')], ['light', tr('Sáng')]]), color('bg', tr('Nền bản vẽ'), true), color('cross', tr('Dấu thập'))),
       box(tr('Dấu thập'), range('cursor', tr('Kích thước', 'cỡ'), 1, 100, '%'), demo),
-      box(tr('Thành phần cửa sổ'), check('ribbon', 'Ribbon'), check('side', tr('Bảng layer và thuộc tính bên phải')), check('tools', tr('Thanh công cụ bên trái')), check('grid', tr('Lưới nền (F7)')), check('lw', tr('Hiện bề dày nét')), check('gpu', tr('Tăng tốc bằng card đồ họa')))]],
+      box(tr('Thành phần cửa sổ'), check('ribbon', 'Ribbon'), check('side', tr('Bảng layer và thuộc tính bên phải')), check('tools', tr('Thanh công cụ bên trái')), check('grid', tr('Lưới nền (F7)')), check('lw', tr('Hiện bề dày nét')), num('lockFade', tr('Làm mờ layer khóa'), tr('% (tối đa 90), 0 hoặc âm là tắt')), check('gpu', tr('Tăng tốc bằng card đồ họa')))]],
     [tr('Mở và lưu'), () => [
       box(tr('Định dạng khi lưu'), pick('saveAs', tr('Bản vẽ mới'), [['dxf', tr('DXF (lưu tức thì)')], ['dwg', tr('DWG (mất vài giây)')]]), pick('dwgVer', tr('Đời DWG'), DWG_VERS.map(v => [v, `AutoCAD ${v}${v === '2018' ? tr(' trở lên') : ''}`])), el('p', { className: 'hint' }, tr('Ghi DWG cần ODA File Converter (miễn phí) trên máy. Chọn đời thấp hơn nếu người nhận dùng AutoCAD cũ.'))),
       box(tr('An toàn dữ liệu'), num('saveMin', tr('Tự lưu sau mỗi'), tr('phút, 0 là tắt')), check('backup', tr('Giữ bản trước đó thành file .bak khi lưu')), el('p', { className: 'hint' }, o.desktop ? tr('Bản tự lưu nằm riêng, không ghi đè file của bạn. Nếu HeronCAD bị tắt đột ngột, lần mở sau sẽ hỏi khôi phục.') : tr('Tự lưu và file .bak chỉ hoạt động trên bản desktop.')))]],
@@ -47,10 +48,10 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
     [tr('Vẽ chính xác'), () => [
       box(tr('Bắt điểm'), check('osnap', tr('Bật bắt điểm (F3)')), check('tip', tr('Hiện tên kiểu bắt')), range('mark', tr('Cỡ ký hiệu'), 3, 14, ' px'), range('aper', tr('Vùng bắt'), 5, 30, ' px'), demo,
         el('div', {}, el('button', { type: 'button', onclick: () => o.snapModes(() => { const n = o.get(); Object.assign(d, { osnap: n.osnap, tip: n.tip, aper: n.aper, mark: n.mark }); show(lastTab); }) }, tr('Chọn kiểu bắt điểm...')))),
-      box(tr('Dò góc và lưới'), check('polarOn', tr('Dò góc (F10)'), () => { if (d.polarOn) { d.ortho = false; show(lastTab); } }), pick('polar', tr('Bước góc'), anglePicks.map(a => [a, `${a}°`])), check('ortho', tr('Vuông góc (F8)'), () => { if (d.ortho) { d.polarOn = false; show(lastTab); } }), check('gsnap', tr('Bắt vào lưới (F9)')), num('snapStep', tr('Bước bắt lưới'), tr('0 là theo lưới đang hiện')), check('dyn', tr('Ô nhập số cạnh con trỏ (F12)')))]],
+      box(tr('Dò góc và lưới'), check('polarOn', tr('Dò góc (F10)'), () => { if (d.polarOn) { d.ortho = false; show(lastTab); } }), pick('polar', tr('Bước góc'), anglePicks.map(a => [a, `${a}°`])), check('otrack', tr('Dò từ điểm bắt (F11)'), undefined, tr('Dừng con trỏ trên một điểm bắt tới khi hiện dấu cộng, rồi đi ngang, đứng hoặc theo góc dò từ điểm đó')), check('ortho', tr('Vuông góc (F8)'), () => { if (d.ortho) { d.polarOn = false; show(lastTab); } }), check('gsnap', tr('Bắt vào lưới (F9)')), num('snapStep', tr('Bước bắt lưới'), tr('0 là theo lưới đang hiện')), check('dyn', tr('Ô nhập số cạnh con trỏ (F12)')))]],
     [tr('Chọn đối tượng'), () => [
       box(tr('Ô chọn'), range('pickbox', tr('Kích thước', 'cỡ'), 2, 20, ' px'), demo, check('badge', tr('Hiện ký hiệu lệnh cạnh con trỏ (cọ của MA, dấu xóa của E...)')), check('hover', tr('Làm sáng đối tượng dưới con trỏ'))),
-      box(tr('Cách chọn'), check('pickAdd', tr('Bấm thêm vào phần đang chọn, Shift để bỏ ra')), el('p', { className: 'hint' }, tr('Tắt đi thì bấm là chọn mới, Shift để thêm.'))),
+      box(tr('Cách chọn'), pick('selCycle', tr('Đối tượng chồng nhau (Ctrl+W)'), [[0, tr('Tắt')], [1, tr('Báo hiệu cạnh con trỏ')], [2, tr('Hiện danh sách khi bấm')]]), check('pickAdd', tr('Bấm thêm vào phần đang chọn, Shift để bỏ ra')), el('p', { className: 'hint' }, tr('Tắt đi thì bấm là chọn mới, Shift để thêm.'))),
       box(tr('Điểm nắm'), check('grips', tr('Hiện điểm nắm')), range('grip', tr('Kích thước', 'cỡ'), 2, 12, ' px'), num('gripMax', tr('Không hiện khi chọn quá'), tr('đối tượng')))]],
     [tr('Chữ và kích thước'), () => [
       box(tr('Giá trị mặc định khi vẽ'), num('textH', tr('Chiều cao chữ'), 'TEXTSIZE'), num('dimH', tr('Chiều cao chữ kích thước'), 'DIMTXT'), num('dimDec', tr('Số chữ số thập phân'), 'DIMDEC'), num('dimCen', tr('Cỡ dấu tâm'), tr('DIMCEN, số âm để kéo dài đường tâm'))),

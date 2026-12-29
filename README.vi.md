@@ -38,11 +38,15 @@ npm test       # kiểm thử
 - `LANG` chọn giao diện tiếng Việt hoặc tiếng Anh (cũng ở trang đầu của `OP`). Mặc định là tiếng Anh, tên gọi theo AutoCAD.
 - `OP` mở cấu hình: màu nền, cỡ dấu thập và ô chọn, tự lưu, chuột phải, dò góc, điểm nắm, chữ mặc định.
 - Tùy chọn của mỗi lệnh hiện thành nút ở dòng lệnh: bấm nút hoặc gõ chữ cái trong ngoặc. Khi được hỏi chọn đối tượng, gõ ALL (tất cả), L (đối tượng cuối), P (nhóm trước).
-- F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc.
+- F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc, F11 dò điểm bắt.
+- Dò điểm bắt (F11): để con trỏ dừng một chút trên điểm bắt, không bấm, điểm đó có dấu +; sau đó đi theo đường chấm kéo từ điểm đã đánh dấu, hoặc tới chỗ hai đường chấm cắt nhau. Gõ khoảng cách để đi đúng chừng đó theo đường chấm.
+- Đối tượng nằm chồng nhau: chỉ vào rồi bấm Shift+Space để chuyển sang đối tượng kế tiếp, sau đó bấm chọn. Ctrl+W bật danh sách các đối tượng dưới con trỏ (SELECTIONCYCLING).
+- Chữ được gõ và sửa ngay trên bản vẽ, đúng cỡ và góc. Enter xuống dòng, Enter ở dòng trống hoặc bấm ra ngoài là xong, Esc hủy. Sửa chữ một dòng thì Enter là xong.
+- `LAS` (bộ thiết lập layer) lưu và khôi phục các bộ thiết lập layer có tên, ghi trong DXF theo cách của AutoCAD. DIMLAYER và HPLAYER đưa kích thước và gạch mặt cắt mới vào layer riêng. Layer khóa hiện mờ (LAYLOCKFADECTL).
 
 | Nhóm | Lệnh |
 |---|---|
-| Vẽ | L, PL (cung theo tâm, bán kính, hướng, góc), C (T: tiếp xúc 2 đường), A (tâm, điểm cuối, góc, dây cung, hướng, bán kính), REC (D: nhập rộng rồi cao, A: diện tích, R: xoay, F: bo góc, C: vát góc), POL, EL, PO, T, H (gạch mặt cắt), SPL (đường cong), XL (đường dựng hình), RAY, DO, REVCLOUD, BO, DIV, ME, TB (bảng: dán được từ Excel, bấm đúp để sửa), MLINE (ML, hai đa tuyến song song, gộp nhóm), ADDSELECTED (vẽ thêm như mẫu) |
+| Vẽ | L, PL (cung theo tâm, bán kính, hướng, góc), C (T: tiếp xúc 2 đường), A (tâm, điểm cuối, góc, dây cung, hướng, bán kính), REC (D: nhập rộng rồi cao, A: diện tích, R: xoay, F: bo góc, C: vát góc), POL, EL, PO, T, H (gạch mặt cắt), SPL (đường cong), XL (đường dựng hình), RAY, DO, REVCLOUD, BO, DIV, ME, TB (bảng: dán được từ Excel, bấm đúp để sửa), MLINE (ML, hai đa tuyến song song, gộp nhóm), ADDSELECTED (vẽ thêm như mẫu), WIPEOUT (che phần nằm dưới; P: từ đa tuyến kín, F: khung) |
 | Khối | B (tạo), I (chèn), ATT (ô thuộc tính), ED (sửa giá trị), X (phân rã), BE (sửa khối, mọi chỗ chèn đổi theo; BS lưu, BC đóng; bấm đúp vào khối cũng được), BURST (phá khối, thuộc tính thành chữ), ATTSYNC, RENAME (đổi tên) |
 | Sao chép | CO (`A`: nhiều bản cách đều), NCOPY (chép nét nằm trong khối), Ctrl+C, COPYBASE (Ctrl+Shift+C, có điểm gốc), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, dán thành khối), PASTEORIG (đúng tọa độ cũ). Dán được sang cửa sổ HeronCAD khác |
 | Hiệu chỉnh | M, CO, RO, MI, SC, S, TR và EX (T: chọn biên, F: đường quét, C: khung quét, U: lùi), O (E: xóa gốc, L: layer, M: nhiều lần), F và CHA (T: không cắt cạnh, M: nhiều góc, Shift: góc nhọn), AR (R chữ nhật, PA theo đường, PO tròn), BR (điểm chọn là điểm ngắt thứ nhất), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (sửa gạch), DR (thứ tự trên dưới), G (gộp nhóm), REVERSE (đảo chiều), BLEND (nối cong trơn), BREAKATPOINT, EXTRIM (cắt mọi thứ ở một phía), MOCORO, CHPROP, SETBYLAYER, OOPS, HATCHTOBACK, TEXTTOFRONT; chữ: TJUST, TXT2MTXT, TORIENT, TEXTFIT, TCOUNT, TCIRCLE |
@@ -53,11 +57,11 @@ npm test       # kiểm thử
 | Tính và thống kê | MASSPROP (diện tích, trọng tâm, mô men quán tính), TONGDAI (tổng chiều dài theo layer), DOKHE (khoảng cách ngắn nhất), THONGKE (đếm khối ra bảng) |
 | Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (quản lý kiểu kích thước), MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học), DIMARC (chiều dài cung), DIMSPACE (giãn đều), DIMTEDIT, DIMEDIT, DIMOVERRIDE, DIMUPDATE |
 | Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
-| Layer | LA (quản lý layer), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYERP (trả layer về trước), COPYTOLAYER, LAYCUR (đưa về layer hiện hành), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
+| Layer | LA (quản lý layer), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYERP (trả layer về trước), COPYTOLAYER, LAYCUR (đưa về layer hiện hành), LAYMRG (gộp), LAYDEL (xóa cả đối tượng), LAYERSTATE (LAS, bộ thiết lập layer) |
 | Layout | LAYOUT (LO) tạo, chép, đổi tên, xóa; MVIEW (MV) khung nhìn chữ nhật, đa giác, từ đối tượng, 2/3/4 khung, khóa, bật tắt; VPSCALE tỷ lệ; VPLAYER ẩn layer riêng từng khung; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM nhận `1/50XP` |
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
-| Biến | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE và các biến DIM khác, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
+| Biến | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE và các biến DIM khác, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
 | In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector |
 | Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (máy tính), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS |
 
@@ -110,13 +114,15 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 - DWG: đọc và ghi đều cần ODA File Converter (miễn phí, opendesign.com) trên máy để đổi qua DXF; HeronCAD tự gọi, làm trên bản sao. Không cần AutoCAD; AutoCAD chỉ được gọi khi máy không cài ODA. Chỉ có ở bản desktop. Khi ghi, DWG được đọc lại và đếm số đối tượng trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
 - F và CHA chưa bo được cung và đường tròn.
-- Chưa có: MLINE, GROUP, WIPEOUT; đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
+- WIPEOUT: chỉ có cạnh thẳng; vùng che đảo (che mọi thứ ở phía ngoài) bị bỏ qua và có báo.
+- Bộ thiết lập layer: màu 24 bit chỉ HeronCAD đọc lại đúng, phần mềm khác thấy màu gần nhất trong 255 màu chuẩn. Chưa lưu thiết lập riêng của từng khung nhìn.
+- Chưa có: đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
 - Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
 - Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
 - Gạch mặt cắt không tự cập nhật khi sửa đường biên. Dùng HE để đổi mẫu, tỷ lệ, góc.
 - Bảng (TB) là đối tượng TABLE như AutoCAD: gộp ô, kiểu bảng (TS), căn 9 vị trí, màu, viền, công thức `=Sum(C3:C5)*2`, trường trong ô. Sửa trong hộp thoại (nhấn đúp vào bảng), kéo điểm nắm để đổi bề rộng cột. Bảng bị lật hoặc co giãn lệch được ghi thành khối. Bảng `BANG_n` của bản cũ vẫn sửa được và được đổi thành TABLE.
 - Trường (FIELD): ngày, tên file, tên layout, người dùng, thuộc tính đối tượng (diện tích, chiều dài, bán kính...), công thức. Tự tính lại khi mở, lưu, in và RE; riêng ngày giờ chỉ đổi khi dùng UPDATEFIELD. Trường loại khác (Sheet Set, LISP, thông tin in) giữ chữ đang có và ghi lại nguyên vẹn.
-- FILLET/CHAMFER chỉ áp dụng cho đoạn thẳng và cạnh thẳng của đa tuyến; OFFSET chưa hỗ trợ elip.
+- FILLET/CHAMFER chỉ áp dụng cho đoạn thẳng và cạnh thẳng của đa tuyến.
 
 ## Đóng góp
 

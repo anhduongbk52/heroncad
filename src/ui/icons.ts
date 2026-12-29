@@ -116,6 +116,8 @@ const ICONS: Record<string, string> = {
   SETBYLAYER: p('M12 4 21 9l-9 5-9-5z') + p('M6 18h12M9 15l-3 3 3 3', 'dim'),
   CHPROP: p('M4 5h9v6H4z') + p('M4 15h9M4 19h9', 'dim') + p('M17 6v12M14.500 15.500 17 18l2.500-2.500'),
   COPYTOLAYER: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M17 15v7M13.500 18.500h7'),
+  WIPEOUT: p('M2 8h4M18 8h4M2 16h4M18 16h4M12 2v2M12 20v2', 'dim') + p('M7 5h10l2 7-4 7H7L5 12z'), WIPEOUTFRAME: p('M7 5h10l2 7-4 7H7L5 12z', 'dash') + d(12, 12),
+  LAYERSTATE: p('M12 3 20 7.500l-8 4.500-8-4.500z') + p('M4 11.500l6 3.500', 'dim') + p('M13 14h8v7h-8zM15 14v3h4v-3'), HPLAYER: p('M4 4h11v11H4z') + p('M4 11l7-7M4 15 15 4M8 15l7-7', 'dim') + p('M14 17l4-2 4 2-4 2zM14 20l4 2 4-2'), DIMLAYER: p('M4 4v9M18 4v9', 'dim') + p('M4 8h14M6.500 6 4 8l2.500 2M15.500 6 18 8l-2.500 2') + p('M13 17l4.500-2 4.500 2-4.500 2zM13 20l4.500 2 4.500-2'),
   LAYERP: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M21 21a5 5 0 0 0-7-3M14 15v3h3'),
   BURST: p('M9 9h6v6H9z') + p('M12 6V2M12 22v-4M6 12H2M22 12h-4M7 7 4 4M17 7l3-3M7 17l-3 3M17 17l3 3', 'dim'),
   ATTSYNC: p('M3 4h10v10H3z', 'dim') + p('M6 9h4') + p('M20 13a5 5 0 1 0 1 5M21 11v3h-3'),

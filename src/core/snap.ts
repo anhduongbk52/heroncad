@@ -1,6 +1,6 @@
 /** Bắt điểm đối tượng. */
 import { tr } from './lang';
-import { ArcP, Prim, Pt, Seg, norm, same, dist, sub, add, mul, unit, polar, ang, primAt, primNearest, intersect, onPrim, overlap, len, dot, cross, primTangent, TAU } from './geom';
+import { ArcP, Prim, Pt, Seg, pt, norm, same, dist, sub, add, mul, unit, polar, ang, primAt, primNearest, intersect, onPrim, overlap, len, dot, cross, primTangent, TAU } from './geom';
 import { expand } from './blocks';
 import { Entity, flat, Shape, centroid, edges, isClosed, prims, bbox, dimGeo } from './entities';
 
@@ -28,7 +28,7 @@ export const DEFAULT_MODES: SnapMode[] = ['end', 'cen', 'int', 'ext'];
 export const toOsmode = (ms: ReadonlySet<SnapMode>, on: boolean) => SNAP_MODES.reduce((s, m) => s + (ms.has(m.id) ? m.bit : 0), on ? 0 : 16384);
 export const fromOsmode = (v: number): SnapMode[] => SNAP_MODES.filter(m => v & m.bit).map(m => m.id);
 /** guides: đường gióng cần vẽ kèm; along: điểm cách đầu mút một khoảng, khi đang bắt theo phương kéo dài. */
-export interface Snap { p: Pt; mode: SnapMode; guides?: Prim[]; along?: (d: number) => Pt }
+export interface Snap { p: Pt; mode: SnapMode; /** Dò từ điểm đã ghi nhận: khoảng cách và góc tính từ điểm đó. */ from?: { d: number; a: number }[]; guides?: Prim[]; along?: (d: number) => Pt }
 
 export function findSnap(ents: Shape[], q: Pt, tol: number, modes: ReadonlySet<SnapMode>, base?: Pt): Snap | null {
   const here = (e: Shape) => overlap(bbox(e), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol), near: Shape[] = [];
@@ -112,7 +112,49 @@ interface End { p: Pt; prim: Line; out: 1 | -1 }
 export class Tracker {
   ends: End[] = [];
   lines: Seg[] = [];
-  clear() { this.ends = []; this.lines = []; }
+  /** Điểm bắt đã ghi nhận để dò ngang, đứng và theo góc (OTRACK). */
+  points: Pt[] = [];
+  /** Điểm vừa ghi nhận hoặc bỏ; phải rời khỏi nó rồi dừng lại lần nữa mới đổi. */
+  private held: Pt | null = null;
+  clear() { this.ends = []; this.lines = []; this.points = []; this.held = null; }
+  /** Con trỏ đang bắt vào điểm p (null: không bắt điểm nào). */
+  leave(p: Pt | null) { if (this.held && !(p && same(p, this.held, 1e-9))) this.held = null; }
+  /** Dừng trên điểm bắt p: ghi nhận, dừng lần nữa thì bỏ. Giữ 7 điểm gần nhất như AutoCAD. */
+  mark(p: Pt): boolean {
+    if (this.held && same(p, this.held, 1e-9)) return false;
+    this.held = p; const rest = this.points.filter(x => !same(x, p, 1e-9));
+    this.points = rest.length < this.points.length ? rest : [...rest, p].slice(-7); return true;
+  }
+  /**
+   * Dò từ các điểm đã ghi nhận. angles: các góc dò (radian, trong nửa vòng); base: các đường qua điểm trước, khi dò góc hoặc khóa vuông góc đang bật.
+   * only: chỉ nhận giao điểm của hai đường dò.
+   */
+  align(q: Pt, tol: number, angles: number[], base?: { p: Pt; angles: number[] }, ext = false, only = false): Snap | null {
+    interface Way { p: Pt; u: Pt; own: boolean }
+    const ways: Way[] = [], see = (p: Pt, as: number[], own: boolean) => {
+      if (dist(p, q) <= tol) return; let best: Way | null = null, bd = tol;
+      for (const a of as) { const u = polar(pt(0, 0), 1, a), d = Math.abs(cross(sub(q, p), u)); if (d <= bd) { bd = d; best = { p, u, own }; } }
+      if (best) ways.push(best);
+    };
+    if (!this.points.length) return null;
+    for (const p of this.points) see(p, angles, true);
+    if (!ways.length) return null;
+    if (base) see(base.p, base.angles, false);
+    if (ext) for (const e of this.ends) if (e.prim.k === 's' && this.beyond(e, q) > tol) see(e.p, [ang(sub(e.prim.b, e.prim.a))], false);
+    const from = (w: Way, x: Pt) => ({ d: dist(w.p, x), a: norm(ang(sub(x, w.p))) }), guide = (w: Way, x: Pt): Prim => ({ k: 's', a: w.p, b: x });
+    let best: Snap | null = null, bd = tol;
+    for (let i = 0; i < ways.length; i++) for (let j = i + 1; j < ways.length; j++) {
+      const a = ways[i], b = ways[j], k = cross(a.u, b.u); if (Math.abs(k) < 1e-6 || !(a.own || b.own)) continue;
+      const x = add(a.p, mul(a.u, cross(sub(b.p, a.p), b.u) / k)), d = dist(x, q);
+      if (d <= bd && dist(x, a.p) > 1e-9 && dist(x, b.p) > 1e-9) { bd = d; best = { p: x, mode: 'ext', guides: [guide(a, x), guide(b, x)], from: [from(a, x), from(b, x)] }; }
+    }
+    if (best || only) return best;
+    for (const w of ways) {
+      if (!w.own) continue; const s = dot(sub(q, w.p), w.u), x = add(w.p, mul(w.u, s)), d = dist(x, q);
+      if (d < bd || !best) { bd = d; best = { p: x, mode: 'ext', guides: [guide(w, x)], from: [from(w, x)], along: v => add(w.p, mul(w.u, Math.sign(s) * v)) }; }
+    }
+    return best;
+  }
   /** Ghi nhận đầu mút hoặc đoạn thẳng dưới con trỏ. Trả về true nếu có thay đổi. */
   acquire(ents: Shape[], q: Pt, tol: number, modes: ReadonlySet<SnapMode>): boolean {
     let done = false;

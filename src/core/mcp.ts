@@ -48,14 +48,17 @@ function colorOf(v: unknown): Color | undefined {
 // ---------- Đối tượng sang JSON và ngược lại ----------
 const HA = ['left', 'center', 'right'] as const, VA = ['baseline', 'bottom', 'middle', 'top'] as const;
 const vs = (v: Vtx[]) => v.map(p => (p.b ? [...P(p), r6(p.b)] : P(p)));
+/** Tên loại dùng với bên ngoài. */
+const kindOf = (e: Entity) => (e.type === 'poly' ? 'polyline' : e.type === 'wipe' ? 'wipeout' : e.type);
 export function toJson(e: Entity, d?: Doc): J {
-  const o: J = { id: e.id, type: e.type === 'poly' ? 'polyline' : e.type, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
+  const o: J = { id: e.id, type: kindOf(e), layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
   switch (e.type) {
     case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(curveLen(e)) };
     case 'circle': return { ...o, center: P(e.c), radius: r6(e.r) };
     case 'arc': return { ...o, center: P(e.c), radius: r6(e.r), start: D(e.a0), end: D(e.a1) };
     case 'ellipse': return { ...o, center: P(e.c), major: P(e.mj), ratio: r6(e.ratio), start: D(e.a0), end: D(e.a1) };
     case 'poly': return { ...o, points: vs(e.v), closed: e.closed, ...(isWide(e) && (evenWidth(e) === null ? { widths: e.v.map(v => [r6(v.w0 ?? 0), r6(v.w1 ?? 0)]) } : { width: r6(evenWidth(e)!) })), length: r6(curveLen(e)), ...(e.closed && { area: r6(area(e) ?? 0) }) };
+    case 'wipe': return { ...o, points: e.v.map(P), area: r6(area(e) ?? 0) };
     case 'spline': return { ...o, points: (e.fit ?? e.c).map(P), closed: e.closed, ...(!e.fit && { controlPoints: true }) };
     case 'xline': return { ...o, at: P(e.p), direction: P(e.u), ray: e.ray };
     case 'point': return { ...o, at: P(e.p) };
@@ -68,7 +71,7 @@ export function toJson(e: Entity, d?: Doc): J {
   }
 }
 const P2 = (a: Arm, j: number) => [...a.lines[j], a.p].map(P);
-export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'leader', 'hatch', 'insert', 'table'] as const;
+export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'leader', 'hatch', 'insert', 'table', 'wipeout'] as const;
 /** Kiểu kích thước, cỡ chữ, số lẻ. height co giãn cả mũi tên và khoảng hở theo chữ. was: kích thước đang sửa. */
 function dimLook(d: Doc, o: J, kind: DimS['kind'], was?: DimS): Pick<DimS, 'ds' | 'ov' | 'h' | 'dec' | 'st' | 'lf'> {
   const s = has(o, 'style') ? d.findDim(strOf(o, 'style')) ?? bad(tr`Không có kiểu kích thước "${strOf(o, 'style')}". Đang có: ${d.dimStyles.map(x => x.name).join(', ')}.`) : undefined;
@@ -86,6 +89,7 @@ function fromJson(o: J, d: Doc, h: Runner, was?: DimS): Shape {
     case 'ellipse': { const mj = ptOf(o, 'major'); if (!mj.x && !mj.y) bad(tr('"major" không được bằng [0, 0].')); return { type: 'ellipse', c: ptOf(o, 'center'), mj, ratio: Math.min(1, posOf(o, 'ratio')), a0: numOf(o, 'start', 0) * deg, a1: numOf(o, 'end', 360) * deg }; }
     case 'polyline': { const closed = o.closed === true; const ws = has(o, 'width') ? null : (o.widths as number[][] | undefined), w = numOf(o, 'width', 0); if (w < 0) bad(tr('"width" không được âm.')); return { type: 'poly', v: ptsOf(o.points, 'points', 2).map((v, i) => ({ ...v, ...(Array.isArray(ws) ? wid(+ws[i]?.[0] || 0, +ws[i]?.[1] || 0) : wid(w)) })), closed }; }
     case 'rect': { const a = ptOf(o, 'from'), b = ptOf(o, 'to'); return a.x === b.x || a.y === b.y ? bad(tr('Hình chữ nhật có cạnh bằng 0.')) : { type: 'poly', closed: true, v: [a, pt(b.x, a.y), b, pt(a.x, b.y)].map(p => ({ ...p, b: 0 })) }; }
+    case 'wipeout': return { type: 'wipe', v: ptsOf(o.points, 'points', 3).map(p => pt(p.x, p.y)) };
     case 'spline': return fitSpline(ptsOf(o.points, 'points', 2).map(p => pt(p.x, p.y)), o.closed === true) ?? bad(tr('Không dựng được đường cong qua các điểm này.'));
     case 'point': return { type: 'point', p: ptOf(o, 'at') };
     case 'text': { const s = strOf(o, 'text'); if (!s.trim()) bad(tr('"text" không được trống.')); return { type: 'text', p: ptOf(o, 'at'), s, h: posOf(o, 'height', h.mem.textH), rot: numOf(o, 'rotation', 0) * deg, ha: HA.indexOf(oneOf(strOf(o, 'align', 'left'), HA, 'align')) as TextS['ha'], va: VA.indexOf(oneOf(strOf(o, 'valign', 'baseline'), VA, 'valign')) as TextS['va'] }; }
@@ -189,9 +193,9 @@ function query(c: Ctx, a: J) {
   const w = has(a, 'window') ? (Array.isArray(a.window) && a.window.length === 4 && a.window.every(n => typeof n === 'number') ? (a.window as number[]) : bad(tr('"window" có dạng [x0, y0, x1, y1].'))) : null, box = w && { x0: Math.min(w[0], w[2]), y0: Math.min(w[1], w[3]), x1: Math.max(w[0], w[2]), y1: Math.max(w[1], w[3]) };
   const says = (e: Entity) => (e.type === 'text' ? e.s : e.type === 'dim' ? e.text ?? '' : e.type === 'leader' ? e.text?.s ?? '' : e.type === 'insert' ? [...(e.att ?? []).map(x => x.s), ...e.def.ents.flatMap(x => (x.type === 'text' ? [x.s] : []))].join('\n') : '').toLowerCase();
   const src = has(a, 'ids') ? idsOf(a, d, false).map(i => d.get(i)!) : d.list();
-  const es = src.filter(e => (!want || want.includes(e.type === 'poly' ? 'polyline' : e.type)) && (!layer || e.layer.toLowerCase() === layer) && (!block || (e.type === 'insert' && e.def.name.toLowerCase() === block)) && (!text || says(e).includes(text)) && (!box || inWindow(e, box, a.crossing !== false)));
+  const es = src.filter(e => (!want || want.includes(kindOf(e))) && (!layer || e.layer.toLowerCase() === layer) && (!block || (e.type === 'insert' && e.def.name.toLowerCase() === block)) && (!text || says(e).includes(text)) && (!box || inWindow(e, box, a.crossing !== false)));
   const n = (f: (e: Entity) => string) => es.reduce<Record<string, number>>((m, e) => { const k = f(e); m[k] = (m[k] ?? 0) + 1; return m; }, {}), b = boundsOf(es);
-  const head = { total: es.length, byType: n(e => (e.type === 'poly' ? 'polyline' : e.type)), byLayer: n(e => e.layer), ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }) };
+  const head = { total: es.length, byType: n(kindOf), byLayer: n(e => e.layer), ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }) };
   if (a.summary === true) return head;
   const from = Math.max(0, Math.floor(numOf(a, 'offset', 0))), lim = c.all ? (has(a, 'limit') ? Math.max(0, Math.floor(numOf(a, 'limit'))) : Infinity) : Math.min(1000, Math.max(1, Math.floor(numOf(a, 'limit', 100)))), out: J[] = [];
   let size = 0; // giữ kết quả vừa sức đọc của mô hình

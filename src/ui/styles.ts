@@ -223,5 +223,6 @@ export function dimStyleDialog(h: Runner, changed: () => void) {
 export function styleBar(h: Runner, box: HTMLElement, changed: () => void) {
   const d = h.doc, cur = d.dimCur(), o = Object.keys(d.dimOver).length;
   box.replaceChildren(el('label', {}, el('span', {}, tr('Chữ')), pickOne(tr('Kiểu chữ hiện hành'), d.styles.map(s => [s.name, s.name]), d.textStyle.name, v => { d.textStyle = d.styles.find(s => s.name === v) ?? STANDARD; changed(); })),
-    el('label', {}, el('span', {}, tr('K.thước')), pickOne(tr('Kiểu kích thước hiện hành'), d.dimStyles.filter(s => childOf(s.name) === null).map(s => [s.name, s === cur && o ? `${s.name} *` : s.name]), cur.name, v => { setCurDim(d, v); changed(); })));
+    el('label', {}, el('span', {}, tr('K.thước')), pickOne(tr('Kiểu kích thước hiện hành'), d.dimStyles.filter(s => childOf(s.name) === null).map(s => [s.name, s === cur && o ? `${s.name} *` : s.name]), cur.name, v => { setCurDim(d, v); changed(); })),
+    el('label', {}, el('span', {}, tr('Layer KT')), pickOne(tr('Layer mặc định của kích thước (DIMLAYER)'), [['', tr('Theo layer hiện hành')], ...d.layers.map((l): [string, string] => [l.name, l.name])], d.layerFor.dim, v => { d.setLayerFor('dim', v); changed(); })));
 }

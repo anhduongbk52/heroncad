@@ -1,7 +1,7 @@
 /** Con trỏ trên bản vẽ: dấu thập, ô chọn và ký hiệu theo lệnh, như AutoCAD. */
 import type { Runner } from '../core/runner';
 
-export type Badge = 'brush' | 'erase' | 'move' | 'copy' | 'rotate' | 'scale' | 'zoom' | 'ask' | 'lock' | 'hand';
+export type Badge = 'brush' | 'erase' | 'move' | 'copy' | 'rotate' | 'scale' | 'zoom' | 'ask' | 'lock' | 'hand' | 'stack';
 export interface Look { /** Có dấu thập. */ cross: boolean; /** Có ô chọn. */ box: boolean; badge?: Badge }
 const AT_POINT: Record<string, Badge> = { MOVE: 'move', COPY: 'copy', NCOPY: 'copy', ROTATE: 'rotate', SCALE: 'scale', ZOOM: 'zoom', PAN: 'hand', DIST: 'ask', AREA: 'ask', ID: 'ask', MEASUREGEOM: 'ask', MEASUREANGLE: 'ask', MEASURERADIUS: 'ask' };
 
@@ -39,6 +39,7 @@ export function badge(c: CanvasRenderingContext2D, b: Badge, x: number, y: numbe
     case 'scale': line('M3 10h7v7H3zM3 6V3h14v14h-3M10 10l4-4M10.800 6H14v3.200'); break;
     case 'zoom': line('M13.500 8A5.500 5.500 0 1 1 2.500 8a5.500 5.500 0 0 1 11 0M12 12l6 6', ink, 1.8); break;
     case 'ask': line('M6 6.500C6 1.500 14 1.500 14 6.500 14 9.500 10 9.500 10 13M10 17v.200', '#4b9be8', 2.4); break;
+    case 'stack': line('M3 3h9v9H3z', '#4b9be8'); line('M8 8h9v9H8z', '#4b9be8'); break;
     case 'lock': line('M6 9V6.500a4 4 0 0 1 8 0V9', '#e0a030', 2); fill('M4 9h12v9H4z', '#e0a030'); break;
   }
   c.restore();
