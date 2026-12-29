@@ -1,5 +1,5 @@
 const { moveIn, tr, setLang } = require('./lang.cjs');
-const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu } = require('electron');
+const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -205,6 +205,9 @@ function openWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', openWindow);
-  app.whenReady().then(() => { Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); require('./chat.cjs')({ owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); });
+  app.whenReady().then(() => {
+    // Trang chỉ cần danh sách font; máy ảnh, micro, vị trí, thông báo... đều từ chối
+    session.defaultSession.setPermissionRequestHandler((_, p, done) => done(p === 'local-fonts')); session.defaultSession.setPermissionCheckHandler((_, p) => p === 'local-fonts');
+    Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); require('./chat.cjs')({ owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); });
 }
 app.on('window-all-closed', () => app.quit());

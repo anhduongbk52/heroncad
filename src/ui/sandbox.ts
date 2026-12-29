@@ -2,13 +2,9 @@
 import { tr } from '../core/lang';
 import { McpError } from '../core/mcp';
 import { Script, lineOf, workerSource } from '../core/script';
+import { RELAY } from './relay';
 
-// Khung chỉ chuyển từng lời gọi một, lời sau đợi lời trước xong, nên mã không thể làm ngập cửa sổ chính.
-const FRAME = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:"><script>
-let w,q=[],busy=false;const up=m=>parent.postMessage(m,'*'),next=()=>{if(!busy&&q.length){busy=true;up(q.shift())}};
-addEventListener('message',e=>{if(e.source!==parent)return;const m=e.data;
-if(m.src!==undefined){w=new Worker(URL.createObjectURL(new Blob([m.src],{type:'text/javascript'})));w.onmessage=e=>{q.push(e.data);next()};w.onerror=e=>{e.preventDefault();q.push({k:'fail',s:String(e.message),line:e.lineno});next()}}
-else{if(m.id!==undefined)w.postMessage(m);busy=false;next()}});up({k:'ready'});</script>`;
+const FRAME = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; worker-src blob:"><script>${RELAY}</script>`;
 
 export interface Outcome { result: unknown; logs: string[] }
 /** Chạy mã trên phiên s; ném lỗi kèm số dòng nếu mã hỏng hoặc quá giờ. */

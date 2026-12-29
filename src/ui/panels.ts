@@ -22,7 +22,7 @@ import type { Runner } from '../core/runner';
 import { cssColor } from '../core/color';
 import { $, el } from './dom';
 import { icon } from './icons';
-import { applyPrefs, prefs } from './prefs';
+import { applyPrefs, prefs, setSide, syncRail } from './prefs';
 
 /** Tiêu đề bảng, bấm để thu gọn. */
 const head = (title: string, key: 'minLayers' | 'minInspector' | 'minBlocks', ...kids: HTMLElement[]) => el('header', {}, el('button', { className: 'fold', title: tr('Thu gọn hoặc mở rộng'), onclick: () => { prefs[key] = !prefs[key]; applyPrefs(); } }, el('span', { html: icon('chevron') }), title), ...kids);
@@ -92,7 +92,8 @@ export function renderLayers(h: Runner, changed: () => void) {
       el('button', { html: icon('trash'), title: tr('Xóa layer hiện hành'), onclick: () => {
         const n = doc.current, bad = n === '0' ? tr('Không xóa được layer 0.') : doc.every().some(e => e.layer === n) ? tr`Layer "${n}" còn đối tượng.` : null;
         if (bad) h.log(bad, true); else { doc.begin(); doc.setCurrent('0'); doc.removeLayer(n); doc.commit(); changed(); }
-      } }))),
+      } }),
+      el('button', { className: 'hide', ariaLabel: tr('Ẩn cả cột, mở lại bằng dải thẻ ở mép phải'), title: tr('Ẩn cả cột, mở lại bằng dải thẻ ở mép phải'), onclick: () => { setSide(false); applyPrefs(); } }, '×'))),
     list,
     el('div', { className: 'layer-edit' }, el('label', { htmlFor: 'layer-name' }, tr('Tên')), name, el('label', { htmlFor: 'layer-lt' }, tr('Kiểu nét')), lt, el('label', { htmlFor: 'layer-lw' }, tr('Bề dày')), lw));
   list.scrollTop = top;
@@ -156,7 +157,7 @@ export function renderInspector(h: Runner, changed: () => void) {
 /** Bảng khối: bấm để chèn. */
 export function renderBlocks(h: Runner, insert: (name: string) => void, changed: () => void) {
   const box = $('blocks'), bs = h.doc.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b));
-  box.hidden = !bs.length;
+  box.hidden = !bs.length; syncRail();
   if (!bs.length) return;
   box.replaceChildren(head(tr('Khối', 'tab'), 'minBlocks'), el('div', { className: 'scroll' }, ...bs.map(b => {
     const c = el('canvas', { width: 80, height: 60 }), n = h.doc.blockCount(b.name);

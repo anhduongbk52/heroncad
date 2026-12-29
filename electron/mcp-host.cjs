@@ -14,10 +14,13 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
     const end = r => { clearTimeout(t); if (!wc.isDestroyed()) wc.off('destroyed', gone); res(r); };
     waits.set(id, { res: end, from: wc.id }); wc.once('destroyed', gone); wc.send('mcp', { id, name, args });
   });
+  const shareOf = p => /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.exec(p)?.[0].replace(/\//g, '\\').toLowerCase() ?? null;
   const full = (f, exts) => {
     if (typeof f !== 'string' || !path.isAbsolute(f) || f.includes('\0')) throw new Error(tr('"path" phải là đường dẫn đầy đủ.'));
     if (/^[\\/]{2}[.?][\\/]/.test(f)) throw new Error(tr('Đường dẫn thiết bị không dùng được.'));
     const p = path.resolve(f);
+    // Chỉ cần chạm vào \\máy-lạ\ là Windows gửi thông tin đăng nhập sang máy đó, nên AI chỉ dùng được ổ mạng người dùng đã tự mở
+    const sh = shareOf(p); if (sh && ![...picked, ...allowed].some(x => shareOf(x) === sh)) throw new Error(tr`AI chỉ mở, lưu file trên ổ mạng ${sh} sau khi bạn đã tự mở một file ở đó.`);
     if (!exts.includes(path.extname(p).toLowerCase())) throw new Error(tr`File phải có đuôi ${exts.join(tr(' hoặc '))}.`);
     return p;
   };

@@ -35,7 +35,7 @@ import { Chat } from './chat';
 import { runCode } from './sandbox';
 import { Script } from '../core/script';
 import { Args, UserCmd, gather } from '../core/usercmd';
-import { applyPrefs, prefs, splitter } from './prefs';
+import { applyPrefs, paneOn, prefs, setPane, setSide, sideOn, splitter } from './prefs';
 import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
 import { drawCursor, lookOf } from './cursor';
@@ -363,7 +363,7 @@ window.addEventListener('keydown', e => {
   if (mod && !e.altKey) {
     const key = `Ctrl+${e.shiftKey ? 'Shift+' : ''}${k.toUpperCase()}`, c = [...h.commands.values()].find(c => c.key === key);
     const typing = foreign || (t === input && input.value !== '');
-    if (c && !(typing && 'zyacvx'.includes(k))) { e.preventDefault(); h.start(c.name); }
+    if (c && !(typing && 'zyacvx'.includes(k))) { e.preventDefault(); h.start(c.name === 'PROPERTIES' && paneOn('inspector') ? 'PROPERTIESCLOSE' : c.name); } // Ctrl+1 bật tắt như AutoCAD
     return;
   }
   if (foreign || e.altKey) return;
@@ -692,9 +692,10 @@ h.register([
   act('ZOOMEXTENTS', tr('Xem toàn bộ'), '', extents, ['ZE'], tr('Xem')),
   act('LANGUAGE', tr('Ngôn ngữ...'), '', () => openOptions(0), ['LANG'], tr('Xem')),
   act('THEME', tr('Sáng / tối'), '', () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; ui(); }, [], tr('Xem')),
-  act('PANELS', tr('Bảng bên phải'), '', () => { prefs.side = !prefs.side; ui(); }, [], tr('Xem')),
+  act('PANELS', tr('Bảng bên phải'), '', () => { setSide(!sideOn()); ui(); }, [], tr('Xem')),
   act('LAYER', tr('Quản lý layer'), '', () => layers.show(), ['LA', 'DDLMODES', 'LAYERPROPERTIES'], 'Layer'),
-  act('PROPERTIES', tr('Bảng thuộc tính'), 'Ctrl+1', () => { prefs.side = true; prefs.minInspector = false; ui(); }, ['PR', 'CH', 'MO', 'PROPS'], tr('Xem')),
+  act('PROPERTIES', tr('Bảng thuộc tính'), 'Ctrl+1', () => { setPane('inspector', true); ui(); }, ['PR', 'CH', 'MO', 'PROPS'], tr('Xem')),
+  act('PROPERTIESCLOSE', tr('Đóng bảng thuộc tính'), '', () => { setPane('inspector', false); ui(); }, ['PRCLOSE'], tr('Xem')),
   act('REGEN', tr('Vẽ lại màn hình'), '', () => { updateFields(h.doc, true); draw(true); }, ['RE', 'R', 'REA', 'REDRAW'], tr('Xem')),
   act('WBLOCK', tr('Ghi phần chọn ra file'), '', wblock, ['W'], tr('Tệp')),
   act('ORTHO', tr('Bật/tắt vuông góc'), 'F8', () => flip('ortho'), [], tr('Xem')), act('GRID', tr('Bật/tắt lưới'), 'F7', () => flip('grid'), [], tr('Xem')), act('SNAP', tr('Bật/tắt bắt lưới'), 'F9', () => flip('gsnap'), ['SN'], tr('Xem')),
@@ -743,7 +744,7 @@ const go = (c: Command) => { closeMenus(); input.value = ''; h.start(c.name); };
 const paintTheme = () => { view.theme = h.doc.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
 function ui() {
   View.gpu = cfg.gpu; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
-  for (const [n, on] of [['PANELS', prefs.side], ['TOOLBAR', prefs.tools], ['AICHAT', prefs.chat]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
+  for (const [n, on] of [['TOOLBAR', prefs.tools], ['AICHAT', prefs.chat]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
   draw(true);
 }
 const rb = buildRibbon(n => h.find(n)!, go, () => { prefs.ribbon = !prefs.ribbon; ui(); });
@@ -761,6 +762,9 @@ async function launch(c: UserCmd, a: Args) {
 const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
 chat = new Chat($('chat'), () => ({ drawing: file.name, selected: host ? [] : [...h.sel] }), () => input.focus(), () => { prefs.chat = false; ui(); input.focus(); });
 $('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
+$('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
+  const b = el('button', { type: 'button', title: tr`Hiện hoặc ẩn: ${l}`, onclick: () => { b.blur(); if (p === 'chat') go(h.find('AICHAT')!); else { setPane(p, !paneOn(p)); ui(); } } }, l); b.dataset.pane = p; return b;
+}));
 rb.list.addEventListener('click', () => { if (!prefs.ribbon) { prefs.ribbon = true; ui(); } });
 splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
 document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#modes, #once, #mode-btn')) closeMenus(); });

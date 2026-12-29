@@ -132,5 +132,8 @@
   "Claude Code đã dừng đột ngột.": "Claude Code stopped unexpectedly.",
   "Tin nhắn trống hoặc quá dài.": "The message is empty or too long.",
   "AI đang trả lời. Hãy đợi hoặc bấm Dừng.": "The AI is replying. Wait or click Stop.",
-  "Đóng băng": "Freeze"
+  "Đóng băng": "Freeze",
+  "Không tìm thấy cuộc chat này.": "This chat was not found.",
+  "Cuộc chat này đang mở ở cửa sổ khác.": "This chat is open in another window.",
+  "AI chỉ mở, lưu file trên ổ mạng {0} sau khi bạn đã tự mở một file ở đó.": "The AI can use files on the network share {0} only after you have opened a file there yourself."
 }

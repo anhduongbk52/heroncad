@@ -24,6 +24,7 @@ npm test       # tests
 - While drawing, type numbers into the boxes beside the cursor; Tab locks a box and moves to the next (length/angle, width/height, X/Y). F12 turns this off.
 - The View tab switches between light and dark and shows the left toolbar. Double-click a tab name to hide the ribbon.
 - `LA`, `ST` and `D` open the layer, text style and dimension style managers, laid out and named as in AutoCAD: freeze and lock layers, edit several at once, child styles, overrides and compare. Editing a style updates every object that uses it. Styles and layers are written as standard DXF/DWG records.
+- The tabs on the right edge show or hide the Layers, Properties, Blocks and AI panels; when all are closed the drawing gets the full width. Ctrl+1 toggles Properties.
 - `MA` copies layer, color, linetype, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
 - The cursor changes with the current step: crosshair only for points, pickbox only for selecting objects, plus a symbol for the command (brush for `MA`, erase mark for `E`...).
 - With object snap or polar tracking, the crosshair stays with the mouse; the snap marker and preview show the point that will be used. Only grid snap (F9) makes the crosshair jump.
@@ -59,6 +60,8 @@ npm test       # tests
 Press Ctrl+Shift+A (or type `AI`) to open a chat panel beside the drawing. Ask for what you need, for example "draw a D200 flange with 8 D18 holes on a 160 bolt circle", or select objects and say "make this 20 mm longer". The AI draws in the open drawing, asks you to click a point when it needs one, and Ctrl+Z undoes its work.
 
 The panel runs [Claude Code](https://claude.com/claude-code) as installed on your computer, with only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. You sign in to Claude Code yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic. HeronCAD is not affiliated with or endorsed by Anthropic.
+
+**History** lists earlier chats so you can reopen and continue them. They are the transcripts Claude Code keeps on your computer; HeronCAD makes no copy. The AI can use a network share only after you have opened a file there yourself.
 
 ## MCP: let AI assistants read and draw
 

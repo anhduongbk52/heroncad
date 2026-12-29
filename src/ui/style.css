@@ -12,9 +12,9 @@
 html, body { height: 100%; margin: 0; }
 body {
   display: grid; overflow: hidden; background: var(--line); color: var(--ink); font: 13px/1.4 var(--ui); gap: 1px;
-  grid: "top top top top" auto "tools stage side chat" minmax(0, 1fr) "layouts layouts layouts chat" auto "cmd cmd cmd chat" auto "status status status status" 28px / auto minmax(0, 1fr) auto auto;
+  grid: "top top top top top" auto "tools stage side chat rail" minmax(0, 1fr) "layouts layouts layouts chat rail" auto "cmd cmd cmd chat rail" auto "status status status status status" 28px / auto minmax(0, 1fr) auto auto 26px;
 }
-#top, #tools, #side, #cmd, #status, #chat { background: var(--panel); }
+#top, #tools, #side, #cmd, #status, #chat, #rail { background: var(--panel); }
 button, input, select { font: inherit; color: inherit; }
 button { background: none; border: 0; border-radius: 3px; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--raise); }
@@ -38,6 +38,11 @@ svg .dot { fill: var(--accent); stroke: none; } svg .dim { opacity: .5; } svg .d
 #ribbon .on, #tools .on, #ribbon .on:hover { background: var(--accent); color: var(--on-acc); } #ribbon .on .dot { fill: var(--on-acc); }
 #ribbon [aria-pressed=true] { background: var(--raise); box-shadow: inset 0 -2px var(--accent); }
 #props-bar, #style-bar { display: grid; gap: 4px; align-content: center; } :is(#props-bar, #style-bar) label { display: grid; grid-template-columns: minmax(44px, auto) 130px; column-gap: 6px; align-items: center; color: var(--mute); font-size: 12px; } :is(#props-bar, #style-bar) label button { justify-self: start; padding: 3px 5px; } #props-bar select { padding: 1px 4px; }
+/* Thu gọn hết các bảng thì cả cột nhường chỗ cho vùng vẽ; dải thẻ ở mép phải để mở lại */
+#side:not(:has(section:not(.min, [hidden]))) { display: none; }
+#side header .hide { padding: 3px 7px; color: var(--mute); }
+#rail { grid-area: rail; display: flex; flex-direction: column; gap: 2px; padding: 4px 2px; overflow: hidden auto; scrollbar-width: none; } #rail button { writing-mode: vertical-rl; padding: 9px 2px; color: var(--mute); font-size: 12px; white-space: nowrap; } #rail button:hover { color: var(--ink); } #rail [aria-pressed=true] { background: var(--raise); color: var(--ink); box-shadow: inset -2px 0 var(--accent); }
+body:has(#blocks[hidden]) #rail [data-pane=blocks] { display: none; }
 .no-ribbon #ribbon, .no-side #side, .no-tools #tools, .no-chat #chat { display: none; }
 @media (max-width: 1420px) { .tight .lb { display: none; } .tight .small { padding: 0 6px; } }
 select, input { background: var(--bg); border: 1px solid var(--edge); border-radius: 3px; padding: 3px 6px; min-width: 0; }
@@ -152,6 +157,7 @@ dialog.usercmd { width: min(600px, 95vw); max-width: none; } .usercmd h3 { margi
 #chat { grid-area: chat; width: var(--chat); max-width: 50vw; position: relative; display: flex; flex-direction: column; min-height: 0; } #chat header { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 12px; font-weight: 600; } #chat header button { padding: 3px 8px; font-weight: 400; color: var(--mute); }
 #chat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 8px; display: flex; flex-direction: column; gap: 8px; scrollbar-width: thin; user-select: text; } #chat-list > div { white-space: pre-wrap; overflow-wrap: anywhere; } #chat-list .me { align-self: flex-end; max-width: 88%; padding: 6px 10px; border-radius: 8px; background: var(--raise); } #chat-list .note { color: var(--mute); } #chat-list .bad { color: var(--bad); } #chat-list .hello { color: var(--mute); white-space: normal; } #chat-list pre { overflow-x: auto; margin: 4px 0; padding: 8px; background: var(--bg); border-radius: 4px; font: 12px/1.4 var(--mono); } #chat-list code { font-family: var(--mono); font-size: 12px; }
 #chat-list .step { color: var(--mute); font-size: 12px; padding-left: 16px; position: relative; } #chat-list .step::before { content: ''; position: absolute; left: 2px; top: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: soft 1s infinite alternate; } #chat-list .step.done::before { background: var(--edge); animation: none; } #chat-list .step.failed::before { background: var(--bad); animation: none; } #chat-list.busy::after { content: '…'; color: var(--accent); }
+#chat header button:disabled { opacity: .45; } #chat-list .past { display: flex; flex-direction: column; gap: 2px; white-space: normal; } #chat-list .past button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 8px; text-align: left; border-radius: 4px; } #chat-list .past button:hover, #chat-list .past button:focus-visible { background: var(--raise); } #chat-list .past span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } #chat-list .past small { color: var(--mute); font-size: 12px; }
 #chat-sees { padding: 0 12px; font-size: 12px; color: var(--accent); min-height: 18px; } #chat-line { display: flex; gap: 6px; padding: 4px 12px 10px; align-items: flex-end; } #chat-line textarea { flex: 1; min-width: 0; resize: none; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--edge); border-radius: 4px; padding: 6px 8px; user-select: text; } #chat .main { background: var(--accent); color: var(--on-acc); padding: 6px 12px; } #chat .acts { display: flex; gap: 6px; } #chat .acts button { padding: 6px 12px; border: 1px solid var(--edge); }
 
 #layer-manager { position: fixed; z-index: 15; left: 110px; top: 190px; width: min(900px, 92vw); height: min(420px, 70vh); min-width: 420px; min-height: 200px; resize: both; overflow: hidden; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--edge); border-radius: 6px; box-shadow: 0 10px 34px #0007; outline: none; } #layer-manager[hidden] { display: none; }

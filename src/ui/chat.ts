@@ -4,7 +4,8 @@ import { mcpOn } from './config';
 import { el } from './dom';
 
 export type ChatEvent = { t: 'begin' } | { t: 'text'; text: string } | { t: 'tool'; id: string; name: string; input: Record<string, unknown> } | { t: 'tool-end'; id: string; error: string | null } | { t: 'note'; text: string } | { t: 'end'; error: string | null; stopped?: boolean };
-interface Api { chatStatus(): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown }): Promise<void>; chatStop(): Promise<void>; onChat(f: (e: ChatEvent) => void): void }
+type Old = { k: 'me' | 'ai' | 'bad'; s: string } | { k: 'step'; name: string; input: Record<string, unknown>; done: boolean; error: string | null };
+interface Api { chatStatus(): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown }): Promise<void>; chatStop(): Promise<void>; chatList(): Promise<{ id: string; time: number; title: string }[]>; chatOpen(id: string): Promise<Old[]>; onChat(f: (e: ChatEvent) => void): void }
 const api = (globalThis as { desktop?: Partial<Api> }).desktop as Api | undefined;
 
 const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
@@ -50,9 +51,12 @@ export class Chat {
   private busy = false;
   private ready = false;
   private poll = 0;
+  /** Phần đang hiện trước khi mở Lịch sử; null khi không ở trong Lịch sử. */
+  private kept: Node[] | null = null;
+  private past = el('button', { type: 'button', onclick: () => void this.history() }, tr('Lịch sử'));
   constructor(root: HTMLElement, private state: () => { drawing: string; selected: number[] }, private back: () => void, close: () => void) {
     root.append(el('div', { id: 'split-c', className: 'split', role: 'separator', tabIndex: 0, ariaLabel: tr('Đổi bề rộng khung chat') }),
-      el('header', {}, el('span', {}, tr('Trợ lý AI')), el('span', {}, el('button', { type: 'button', onclick: () => void this.fresh() }, tr('Cuộc mới')), el('button', { type: 'button', ariaLabel: tr('Đóng'), title: tr('Đóng'), onclick: close }, '×'))),
+      el('header', {}, el('span', {}, tr('Trợ lý AI')), el('span', {}, this.past, el('button', { type: 'button', onclick: () => void this.fresh() }, tr('Cuộc mới')), el('button', { type: 'button', ariaLabel: tr('Đóng'), title: tr('Đóng'), onclick: close }, '×'))),
       this.list, this.sees, el('div', { id: 'chat-line' }, this.box, this.go));
     this.go.onclick = () => (this.busy ? void api?.chatStop() : void this.send());
     this.box.onkeydown = e => {
@@ -88,15 +92,38 @@ export class Chat {
   /** Chờ người dùng đăng nhập xong ở cửa sổ kia. */
   private wait(left: number) { clearTimeout(this.poll); if (left) this.poll = window.setTimeout(async () => { if ((await api!.chatStatus()).loggedIn) void this.check(true); else this.wait(left - 1); }, 5000); }
   private hello(s: string, ...b: HTMLElement[]) { this.list.replaceChildren(el('div', { className: 'hello' }, el('p', {}, s), ...(b.length ? [el('div', { className: 'acts' }, ...b)] : []))); }
-  private async fresh() { this.set(false); this.tools.clear(); this.said = null; await api?.chatNew?.(); await this.check(true); }
-  private set(on: boolean) { this.busy = on; this.go.textContent = on ? tr('Dừng') : tr('Gửi'); this.list.classList.toggle('busy', on); }
+  private leave() { if (this.kept) { this.list.replaceChildren(...this.kept); this.kept = null; this.down(); } }
+  private why(e: unknown) { return (e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''); }
+  /** Danh sách cuộc cũ; bấm lần nữa để quay lại cuộc đang mở. */
+  private async history() {
+    if (this.kept) return this.leave();
+    if (!this.ready) return this.check();
+    if (this.busy) return;
+    const all = await api!.chatList(); if (this.kept || this.busy) return;
+    this.kept = [...this.list.childNodes];
+    this.list.replaceChildren(all.length ? el('div', { className: 'past' }, ...all.map(c => el('button', { type: 'button', title: c.title, onclick: () => void this.reopen(c.id) }, el('span', {}, c.title), el('small', {}, new Date(c.time).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })))))
+      : el('div', { className: 'note' }, tr('Chưa có cuộc chat nào.')));
+    this.list.scrollTop = 0;
+  }
+  private async reopen(id: string) {
+    let old: Old[]; try { old = await api!.chatOpen(id); } catch (e) { this.leave(); this.note(this.why(e), 'bad'); return; }
+    this.kept = null; this.tools.clear(); this.said = null; this.set(false); this.list.replaceChildren();
+    for (const o of old) {
+      if (o.k === 'step') { const d = this.note(doing(o.name, o.input), `step ${o.error || !o.done ? 'failed' : 'done'}`); if (o.error) d.title = o.error; }
+      else if (o.k === 'ai') fill(this.note('', 'ai'), o.s); else this.note(o.s, o.k);
+    }
+    this.note(tr('Đã mở lại cuộc chat. Bản vẽ có thể đã khác lúc đó.')); this.box.focus();
+  }
+  private async fresh() { this.kept = null; this.set(false); this.tools.clear(); this.said = null; await api?.chatNew?.(); await this.check(true); }
+  private set(on: boolean) { this.busy = on; this.past.disabled = on; this.go.textContent = on ? tr('Dừng') : tr('Gửi'); this.list.classList.toggle('busy', on); }
   private async send() {
     const text = this.box.value.trim(); if (!text || !this.ready) return;
+    this.leave();
     if (!mcpOn()) { this.note(tr('Kết nối AI đang tắt. Bật lại ở OP, trang AI.'), 'bad'); return; }
     this.note(text, 'me'); this.box.value = ''; this.said = null; this.set(true);
     const s = this.state();
     try { await api!.chatSend({ text, state: { drawing: s.drawing, selectedCount: s.selected.length, selectedIds: s.selected.slice(0, 100), ui: lang } }); }
-    catch (e) { this.set(false); this.note((e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''), 'bad'); }
+    catch (e) { this.set(false); this.note(this.why(e), 'bad'); }
   }
   private hear(e: ChatEvent) {
     if (!this.busy) return;

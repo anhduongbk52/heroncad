@@ -7,6 +7,7 @@ const { app, ipcMain } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), readline = require('node:readline');
 const { PIPE } = require('./mcp-tools.cjs');
+const history = require('./history.cjs');
 
 const win = process.platform === 'win32';
 /** Nơi đặt Claude Code. Không chạy file .cmd vì phải qua cmd.exe; bản cài bằng npm có sẵn claude.exe bên trong. */
@@ -32,7 +33,8 @@ function status() {
 /** Mở cửa sổ dòng lệnh với bước đăng nhập của chính Claude Code. */
 function login() {
   const exe = find(); if (!exe) return;
-  if (win) spawn('cmd.exe', ['/d', '/s', '/c', `"start "Claude Code" "${exe}" auth login"`], { env: env(), cwd: cwd(), windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+  // Đường dẫn đầy đủ: chỉ ghi tên thì Windows tìm cả trong thư mục đang chạy, nơi có thể bị đặt file giả
+  if (win) spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'cmd.exe'), ['/d', '/s', '/c', `"start "Claude Code" "${exe}" auth login"`], { env: env(), cwd: cwd(), windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' }).on('error', () => {});
   else spawn(exe, ['auth', 'login'], { env: env(), cwd: cwd(), stdio: 'ignore', detached: true }).on('error', () => {}).unref();
 }
 
@@ -83,12 +85,18 @@ module.exports = function chat({ owns }) {
   ipcMain.handle('chat-status', status);
   ipcMain.handle('chat-login', login);
   ipcMain.handle('chat-new', e => { const t = mine(e); end(t); t.session = null; t.stopped = false; });
+  ipcMain.handle('chat-list', e => { mine(e); return history.list(cwd()); });
+  ipcMain.handle('chat-open', async (e, id) => {
+    const t = mine(e), old = await history.load(cwd(), id); if (!old) throw new Error(tr('Không tìm thấy cuộc chat này.'));
+    if ([...talks.values()].some(x => x !== t && x.session === id)) throw new Error(tr('Cuộc chat này đang mở ở cửa sổ khác.'));
+    end(t); t.session = id; t.stopped = false; return old;
+  });
   ipcMain.handle('chat-send', (e, { text, state }) => {
     const t = mine(e); if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw new Error(tr('Tin nhắn trống hoặc quá dài.'));
     if (t.busy) throw new Error(tr('AI đang trả lời. Hãy đợi hoặc bấm Dừng.'));
     if (!t.p) start(e.sender, t);
     t.busy = true;
-    t.p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `<heroncad_state>${JSON.stringify(state ?? null)}</heroncad_state>` }, { type: 'text', text }] } }) + '\n');
+    t.p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: `<heroncad_state>${JSON.stringify(state ?? null).replace(/</g, '\\u003c')}</heroncad_state>` }, { type: 'text', text }] } }) + '\n');
   });
   ipcMain.handle('chat-stop', e => {
     const t = mine(e), p = t.p; if (!p || !t.busy) return;

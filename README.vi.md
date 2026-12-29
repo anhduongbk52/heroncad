@@ -24,6 +24,7 @@ npm test       # kiểm thử
 - Khi vẽ, gõ số vào ô cạnh con trỏ; Tab khóa ô đó và sang ô kế (dài/góc, rộng/cao, X/Y). F12 để tắt.
 - Tab Xem đổi nền sáng/tối, bật thanh công cụ trái. Nhấp đúp vào tên tab để ẩn Ribbon.
 - `LA`, `ST`, `D` mở bảng quản lý layer, kiểu chữ và kiểu kích thước, bố cục và tên gọi theo AutoCAD: đóng băng, khóa layer, sửa nhiều layer một lúc, kiểu con, giá trị đặt riêng, so sánh kiểu. Sửa một kiểu thì mọi đối tượng dùng nó đổi theo. Layer và kiểu được ghi thành bản ghi DXF/DWG chuẩn.
+- Dải thẻ ở mép phải hiện hoặc ẩn các bảng Layer, Thuộc tính, Khối và Trợ lý AI; đóng hết thì vùng vẽ rộng ra toàn bộ. Ctrl+1 bật tắt bảng Thuộc tính.
 - `MA` chép layer, màu, kiểu nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
 - Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
 - Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
@@ -59,6 +60,8 @@ npm test       # kiểm thử
 Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
 
 Khung này chạy [Claude Code](https://claude.com/claude-code) có sẵn trên máy bạn, chỉ với các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Bạn tự đăng nhập Claude Code bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic. HeronCAD không trực thuộc và không được Anthropic bảo trợ.
+
+Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và nói tiếp. Đó là bản ghi Claude Code giữ trên máy bạn, HeronCAD không chép thêm bản nào. AI chỉ dùng được ổ mạng sau khi bạn đã tự mở một file ở đó.
 
 ## MCP: để trợ lý AI đọc và vẽ
 
