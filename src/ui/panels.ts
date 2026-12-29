@@ -1,0 +1,144 @@
+/** Bảng layer, bảng thuộc tính và các ô chọn màu/kiểu nét. */
+import { evenWidth, setWidth } from '../core/width';
+import { TAU, ang, norm, pt, sub, polar, len, unit, mul } from '../core/geom';
+import { Color, Entity, Shape, TYPE_NAMES, area, curveLen, dimValue } from '../core/entities';
+import { mkLayer } from '../core/doc';
+import { STANDARD, faceOf } from '../core/style';
+import { DimS, TextS, styled } from '../core/entities';
+import type { Doc } from '../core/doc';
+import { PATTERNS, restyle } from '../core/hatch';
+import { expand } from '../core/blocks';
+import { generated } from '../core/clip';
+import { boundsOf, rotation, scaling, transform, translate } from '../core/ops';
+import { THEMES, View } from './view';
+import type { Runner } from '../core/runner';
+import { cssColor } from '../core/color';
+import { $, el } from './dom';
+import { icon } from './icons';
+import { applyPrefs, prefs } from './prefs';
+
+/** Tiêu đề bảng, bấm để thu gọn. */
+const head = (title: string, key: 'minLayers' | 'minInspector' | 'minBlocks', ...kids: HTMLElement[]) => el('header', {}, el('button', { className: 'fold', title: 'Thu gọn hoặc mở rộng', onclick: () => { prefs[key] = !prefs[key]; applyPrefs(); } }, el('span', { html: icon('chevron') }), title), ...kids);
+
+const LT_NAMES: Record<string, string> = { CONTINUOUS: 'Liền', DASHED: 'Đứt', HIDDEN: 'Khuất', CENTER: 'Đường tâm', PHANTOM: 'Ảnh', DOT: 'Chấm' };
+const LWS = [-3, 9, 13, 18, 25, 35, 50, 70, 100, 140, 200];
+const deg = Math.PI / 180;
+const show = (v: number) => String(Number(v.toFixed(4)));
+
+export function ltypeSelect(h: Runner, value: string | undefined, byLayer: boolean, set: (v: string | undefined) => void, mixed = false) {
+  const names = [...new Set([...Object.keys(h.doc.ltypes), ...(value ? [value] : [])])];
+  const s = el('select', { onchange: () => set(s.value || undefined) }, mixed && el('option', { value: '?', disabled: true }, 'Nhiều giá trị'),
+    byLayer && el('option', { value: '' }, 'Theo layer'), ...names.map(n => el('option', { value: n }, LT_NAMES[n] ?? n)));
+  s.value = mixed ? '?' : value ?? '';
+  return s;
+}
+
+let openPal: HTMLElement | null = null;
+document.addEventListener('pointerdown', e => { if (openPal && !openPal.contains(e.target as Node)) { openPal.remove(); openPal = null; } }, true);
+/** Bảng màu ACI bật lên cạnh nút. */
+export function pickColor(anchor: HTMLElement, byLayer: boolean, set: (c: Color | undefined) => void) {
+  openPal?.remove();
+  const done = (c: Color | undefined) => { openPal?.remove(); openPal = null; set(c); };
+  const cell = (c: number) => el('button', { title: `Màu ${c}`, style: `background:${cssColor(c)}`, onclick: () => done(c) });
+  const custom = el('input', { type: 'color', className: 'wide', title: 'Màu khác', onchange: () => done(custom.value) });
+  const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 250, ...[0, 2, 4, 6].flatMap(k => Array.from({ length: 24 }, (_, i) => 10 + i * 10 + k))];
+  const p = el('div', { className: 'pop palette' }, byLayer && el('button', { className: 'wide', onclick: () => done(undefined) }, 'Theo layer'), ...nums.map(cell), custom);
+  document.body.append(p); openPal = p;
+  const a = anchor.getBoundingClientRect(), b = p.getBoundingClientRect();
+  p.style.left = Math.max(4, Math.min(a.left, innerWidth - b.width - 4)) + 'px';
+  p.style.top = Math.min(a.bottom + 2, innerHeight - b.height - 4) + 'px';
+}
+export const colorButton = (c: Color | undefined, label: string, byLayer: boolean, set: (c: Color | undefined) => void) => {
+  const b = el('button', { title: label, ariaLabel: label, onclick: () => pickColor(b, byLayer, set) },
+    el('span', { className: 'sw', style: c === undefined ? 'background:linear-gradient(135deg,#777 50%,#ddd 50%)' : `background:${cssColor(c)}` }));
+  return b;
+};
+
+export function renderLayers(h: Runner, changed: () => void) {
+  const { doc } = h, box = $('layers'), cur = doc.layer(doc.current);
+  const top = box.querySelector('.scroll')?.scrollTop ?? 0;
+  const upd = (n: string, p: Parameters<typeof doc.updateLayer>[1]) => { doc.updateLayer(n, p); h.prune(); changed(); };
+  const add = () => { let i = 1; while (!doc.addLayer(mkLayer(`Layer ${i}`))) i++; doc.setCurrent(`Layer ${i}`); changed(); const n = $<HTMLInputElement>('layer-name'); n.focus(); n.select(); };
+  const list = el('div', { className: 'scroll' }, ...doc.layers.map(l => el('div', { className: `layer${l.name === doc.current ? ' cur' : ''}${l.visible ? '' : ' off'}` },
+    el('button', { html: icon(l.visible ? 'eye' : 'eyeOff'), title: l.visible ? 'Ẩn layer' : 'Hiện layer', onclick: () => upd(l.name, { visible: !l.visible }) }),
+    el('button', { html: icon(l.locked ? 'lock' : 'unlock'), title: l.locked ? 'Mở khóa layer' : 'Khóa layer', onclick: () => upd(l.name, { locked: !l.locked }) }),
+    colorButton(l.color, 'Màu layer', false, c => upd(l.name, { color: c ?? 7 })),
+    el('button', { className: 'name', title: 'Đặt làm layer hiện hành', onclick: () => { doc.setCurrent(l.name); changed(); } }, l.name))));
+  const name = el('input', { id: 'layer-name', value: cur.name, disabled: cur.name === '0', onchange: () => { if (!doc.updateLayer(cur.name, { name: name.value.trim() })) h.log('Tên layer trống hoặc đã tồn tại.', true); changed(); } });
+  const lw = el('select', { id: 'layer-lw', onchange: () => upd(cur.name, { lw: +lw.value }) }, ...[...new Set([...LWS, cur.lw])].map(v => el('option', { value: String(v) }, v < 0 ? 'Mặc định' : `${(v / 100).toFixed(2)} mm`)));
+  lw.value = String(cur.lw);
+  const lt = ltypeSelect(h, cur.ltype, false, v => upd(cur.name, { ltype: v! })); lt.id = 'layer-lt';
+  box.replaceChildren(
+    head('Layer', 'minLayers', el('span', { style: 'display:flex' },
+      el('button', { html: icon('plus'), title: 'Thêm layer', onclick: add }),
+      el('button', { html: icon('trash'), title: 'Xóa layer hiện hành', onclick: () => {
+        const n = doc.current, bad = n === '0' ? 'Không xóa được layer 0.' : doc.list().some(e => e.layer === n) ? `Layer "${n}" còn đối tượng.` : null;
+        if (bad) h.log(bad, true); else { doc.begin(); doc.setCurrent('0'); doc.removeLayer(n); doc.commit(); changed(); }
+      } }))),
+    list,
+    el('div', { className: 'layer-edit' }, el('label', { htmlFor: 'layer-name' }, 'Tên'), name, el('label', { htmlFor: 'layer-lt' }, 'Kiểu nét'), lt, el('label', { htmlFor: 'layer-lw' }, 'Bề dày'), lw));
+  list.scrollTop = top;
+}
+
+type Field = [label: string, value: string | number, set?: (v: string) => Shape | null, options?: [string, string][]];
+/** Các trường hình học sửa được của một đối tượng. */
+function fields(e: Entity, doc: Doc): Field[] {
+  const styleField = (s: TextS | DimS): Field => ['Kiểu chữ', (s.st ?? doc.styles.find(x => x.name === 'Standard') ?? STANDARD).name, v => { const { st, wf, ob, ff, ...g } = s as TextS, n = doc.styles.find(x => x.name === v)!; return { ...g, ...(s.type === 'text' ? styled(n) : { st: n }) } as Shape; }, doc.styles.map(x => [x.name, `${x.name} (${x.family ?? x.font})`])];
+  const n = (label: string, v: number, set?: (v: number) => Shape | null): Field => [label, v, set && (s => { const x = parseFloat(s.replace(',', '.')); return Number.isFinite(x) ? set(x) : null; })];
+  const pos = (f: (v: number) => Shape) => (v: number) => (v > 0 ? f(v) : null);
+  switch (e.type) {
+    case 'line': { const v = sub(e.b, e.a); return [
+      n('Đầu X', e.a.x, x => ({ ...e, a: pt(x, e.a.y) })), n('Đầu Y', e.a.y, y => ({ ...e, a: pt(e.a.x, y) })), n('Cuối X', e.b.x, x => ({ ...e, b: pt(x, e.b.y) })), n('Cuối Y', e.b.y, y => ({ ...e, b: pt(e.b.x, y) })),
+      n('Chiều dài', len(v), pos(l => ({ ...e, b: polar(e.a, l, ang(v)) }))), n('Góc (độ)', norm(ang(v)) / deg, a => ({ ...e, b: polar(e.a, len(v), a * deg) }))]; }
+    case 'circle': return [n('Tâm X', e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n('Tâm Y', e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n('Bán kính', e.r, pos(r => ({ ...e, r }))), n('Đường kính', e.r * 2, pos(d => ({ ...e, r: d / 2 }))), n('Chu vi', TAU * e.r), n('Diện tích', area(e)!)];
+    case 'arc': return [n('Tâm X', e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n('Tâm Y', e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n('Bán kính', e.r, pos(r => ({ ...e, r }))), n('Góc đầu (độ)', e.a0 / deg, a => ({ ...e, a0: norm(a * deg) })), n('Góc cuối (độ)', e.a1 / deg, a => ({ ...e, a1: norm(a * deg) })), n('Chiều dài', curveLen(e))];
+    case 'ellipse': return [n('Tâm X', e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n('Tâm Y', e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n('Bán trục lớn', len(e.mj), pos(l => ({ ...e, mj: mul(unit(e.mj), l), ratio: Math.min(1, (len(e.mj) * e.ratio) / l) }))), n('Bán trục nhỏ', len(e.mj) * e.ratio, v => (v > 0 && v <= len(e.mj) ? { ...e, ratio: v / len(e.mj) } : null)), n('Góc (độ)', norm(ang(e.mj)) / deg, a => ({ ...e, mj: polar(pt(0, 0), len(e.mj), a * deg) }))];
+    case 'poly': return [n('Số đỉnh', e.v.length), ['Khép kín', e.closed ? 'Có' : 'Không'], ['Bề rộng nét', evenWidth(e) ?? 'Thay đổi', s => { const w = parseFloat(s.replace(',', '.')); return w >= 0 ? setWidth(e, w) : null; }], n('Chiều dài', curveLen(e)), n('Diện tích', area(e) ?? 0)];
+    case 'spline': return [['Cách dựng', e.fit ? 'Đi qua điểm' : 'Điểm điều khiển'], n('Số điểm', (e.fit ?? e.c).length), n('Bậc', e.deg), ['Khép kín', e.closed ? 'Có' : 'Không'], n('Chiều dài', curveLen(e)), ...(e.closed ? [n('Diện tích', area(e)!)] : [])];
+    case 'xline': return [['Loại', e.ray ? 'Tia (RAY)' : 'Vô hạn (XLINE)'], n('Gốc X', e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n('Gốc Y', e.p.y, y => ({ ...e, p: pt(e.p.x, y) })), n('Góc (độ)', norm(ang(e.u)) / deg, a => ({ ...e, u: polar(pt(0, 0), 1, a * deg) }))];
+    case 'point': return [n('X', e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n('Y', e.p.y, y => ({ ...e, p: pt(e.p.x, y) }))];
+    case 'text': return [['Nội dung', e.s.replace(/\n/g, '\\P'), s => (s.trim() ? { ...e, s: s.replace(/\\P/g, '\n') } : null)], styleField(e), ...(e.ff ? [['Font riêng', faceOf(e).family] as Field] : []), n('Hệ số rộng', e.wf ?? 1, pos(wf => ({ ...e, wf }))), n('Chiều cao', e.h, pos(h => ({ ...e, h }))), n('Góc (độ)', e.rot / deg, a => ({ ...e, rot: norm(a * deg) })), n('X', e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n('Y', e.p.y, y => ({ ...e, p: pt(e.p.x, y) }))];
+    case 'hatch': return [['Mẫu', e.pattern, s => restyle(e, s, e.scale, e.angle), [...Object.entries(PATTERNS).map(([k, p]): [string, string] => [k, p.label]), ...(PATTERNS[e.pattern] ? [] : [[e.pattern, e.pattern] as [string, string]])]],
+      n('Tỷ lệ', e.scale, pos(v => restyle(e, e.pattern, v, e.angle))), n('Góc (độ)', e.angle / deg, a => restyle(e, e.pattern, e.scale, norm(a * deg)))];
+    case 'insert': return [e.def.tol ? ['Loại', 'Dung sai hình học'] : ['Tên khối', e.def.name], ...(e.att ?? []).map((a, i): Field => [a.tag, a.s, s => ({ ...e, att: e.att!.map((b, k) => (k === i ? { ...b, s } : b)) })]),
+      n('X', e.p.x, x => transform(e as Shape, translate(pt(x - e.p.x, 0)))), n('Y', e.p.y, y => transform(e as Shape, translate(pt(0, y - e.p.y)))),
+      n('Tỷ lệ', e.sx, pos(k => transform(e as Shape, scaling(e.p, k / e.sx)))), n('Góc (độ)', e.rot / deg, a => transform(e as Shape, rotation(e.p, a * deg - e.rot)))];
+    case 'dim': return [n(e.kind === 'angular' ? 'Góc đo (độ)' : 'Giá trị đo', dimValue(e)), ['Chữ thay thế', e.text ?? '', s => ({ ...e, text: s.trim() || undefined })], styleField(e), n('Cỡ chữ', e.h, pos(h => ({ ...e, h }))), n('Số thập phân', e.dec, d => (Number.isInteger(d) && d >= 0 && d <= 8 ? { ...e, dec: d } : null))];
+  }
+}
+
+export function renderInspector(h: Runner, changed: () => void) {
+  const es = [...h.sel].map(i => h.doc.get(i)!).filter(Boolean), box = $('inspector');
+  if (!es.length) { box.replaceChildren(head('Thuộc tính', 'minInspector'), el('p', { className: 'hint' }, 'Chọn đối tượng để xem và sửa thuộc tính.')); return; }
+  const ids = es.map(e => e.id), one = es.length === 1 ? es[0] : null;
+  const all = <T,>(f: (e: Entity) => T) => es.every(e => f(e) === f(es[0]));
+  let k = 0;
+  const row = (label: string, c: HTMLElement) => { c.id = `f${k++}`; return el('div', { className: 'row' }, el('label', { htmlFor: c.id }, label), c); };
+  const set = (p: Parameters<typeof h.doc.setProps>[1]) => { h.doc.setProps(ids, p); h.prune(); changed(); };
+  const lay = el('select', { onchange: () => set({ layer: lay.value }) }, !all(e => e.layer) && el('option', { value: '?', disabled: true }, 'Nhiều giá trị'), ...h.doc.layers.map(l => el('option', { value: l.name }, l.name)));
+  lay.value = all(e => e.layer) ? es[0].layer : '?';
+  const col = colorButton(all(e => e.color) ? es[0].color : undefined, 'Màu đối tượng', true, c => set({ color: c })); col.style.cssText = 'justify-self:start;padding:4px 6px';
+  const rows = [row('Layer', lay), row('Màu', col), row('Kiểu nét', ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype)))];
+  if (one) for (const [label, v, put, options] of fields(one, h.doc)) {
+    const s = typeof v === 'number' ? show(v) : v;
+    if (!put) { rows.push(row(label, el('output', {}, s))); continue; }
+    if (options) { const c = el('select', { onchange: () => { h.doc.replace(one.id, put(c.value)!); changed(); } }, ...options.map(([k, l]) => el('option', { value: k }, l))); c.value = s; rows.push(row(label, c)); continue; }
+    const i = el('input', { value: s, onchange: () => { const r = put(i.value); if (r) h.doc.replace(one.id, r); else h.log(`Giá trị "${i.value}" không hợp lệ cho ${label}.`, true); changed(); } });
+    rows.push(row(label, i));
+  }
+  box.replaceChildren(head(one ? TYPE_NAMES[one.type] : `${es.length} đối tượng`, 'minInspector'), el('div', { className: 'scroll' }, ...rows));
+}
+
+/** Bảng khối: bấm để chèn. */
+export function renderBlocks(h: Runner, insert: (name: string) => void, changed: () => void) {
+  const box = $('blocks'), bs = h.doc.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b));
+  box.hidden = !bs.length;
+  if (!bs.length) return;
+  box.replaceChildren(head('Khối', 'minBlocks'), el('div', { className: 'scroll' }, ...bs.map(b => {
+    const c = el('canvas', { width: 80, height: 60 }), n = h.doc.blockCount(b.name);
+    const kids = expand({ type: 'insert', def: b, p: pt(0, 0), sx: 1, sy: 1, rot: 0 }).slice(0, 2000), bb = boundsOf(kids), x = c.getContext('2d')!;
+    if (bb) { const v = new View(), t = THEMES[prefs.theme]; v.w = 80; v.h = 60; v.fit(bb, 0.88); x.strokeStyle = x.fillStyle = t.ink; x.lineWidth = 1.3; for (const e of kids) if (e.type === 'hatch') v.hatch(x, e); else v.shape(x, e); }
+    return el('div', { className: 'block-row' }, el('button', { className: 'block', title: `Chèn khối ${b.name}`, onclick: () => insert(b.name) }, c, el('span', { className: 'name' }, b.name), el('span', { className: 'num' }, String(n))),
+      el('button', { html: icon('trash'), title: `Xóa định nghĩa khối ${b.name}`, onclick: () => { const why = h.doc.removeBlock(b.name); if (why) h.log(why, true); changed(); } }));
+  })));
+}

@@ -1,0 +1,285 @@
+/** Kiểu đối tượng bản vẽ và các truy vấn hình học trên chúng. */
+import {
+  Pt, Prim, ArcP, Box, TAU, len, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, sweep, mid, primAt, primNearest, primLen,
+  bulgePrim, bezDeriv, boxOf, boxSegs, inBox, overlap, intersect, ellAt, norm, cross,
+} from './geom';
+import { SplineS, bezOf } from './spline';
+import { HatchLine, inHatch, flatLoops } from './hatch';
+import type { Styled, TextStyle } from './style';
+import { BlockDef, expand } from './blocks';
+import { bands, inRing, isWide, ringPoly } from './width';
+
+export type Color = number | string; // số ACI hoặc '#rrggbb'
+export interface Props { layer: string; color?: Color; ltype?: string; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string }
+export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
+
+export interface LineS { type: 'line'; a: Pt; b: Pt }
+export interface CircleS { type: 'circle'; c: Pt; r: number }
+export interface ArcS { type: 'arc'; c: Pt; r: number; a0: number; a1: number }
+export interface EllipseS { type: 'ellipse'; c: Pt; mj: Pt; ratio: number; a0: number; a1: number }
+export interface PolyS { type: 'poly'; v: Vtx[]; closed: boolean }
+/** Đường dựng hình dài vô hạn qua p theo hướng đơn vị u; ray: chỉ có một phía. */
+export interface XlineS { type: 'xline'; p: Pt; u: Pt; ray: boolean }
+export interface PointS { type: 'point'; p: Pt }
+/** ha: 0 trái, 1 giữa, 2 phải. va: 0 đường chân, 1 đáy, 2 giữa, 3 đỉnh. */
+export interface TextS extends Styled { type: 'text'; p: Pt; h: number; rot: number; s: string; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
+export type AttS = TextS & Props & { tag: string };
+/** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
+export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[] }
+export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[] }
+/**
+ * linear/aligned: p1, p2 = gốc đường gióng, p3 = vị trí đường kích thước.
+ * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
+ * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
+ */
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string }
+export type { SplineS };
+export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS;
+export type Entity = Shape & Props & { id: number };
+
+export const TYPE_NAMES: Record<Shape['type'], string> = {
+  line: 'Đoạn thẳng', circle: 'Đường tròn', arc: 'Cung tròn', ellipse: 'Elip', poly: 'Đa tuyến', spline: 'Đường cong spline', xline: 'Đường dựng hình', point: 'Điểm', text: 'Chữ', dim: 'Kích thước', hatch: 'Gạch mặt cắt', insert: 'Khối',
+};
+
+export const line = (a: Pt, b: Pt): LineS => ({ type: 'line', a, b });
+export const poly = (ps: Pt[], closed = false): PolyS => ({ type: 'poly', closed, v: ps.map(p => ({ x: p.x, y: p.y, b: 0 })) });
+export const isClosed = (e: Shape) =>
+  e.type === 'circle' || ((e.type === 'poly' || e.type === 'spline') && e.closed) || (e.type === 'ellipse' && sweep(e.a0, e.a1) === TAU);
+
+/** Nửa chiều dài dùng khi tính toán với đường vô hạn. */
+export const FAR = 1e7;
+export const xline = (p: Pt, u: Pt, ray = false): XlineS => ({ type: 'xline', p, u: unit(u), ray });
+/** Sai số tham số khi so sánh vị trí trên đường. */
+export const uTol = (e: Shape) => (e.type === 'xline' ? 2e-14 : 1e-8);
+
+/** Các đoạn cong gốc tạo nên đối tượng; rỗng với chữ/điểm/kích thước. */
+export function prims(e: Shape): Prim[] {
+  switch (e.type) {
+    case 'line': return [{ k: 's', a: e.a, b: e.b }];
+    case 'xline': return [{ k: 's', a: e.ray ? e.p : add(e.p, mul(e.u, -FAR)), b: add(e.p, mul(e.u, FAR)), o: e.p, d: e.u }];
+    case 'spline': return bezOf(e);
+    case 'circle': return [{ k: 'a', c: e.c, r: e.r, a0: 0, sw: TAU }];
+    case 'arc': return [{ k: 'a', c: e.c, r: e.r, a0: e.a0, sw: sweep(e.a0, e.a1) }];
+    case 'ellipse': return [{ k: 'e', c: e.c, mj: e.mj, ratio: e.ratio, a0: e.a0, sw: sweep(e.a0, e.a1) }];
+    case 'poly': {
+      const n = e.v.length, out: Prim[] = [];
+      for (let i = 0; i < (e.closed ? n : n - 1); i++) out.push(bulgePrim(e.v[i], e.v[(i + 1) % n], e.v[i].b));
+      return out;
+    }
+    default: return [];
+  }
+}
+
+/** Như prims, nhưng mở cả khối: dùng làm đường cắt, đường biên. */
+export const edges = (e: Shape): Prim[] => (e.type === 'insert' ? expand(e).flatMap(prims) : prims(e));
+/** Mở khối thành các đối tượng con. */
+export const flat = (es: Entity[]): Entity[] => es.flatMap(e => (e.type === 'insert' ? expand(e) : [e]));
+
+/** Điểm tại tham số u = chỉ số đoạn + vị trí trong đoạn. */
+export function curveAt(e: Shape, u: number): Pt {
+  const ps = prims(e), i = Math.min(ps.length - 1, Math.max(0, Math.floor(u)));
+  return primAt(ps[i], u - i);
+}
+
+export function nearest(e: Shape, q: Pt): { u: number; p: Pt; d: number } | null {
+  let best: { u: number; p: Pt; d: number } | null = null;
+  prims(e).forEach((p, i) => { const n = primNearest(p, q); if (!best || n.d < best.d) best = { u: i + n.s, p: n.p, d: n.d }; });
+  return best;
+}
+
+/** Chiều dài; bằng 0 với chữ, khối và đường vô hạn. */
+export const curveLen = (e: Shape): number => (e.type === 'xline' ? 0 : prims(e).reduce((s, p) => s + primLen(p), 0));
+
+/** Diện tích hình kín (đa tuyến hở được khép bằng đoạn thẳng); null nếu không có nghĩa. */
+export function area(e: Shape): number | null {
+  if (e.type === 'circle') return Math.PI * e.r * e.r;
+  if (e.type === 'ellipse' && isClosed(e)) return Math.PI * dot(e.mj, e.mj) * e.ratio;
+  if (e.type === 'spline') { // tích phân Green, Gauss 3 điểm trên 16 khoảng
+    if (!e.closed) return null;
+    let s = 0;
+    for (const p of bezOf(e)) for (let i = 0; i < 16; i++) for (const [x, w] of [[-0.7745966692414834, 5], [0, 8], [0.7745966692414834, 5]]) { const t = (i + 0.5 + x / 2) / 16; s += w * cross(sub(primAt(p, t), e.c[0]), bezDeriv(p, t)); }
+    return Math.abs(s) / 576;
+  }
+  if (e.type !== 'poly' || e.v.length < 2) return null;
+  let s = 0;
+  e.v.forEach((p, i) => {
+    const q = e.v[(i + 1) % e.v.length];
+    s += cross(p, q) / 2;
+    if (p.b && (e.closed || i < e.v.length - 1)) { const g = bulgePrim(p, q, p.b); if (g.k === 'a') s += (g.r * g.r * (g.sw - Math.sin(g.sw))) / 2; }
+  });
+  return Math.abs(s);
+}
+
+/** Trọng tâm phần diện tích của đa tuyến kín hoặc spline kín. */
+export function centroid(e: Shape): Pt | null {
+  if ((e.type !== 'poly' && e.type !== 'spline') || !e.closed) return null;
+  const ps = prims(e), o = primAt(ps[0], 0);
+  let A = 0, X = 0, Y = 0;
+  const tri = (a: Pt, b: Pt) => { const p = sub(a, o), q = sub(b, o), s = cross(p, q) / 2; A += s; X += (s * (p.x + q.x)) / 3; Y += (s * (p.y + q.y)) / 3; };
+  for (const p of ps) {
+    if (p.k === 'b') { for (let i = 0; i < 64; i++) tri(primAt(p, i / 64), primAt(p, (i + 1) / 64)); continue; }
+    tri(primAt(p, 0), primAt(p, 1));
+    if (p.k !== 'a') continue;
+    const s = (p.r * p.r * (p.sw - Math.sin(p.sw))) / 2, m = sub(polar(p.c, (4 * p.r * Math.sin(p.sw / 2) ** 3) / (3 * (p.sw - Math.sin(p.sw))), p.a0 + p.sw / 2), o); // hình viên phân
+    A += s; X += s * m.x; Y += s * m.y;
+  }
+  return Math.abs(A) > 1e-12 ? add(o, pt(X / A, Y / A)) : null;
+}
+
+/** Đo chữ; giao diện thay bằng phép đo thật của canvas. cap: chiều cao chữ hoa so với cỡ chữ. */
+export const metrics = { width: (s: string, h: number, _t: Styled) => s.length * h * 0.7, cap: (_t: Styled) => 0.716 };
+/** Hệ số rộng và độ nghiêng mà kiểu chữ áp cho chữ mới. */
+export const styled = (st?: TextStyle): Styled => (st ? { st, ...(st.wf !== 1 && { wf: st.wf }), ...(st.ob && { ob: st.ob }) } : {});
+export const LINE_GAP = 1.6;
+
+/** Khung chữ trong hệ tọa độ riêng (trước khi xoay quanh p). */
+export function textBox(t: TextS): Box {
+  const ls = t.s.split('\n'), w = Math.max(...ls.map(l => metrics.width(l, t.h, t) * (t.wf ?? 1)), t.h * 0.3);
+  const total = t.h + (ls.length - 1) * t.h * LINE_GAP;
+  const x0 = -w * t.ha / 2;
+  const top = t.va === 0 ? t.h : t.va === 1 ? total : t.va === 2 ? total / 2 : 0;
+  return { x0, x1: x0 + w, y0: top - total, y1: top };
+}
+export function textCorners(t: TextS): Pt[] {
+  const b = textBox(t), c = Math.cos(t.rot), s = Math.sin(t.rot);
+  return [pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x1, b.y1), pt(b.x0, b.y1)].map(p => pt(t.p.x + p.x * c - p.y * s, t.p.y + p.x * s + p.y * c));
+}
+
+const fmt = (v: number, dec: number) => String(Number(v.toFixed(dec)));
+/** Góc chữ luôn đọc được từ dưới lên hoặc từ phải sang. */
+export const readable = (a: number) => { const n = norm(a); return n > Math.PI / 2 + 1e-6 && n <= Math.PI * 1.5 + 1e-6 ? n - Math.PI : n > Math.PI ? n - TAU : n; };
+
+export function dimValue(d: DimS): number {
+  if (d.kind === 'linear') return Math.abs(dot(sub(d.p2, d.p1), polar(pt(0, 0), 1, d.rot)));
+  if (d.kind === 'angular') return (dimArc(d).sw * 180) / Math.PI;
+  if (d.kind === 'ordinate') return Math.abs(dot(sub(d.p1, d.p4!), polar(pt(0, 0), 1, d.rot)));
+  return dist(d.p1, d.p2);
+}
+/** Cung của kích thước góc, luôn ngược chiều kim đồng hồ và đi qua p3. */
+export function dimArc(d: DimS): ArcP {
+  const c = d.p4!, a = ang(sub(d.p1, c)), b = ang(sub(d.p2, c)), q = ang(sub(d.p3, c)), first = norm(q - a) <= norm(b - a);
+  return { k: 'a', c, r: dist(c, d.p3), a0: first ? a : b, sw: first ? norm(b - a) : norm(a - b) };
+}
+/** Chọn trên hai đường (cắt nhau tại c) hai điểm thuộc hai tia ôm lấy q; null nếu song song. */
+export function rays(c: Pt, l1: Pt[], l2: Pt[], q: Pt): [Pt, Pt] | null {
+  const u = unit(sub(l1[1], l1[0])), v = unit(sub(l2[1], l2[0])), d = cross(u, v), w = sub(q, c);
+  if (Math.abs(d) < 1e-9) return null;
+  const end = (l: Pt[], u: Pt, s: number) => { const g = s < 0 ? -1 : 1, best = l.map(p => ({ p, t: g * dot(sub(p, c), u) })).sort((a, b) => b.t - a.t)[0]; return best.t > 1e-6 ? best.p : add(c, mul(u, g * len(w))); };
+  return [end(l1, u, cross(w, v) / d), end(l2, v, cross(u, w) / d)];
+}
+export interface DimGeo { arc?: ArcP; segs: [Pt, Pt][]; tris: [Pt, Pt, Pt][]; text: TextS; def: Pt }
+export function dimGeo(d: DimS): DimGeo {
+  const h = d.h, segs: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
+  const val = (d.kind === 'radius' ? 'R' : d.kind === 'diameter' ? 'Ø' : '') + fmt(dimValue(d), d.dec);
+  const s = d.text ? d.text.replace('<>', d.kind === 'angular' ? val + '°' : val) : d.kind === 'angular' ? val + '°' : val;
+  const arrow = (tip: Pt, dir: Pt) => { // dir: hướng từ mũi tên vào thân
+    const b = add(tip, mul(dir, h)), n = mul(perp(dir), h / 6);
+    tris.push([tip, add(b, n), sub(b, n)]);
+  };
+  const label = (p: Pt, a: number): TextS => {
+    const r = readable(a);
+    return { type: 'text', p: add(p, mul(polar(pt(0, 0), 1, r + Math.PI / 2), h)), h, rot: r, s, ha: 1, va: 2, ...styled(d.st) };
+  };
+  if (d.kind === 'linear' || d.kind === 'aligned') {
+    const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1));
+    const onto = (p: Pt) => add(d.p3, mul(u, dot(sub(p, d.p3), u)));
+    const q1 = onto(d.p1), q2 = onto(d.p2);
+    for (const [p, q] of [[d.p1, q1], [d.p2, q2]]) {
+      const l = dist(p, q);
+      if (l > h * 0.3) { const w = unit(sub(q, p)); segs.push([add(p, mul(w, h * 0.25)), add(q, mul(w, h * 0.5))]); }
+    }
+    const l = dist(q1, q2), w = l > 1e-9 ? unit(sub(q2, q1)) : u;
+    if (l >= h * 3) { segs.push([q1, q2]); arrow(q1, w); arrow(q2, mul(w, -1)); }
+    else { segs.push([add(q1, mul(w, -h * 2)), add(q2, mul(w, h * 2))]); arrow(q1, mul(w, -1)); arrow(q2, w); }
+    return { segs, tris, text: label(mid(q1, q2), ang(u)), def: q2 };
+  }
+  if (d.kind === 'angular') {
+    const arc = dimArc(d), { c, r, a0, sw } = arc, am = a0 + sw / 2, wide = r * sw >= h * 3, k = h / 2 / Math.max(r, h);
+    for (const p of [d.p1, d.p2]) { const q = polar(c, r, ang(sub(p, c))), l = dist(p, q); if (l > h * 0.3) { const w = unit(sub(q, p)); segs.push([add(p, mul(w, h * 0.25)), add(q, mul(w, h * 0.5))]); } }
+    const tip = (a: number, s: number) => arrow(polar(c, r, a), polar(pt(0, 0), 1, a + s * (Math.PI / 2 + k)));
+    if (wide) { tip(a0, 1); tip(a0 + sw, -1); } else { tip(a0, -1); tip(a0 + sw, 1); }
+    return { segs, tris, arc: wide ? arc : { ...arc, a0: a0 - (h * 2) / r, sw: sw + (h * 4) / r }, text: label(polar(c, r, am), am - Math.PI / 2), def: polar(c, r, am) };
+  }
+  if (d.kind === 'ordinate') { // đường dẫn vuông góc phương đo, gấp khúc nếu chữ lệch sang bên
+    const u = polar(pt(0, 0), 1, d.rot), n = perp(u), v = sub(d.p2, d.p1), g = dot(v, n) < 0 ? -1 : 1, w = mul(n, g), off = dot(v, u);
+    const tw = metrics.width(s, h, styled(d.st)) * (d.st?.wf ?? 1), a = add(d.p1, mul(w, h * 0.25)), end = add(d.p2, mul(w, tw + h * 0.5));
+    if (Math.abs(off) < 1e-6 * Math.max(1, h)) segs.push([a, end]);
+    else { const q2 = sub(d.p2, mul(w, 2 * h)), q1 = sub(sub(q2, mul(w, 2 * h)), mul(u, off)); segs.push([a, q1], [q1, q2], [q2, end]); }
+    return { segs, tris, text: label(add(d.p2, mul(w, h * 0.25 + tw / 2)), ang(w)), def: d.p4! };
+  }
+  // Bán kính / đường kính: đường kích thước đi qua tâm
+  const c = d.kind === 'radius' ? d.p1 : mid(d.p1, d.p2), r = d.kind === 'radius' ? dist(d.p1, d.p2) : dist(d.p1, d.p2) / 2;
+  const u = unit(sub(d.p2, c)), tip = add(c, mul(u, r));
+  const t = dot(sub(d.p3, c), u), start = d.kind === 'radius' ? c : sub(c, mul(u, r));
+  if (t > r) { segs.push([start, add(c, mul(u, t))]); arrow(tip, u); } else { segs.push([start, tip]); arrow(tip, mul(u, -1)); }
+  if (d.kind === 'diameter') arrow(start, u);
+  return { segs, tris, text: label(add(c, mul(u, t)), ang(u)), def: start };
+}
+
+const boxes = new WeakMap<Shape, Box>();
+export function bbox(e: Shape): Box {
+  let b = boxes.get(e);
+  if (!b) boxes.set(e, (b = calcBox(e)));
+  return b;
+}
+function calcBox(e: Shape): Box {
+  if (e.type === 'point') return boxOf([e.p]);
+  if (e.type === 'text') return boxOf(textCorners(e));
+  if (e.type === 'dim') { const g = dimGeo(e); return boxOf([...g.segs.flat(), ...g.tris.flat(), ...textCorners(g.text), ...(g.arc ? Array.from({ length: 33 }, (_, i) => primAt(g.arc!, i / 32)) : [])]); }
+  if (e.type === 'hatch') return boxOf(flatLoops(e).flat());
+  if (e.type === 'insert') { const bs = expand(e).map(bbox); return bs.length ? boxOf(bs.flatMap(b => [pt(b.x0, b.y0), pt(b.x1, b.y1)])) : boxOf([e.p]); }
+  const ps: Pt[] = isWide(e) ? bands(e).flat() : [];
+  for (const p of prims(e)) {
+    ps.push(primAt(p, 0), primAt(p, 1));
+    if (p.k === 's') continue;
+    if (p.k === 'b') { // cực trị theo từng trục
+      const N = 24;
+      for (const ax of ['x', 'y'] as const) {
+        let f0 = bezDeriv(p, 0)[ax];
+        for (let i = 1; i <= N; i++) {
+          const f1 = bezDeriv(p, i / N)[ax];
+          if (f0 * f1 < 0) { let lo = (i - 1) / N, hi = i / N; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if (bezDeriv(p, m)[ax] * f0 > 0) lo = m; else hi = m; } ps.push(primAt(p, lo)); }
+          else if (!f1) ps.push(primAt(p, i / N));
+          f0 = f1;
+        }
+      }
+      continue;
+    }
+    const inSw = (t: number) => norm((t - p.a0) * Math.sign(p.sw)) <= Math.abs(p.sw);
+    if (p.k === 'a') { for (let i = 0; i < 4; i++) { const t = (i * Math.PI) / 2; if (inSw(t)) ps.push(polar(p.c, p.r, t)); } }
+    else {
+      const mn = mul(perp(p.mj), p.ratio);
+      for (const t of [Math.atan2(mn.x, p.mj.x), Math.atan2(mn.y, p.mj.y)]) for (const k of [t, t + Math.PI]) if (inSw(k)) ps.push(ellAt(p, k));
+    }
+  }
+  return boxOf(ps);
+}
+
+function inQuad(c: Pt[], q: Pt) { return c.every((p, i) => cross(sub(c[(i + 1) % 4], p), sub(q, p)) >= 0); }
+const segShapes = (g: DimGeo): Shape[] => [...g.segs.map(([a, b]) => line(a, b)), ...(g.arc ? [arcShape(g.arc)] : [])];
+export const arcShape = (p: ArcP): ArcS => ({ type: 'arc', c: p.c, r: p.r, a0: norm(p.sw > 0 ? p.a0 : p.a0 + p.sw), a1: norm(p.sw > 0 ? p.a0 + p.sw : p.a0) });
+
+/** Khoảng cách từ q tới đối tượng, dùng khi chọn. */
+export function hitDist(e: Shape, q: Pt): number {
+  if (e.type === 'point') return dist(e.p, q);
+  if (e.type === 'text') return inQuad(textCorners(e), q) ? 0 : Infinity;
+  if (e.type === 'dim') { const g = dimGeo(e); return Math.min(hitDist(g.text, q), ...segShapes(g).map(s => nearest(s, q)!.d)); }
+  if (e.type === 'hatch') return inHatch(e, q) ? 0 : Infinity;
+  if (e.type === 'insert') { let d = Infinity; for (const c of expand(e)) if (overlap(bbox(c), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, d)) d = Math.min(d, hitDist(c, q)); return d; }
+  const c = nearest(e, q)?.d ?? Infinity;
+  return isWide(e) ? bands(e).reduce((d, b) => (inRing(b, q) ? 0 : Math.min(d, nearest(ringPoly(b), q)!.d)), c) : c;
+}
+
+/** Đối tượng nằm trong (window) hoặc chạm (crossing) khung chọn. */
+export function inWindow(e: Shape, b: Box, crossing: boolean): boolean {
+  const eb = bbox(e);
+  if (eb.x0 >= b.x0 && eb.x1 <= b.x1 && eb.y0 >= b.y0 && eb.y1 <= b.y1) return true;
+  if (!crossing || !overlap(eb, b)) return false;
+  if (e.type === 'dim') { const g = dimGeo(e); return segShapes(g).some(s => inWindow(s, b, true)) || inWindow(g.text, b, true); }
+  if (e.type === 'insert') return expand(e).some(c => inWindow(c, b, true));
+  if (e.type === 'hatch') return e.loops.some(v => inWindow({ type: 'poly', closed: true, v }, b, true)) || inHatch(e, pt(b.x0, b.y0));
+  if (isWide(e) && bands(e).some(r => inWindow(ringPoly(r), b, true) || inRing(r, pt(b.x0, b.y0)))) return true;
+  const cs = e.type === 'text' ? textCorners(e) : null;
+  const ps = cs ? prims(poly(cs, true)) : prims(e), edges = boxSegs(b);
+  return ps.some(p => inBox(b, primAt(p, 0)) || edges.some(s => intersect(p, s).length > 0)) || (!!cs && inQuad(cs, pt(b.x0, b.y0)));
+}

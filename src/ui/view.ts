@@ -1,0 +1,205 @@
+/** Khung nhìn và vẽ bản vẽ lên canvas. */
+import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
+import { Box, Prim, Pt, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
+import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, prims, textBox } from '../core/entities';
+import { expand } from '../core/blocks';
+import { hatchSegs, spacing } from '../core/hatch';
+import { HatchS } from '../core/entities';
+import { Face, faceOf } from '../core/style';
+import type { Doc } from '../core/doc';
+import { cssColor } from '../core/color';
+
+export const THEMES = {
+  dark: { light: false, bg: '#15191d', minor: '#1c2126', major: '#272e34', ax: '#6b3a3a', ay: '#38603f', ink: '#e4e8eb', acc: '#f2b84b', sel: '#6fb7ff', hover: '#9fcfff', cut: '#ff6b5e', tip: '#2b3238e6', guide: '#6f8f6f' },
+  light: { light: true, bg: '#fbfcfc', minor: '#eef1f3', major: '#dbe1e5', ax: '#dba3a3', ay: '#9cc5a5', ink: '#1d2429', acc: '#b46a00', sel: '#1672d0', hover: '#4b9be8', cut: '#d3321f', tip: '#ffffffee', guide: '#6f8f6f' },
+};
+export type Theme = (typeof THEMES)['dark'];
+/** Bộ màu khung vẽ; nền tự chọn thì mực, lưới và trục đổi theo độ sáng của nền. */
+export function canvasTheme(base: 'dark' | 'light', bg: string): Theme {
+  if (!bg) return THEMES[base];
+  const n = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16)), light = n[0] * 0.299 + n[1] * 0.587 + n[2] * 0.114 > 140;
+  const mix = (k: number) => '#' + n.map(v => Math.round(v + ((light ? 0 : 255) - v) * k).toString(16).padStart(2, '0')).join('');
+  return { ...THEMES[light ? 'light' : 'dark'], bg, minor: mix(0.05), major: mix(0.12) };
+}
+
+const mctx = document.createElement('canvas').getContext('2d')!;
+const cssFont = (f: Face, px: number) => `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${px}px ${f.css}`;
+const caps = new Map<Face, number>();
+// AutoCAD lấy chiều cao chữ hoa làm chiều cao chữ, tỷ lệ này mỗi font một khác
+metrics.cap = t => {
+  const f = faceOf(t);
+  let c = caps.get(f);
+  if (c === undefined) { mctx.font = cssFont(f, 1000); c = mctx.measureText('H').actualBoundingBoxAscent / 1000; if (!(c > 0.2)) c = 0.716; caps.set(f, c); }
+  return c;
+};
+const widths = new Map<string, number>();
+metrics.width = (s, h, t) => {
+  const f = faceOf(t), key = `${f.css}${f.bold}${f.italic}${f.sx}\n${s}`;
+  let w = widths.get(key);
+  if (w === undefined) { if (widths.size > 20000) widths.clear(); const cap = metrics.cap(t); mctx.font = cssFont(f, 100); widths.set(key, (w = (mctx.measureText(s).width * f.sx) / (100 * cap))); }
+  return w * h;
+};
+
+export class View {
+  theme: Theme = THEMES.dark;
+  scale = 4; ox = 60; oy = 0; w = 1; h = 1;
+  private past: [number, number, number][] = [];
+  toS = (p: Pt) => pt(p.x * this.scale + this.ox, this.oy - p.y * this.scale);
+  toW = (p: Pt) => pt((p.x - this.ox) / this.scale, (this.oy - p.y) / this.scale);
+  get box(): Box { const a = this.toW(pt(0, this.h)), b = this.toW(pt(this.w, 0)); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; }
+  /** Trạng thái khung nhìn của một bản vẽ, kèm chiều cao lúc rời đi để bù khi cửa sổ đổi cỡ. */
+  save() { return { scale: this.scale, ox: this.ox, oy: this.oy, h: this.h, past: this.past }; }
+  restore(s: ReturnType<View['save']>) { this.scale = s.scale; this.ox = s.ox; this.oy = s.oy + this.h - s.h; this.past = s.past; }
+  remember() { this.past.push([this.scale, this.ox, this.oy]); if (this.past.length > 50) this.past.shift(); }
+  previous() { const p = this.past.pop(); if (p) [this.scale, this.ox, this.oy] = p; }
+  zoom(at: Pt, k: number) {
+    const s = Math.min(1e7, Math.max(1e-7, this.scale * k)), w = this.toW(at);
+    this.scale = s; this.ox = at.x - w.x * s; this.oy = at.y + w.y * s;
+  }
+  fit(b: Box, margin = 0.9) {
+    this.remember();
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    const s = Math.min(bw > 0 ? this.w / bw : Infinity, bh > 0 ? this.h / bh : Infinity) * margin;
+    this.scale = Number.isFinite(s) ? Math.min(1e7, Math.max(1e-7, s)) : this.scale;
+    this.ox = this.w / 2 - ((b.x0 + b.x1) / 2) * this.scale; this.oy = this.h / 2 + ((b.y0 + b.y1) / 2) * this.scale;
+  }
+  /** Bước lưới 1-2-5 sao cho các đường cách nhau ít nhất 14 px. */
+  get grid() { const raw = 14 / this.scale, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; }
+
+  trace(c: CanvasRenderingContext2D, p: Prim, move = true) {
+    const S = this.scale;
+    if (p.k === 's') { const a = this.toS(p.a), b = this.toS(p.b); if (move) c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); return; }
+    if (p.k === 'b') {
+      const q = p.c.map(this.toS);
+      if (move) c.moveTo(q[0].x, q[0].y);
+      if (q.length === 4 && !p.w) c.bezierCurveTo(q[1].x, q[1].y, q[2].x, q[2].y, q[3].x, q[3].y);
+      else for (let i = 1; i <= 48; i++) { const s = this.toS(primAt(p, i / 48)); c.lineTo(s.x, s.y); }
+      return;
+    }
+    const o = this.toS(p.c), end = p.a0 + p.sw;
+    if (p.k === 'a') {
+      if (move) c.moveTo(o.x + p.r * S * Math.cos(p.a0), o.y - p.r * S * Math.sin(p.a0));
+      c.arc(o.x, o.y, p.r * S, -p.a0, -end, p.sw > 0);
+    } else {
+      const r = -ang(p.mj), rx = len(p.mj) * S, ry = rx * p.ratio;
+      const x = rx * Math.cos(p.a0), y = -ry * Math.sin(p.a0);
+      if (move) c.moveTo(o.x + x * Math.cos(r) - y * Math.sin(r), o.y + x * Math.sin(r) + y * Math.cos(r));
+      c.ellipse(o.x, o.y, rx, ry, r, -p.a0, -end, p.sw > 0);
+    }
+  }
+  path(c: CanvasRenderingContext2D, e: Shape) {
+    if (e.type === 'point') { const s = this.toS(e.p); c.moveTo(s.x - 4, s.y); c.lineTo(s.x + 4, s.y); c.moveTo(s.x, s.y - 4); c.lineTo(s.x, s.y + 4); return; }
+    if (e.type === 'xline') { // cắt theo khung nhìn, canvas không vẽ được nét quá dài
+      const s = prims(e)[0] as { a: Pt; b: Pt }, m = 20 / this.scale, v = this.box, r = clipSeg(s.a, s.b, { x0: v.x0 - m, y0: v.y0 - m, x1: v.x1 + m, y1: v.y1 + m });
+      if (r) this.trace(c, { k: 's', a: r[0], b: r[1] });
+      return;
+    }
+    prims(e).forEach((p, i) => this.trace(c, p, !i));
+    if ((e.type === 'poly' || e.type === 'spline') && e.closed) c.closePath();
+  }
+  text(c: CanvasRenderingContext2D, t: TextS) {
+    const s = this.toS(t.p), px = t.h * this.scale;
+    if (px < 1.5) { // chữ quá nhỏ: vẽ vạch thay thế
+      const b = textBox(t);
+      c.save(); c.translate(s.x, s.y); c.rotate(-t.rot); c.globalAlpha = 0.5; c.fillRect(b.x0 * this.scale, -b.y1 * this.scale, (b.x1 - b.x0) * this.scale, Math.max(0.5, (b.y1 - b.y0) * this.scale)); c.restore();
+      return;
+    }
+    c.save(); c.translate(s.x, s.y); c.rotate(-t.rot);
+    const f = faceOf(t), sx = (t.wf ?? 1) * f.sx, skew = -Math.tan(((t.ob ?? 0) * Math.PI) / 180);
+    c.font = cssFont(f, px / metrics.cap(t)); c.textAlign = (['left', 'center', 'right'] as const)[t.ha]; c.textBaseline = 'alphabetic';
+    const top = textBox(t).y1 * this.scale;
+    t.s.split('\n').forEach((l, i) => { c.save(); c.translate(0, -top + px + i * px * LINE_GAP); c.transform(sx, 0, skew, 1, 0, 0); c.fillText(l, 0, 0); c.restore(); });
+    c.restore();
+  }
+  dim(c: CanvasRenderingContext2D, g: DimGeo) {
+    c.beginPath(); for (const [a, b] of g.segs) this.trace(c, { k: 's', a, b }); if (g.arc) this.trace(c, g.arc); c.stroke();
+    c.beginPath(); for (const t of g.tris) { t.forEach((p, i) => { const s = this.toS(p); if (i) c.lineTo(s.x, s.y); else c.moveTo(s.x, s.y); }); c.closePath(); } c.fill();
+    this.text(c, g.text);
+  }
+  private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of e.loops) this.path(c, { type: 'poly', closed: true, v }); }
+  hatch(c: CanvasRenderingContext2D, e: HatchS) {
+    const solid = e.pattern === 'SOLID', segs = solid || spacing(e) * this.scale < 2.5 ? null : hatchSegs(e);
+    if (!segs) { c.beginPath(); this.loops(c, e); if (!solid) c.globalAlpha = 0.3; c.fill('evenodd'); c.globalAlpha = 1; return; }
+    c.beginPath(); for (const [a, b] of segs) this.trace(c, { k: 's', a, b }); c.stroke();
+  }
+  /** Vẽ một hình với nét/màu đang đặt sẵn trên c. */
+  shape(c: CanvasRenderingContext2D, e: Shape) {
+    if (e.type === 'text') this.text(c, e.tag ? { ...e, s: e.tag } : e);
+    else if (e.type === 'hatch') { c.beginPath(); this.loops(c, e); c.stroke(); }
+    else if (e.type === 'insert') for (const k of expand(e)) this.shape(c, k);
+    else if (e.type === 'dim') this.dim(c, dimGeo(e));
+    else { c.beginPath(); this.path(c, e); if (isWide(e) && maxWidth(e) * this.scale > 2) this.rings(c, e); c.stroke(); }
+  }
+  private rings(c: CanvasRenderingContext2D, e: PolyS) { for (const r of bands(e)) { r.forEach((p, i) => { const s = this.toS(p); if (i) c.lineTo(s.x, s.y); else c.moveTo(s.x, s.y); }); c.closePath(); } }
+  /** Đa tuyến có bề rộng: bề rộng đều thì tô bằng nét to (giữ được kiểu nét đứt), thay đổi thì tô từng cạnh. */
+  private wide(c: CanvasRenderingContext2D, e: PolyS) {
+    const w = evenWidth(e), lw = c.lineWidth;
+    if (w) { c.lineWidth = w * this.scale; c.lineJoin = 'miter'; c.miterLimit = 4.1; c.beginPath(); this.path(c, e); c.stroke(); c.lineJoin = 'round'; c.lineWidth = lw; return; }
+    c.beginPath(); for (const p of thin(e)) this.trace(c, p); c.stroke();
+    c.setLineDash([]); c.lineWidth = 1; c.beginPath(); this.rings(c, e); c.fill(); c.stroke();
+  }
+  private dash(pat: number[] | undefined, k: number): number[] {
+    if (!pat?.length) return [];
+    const d = pat.map(v => Math.abs(v) * k * this.scale), total = d.reduce((a, b) => a + b, 0);
+    return total < 5 ? [] : d.map((v, i) => (pat[i] === 0 ? 1.2 : v));
+  }
+
+  render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }) {
+    c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h);
+    if (o.grid) this.drawGrid(c);
+    const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
+    let key = '', open = false;
+    const flush = () => { if (open) { c.stroke(); open = false; } };
+    c.lineCap = 'butt'; c.lineJoin = 'round';
+    const items: Entity[] = [];
+    const take = (e: Entity) => {
+      if (!(layers.get(e.layer) ?? doc.layers[0]).visible || !overlap(bbox(e), vb, 5 / this.scale)) return;
+      if (e.type === 'insert') { for (const k of expand(e)) take(k); } else items.push(e);
+    };
+    for (const e of doc.list()) take(e);
+    for (const e of items) {
+      const l = layers.get(e.layer) ?? doc.layers[0], b = bbox(e);
+      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = o.lw && l.lw > 0 ? Math.max(1, l.lw * 0.0378) : 1, k = `${col}|${lt}|${lw}`;
+      if (k !== key) {
+        flush(); key = k;
+        const css = cssColor(col); c.strokeStyle = c.fillStyle = this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css;
+        c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], doc.ltscale));
+      }
+      if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
+      else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
+      else if (e.type === 'dim') { flush(); c.setLineDash([]); this.dim(c, dimGeo(e)); key = ''; }
+      else {
+        if (!open) { c.beginPath(); open = true; }
+        if (e.type !== 'point' && Math.max(b.x1 - b.x0, b.y1 - b.y0) * this.scale < 1) { const s = this.toS(pt(b.x0, b.y0)); c.moveTo(s.x, s.y); c.lineTo(s.x + 1, s.y); }
+        else if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }
+        else this.path(c, e);
+      }
+    }
+    flush();
+  }
+  private drawGrid(c: CanvasRenderingContext2D) {
+    const g = this.grid, b = this.box;
+    c.lineWidth = 1;
+    for (const major of [false, true]) {
+      c.strokeStyle = major ? this.theme.major : this.theme.minor; c.beginPath();
+      for (const ax of ['x', 'y'] as const) {
+        const [lo, hi] = ax === 'x' ? [b.x0, b.x1] : [b.y0, b.y1];
+        for (let i = Math.ceil(lo / g); i <= hi / g; i++) {
+          if ((i % 10 === 0) !== major || i === 0) continue;
+          if (ax === 'x') { const x = Math.round(i * g * this.scale + this.ox) + 0.5; c.moveTo(x, 0); c.lineTo(x, this.h); }
+          else { const y = Math.round(this.oy - i * g * this.scale) + 0.5; c.moveTo(0, y); c.lineTo(this.w, y); }
+        }
+      }
+      c.stroke();
+    }
+    const o = pt(Math.round(this.ox) + 0.5, Math.round(this.oy) + 0.5);
+    c.strokeStyle = this.theme.ax; c.beginPath(); c.moveTo(0, o.y); c.lineTo(this.w, o.y); c.stroke();
+    c.strokeStyle = this.theme.ay; c.beginPath(); c.moveTo(o.x, 0); c.lineTo(o.x, this.h); c.stroke();
+  }
+  /** Phủ màu các đối tượng (đang chọn, xem trước...). */
+  highlight(c: CanvasRenderingContext2D, es: (Entity | Shape)[], color: string, width: number, dash: number[] = []) {
+    c.strokeStyle = c.fillStyle = color; c.lineWidth = width;
+    for (const e of es) { if (!overlap(bbox(e), this.box, 5 / this.scale)) continue; c.setLineDash(dash); this.shape(c, e); }
+    c.setLineDash([]);
+  }
+}

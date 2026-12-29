@@ -1,0 +1,70 @@
+/** Mở/lưu file: qua Electron nếu có, ngược lại dùng API của trình duyệt. */
+/** File đã chọn, chưa đọc. by: chương trình đã đổi DWG sang DXF. */
+export interface Picked { name: string; path?: string; handle?: FileHandle; dwg: boolean; read(): Promise<{ data: ArrayBuffer; by?: string }> }
+interface FileHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(s: string): Promise<void>; close(): Promise<void> }> }
+export interface PlotJob { html: string; w: number; h: number; name: string; mode: 'pdf' | 'print' }
+/** Bản tự lưu còn lại từ lần chạy bị tắt đột ngột. */
+export interface Rescue { id: string; name: string; time: number; text: string }
+interface Desktop { autoWrite(a: { tab: number; name: string; text: string }): Promise<void>; autoClear(tab: number): Promise<void>; autoFind(skip: string[]): Promise<Rescue | null>; autoDrop(id: string): Promise<void>; clipWrite(s: string): Promise<void>; clipRead(): Promise<string | null>; plot(j: PlotJob): Promise<{ name: string } | null>; open(): Promise<{ path: string; name: string }[]>; read(path: string): Promise<{ data: ArrayBuffer; by?: string }>; onSaveAll(f: () => void): void; savePath(name: string): Promise<{ path: string; name: string } | null>; save(a: { path: string; text: string; backup: boolean; ver: string; count: number }): Promise<{ path: string; name: string; by?: string }> }
+type W = Window & { desktop?: Desktop; showOpenFilePicker?: (o: object) => Promise<FileHandle[]>; showSaveFilePicker?: (o: object) => Promise<FileHandle> };
+const w = window as W;
+const types = [{ description: 'Bản vẽ DXF', accept: { 'application/dxf': ['.dxf'] } }];
+/** Bộ nhớ tạm chung giữa các cửa sổ, chỉ có khi chạy bản desktop. */
+export const clipOut = async (s: () => string) => { if (w.desktop) await w.desktop.clipWrite(s()); };
+export const clipIn = async () => (w.desktop ? w.desktop.clipRead() : null);
+export const hasDesktop = !!w.desktop;
+export const autosave = w.desktop;
+/** Đọc file mà tiến trình chính đã cho phép (yêu cầu mở file từ MCP). */
+export const readPath = (p: string) => w.desktop!.read(p);
+const aborted = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+
+/** Gọi f khi người dùng chọn Lưu lúc đóng cửa sổ. */
+export const onSaveAll = (f: () => void) => w.desktop?.onSaveAll(f);
+export const isDwg = (n: string) => /\.dwg$/i.test(n);
+export async function pickFiles(): Promise<Picked[]> {
+  const d = w.desktop;
+  if (d) return (await d.open()).map(f => ({ ...f, dwg: isDwg(f.name), read: () => d.read(f.path) }));
+  if (w.showOpenFilePicker) {
+    try { return (await w.showOpenFilePicker({ types, multiple: true })).map(h => ({ name: h.name, handle: h, dwg: false, read: async () => ({ data: await (await h.getFile()).arrayBuffer() }) })); }
+    catch (e) { if (aborted(e)) return []; throw e; }
+  }
+  return new Promise(res => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = '.dxf'; i.multiple = true;
+    i.onchange = () => res([...(i.files ?? [])].map(f => ({ name: f.name, dwg: false, read: async () => ({ data: await f.arrayBuffer() }) })));
+    i.oncancel = () => res([]); i.click();
+  });
+}
+export interface SaveOpts { /** Rỗng nghĩa là hỏi nơi lưu. */ target?: Target; backup?: boolean; /** Đời DWG và số đối tượng để kiểm tra sau khi đổi. */ ver: string; count: number; converting?: (name: string) => void | Promise<void> }
+/** Trả về null nếu người dùng hủy. */
+export async function saveFile(text: () => string, name: string, o: SaveOpts): Promise<{ name: string; path?: string; handle?: FileHandle; by?: string } | null> {
+  if (w.desktop) {
+    const to = o.target?.path ? { path: o.target.path, name } : await w.desktop.savePath(name);
+    if (!to) return null;
+    if (isDwg(to.path)) await o.converting?.(to.name);
+    return w.desktop.save({ path: to.path, text: text(), backup: !!o.backup, ver: o.ver, count: o.count });
+  }
+  name = name.replace(/\.dwg$/i, '.dxf'); // trình duyệt không đổi được sang DWG
+  if (w.showSaveFilePicker) {
+    try {
+      const h = o.target?.handle ?? (await w.showSaveFilePicker({ types, suggestedName: name }));
+      const s = await h.createWritable(); await s.write(text()); await s.close();
+      return { name: h.name, handle: h };
+    } catch (e) { if (aborted(e)) return null; throw e; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text()], { type: 'application/dxf' })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  return { name };
+}
+export type Target = { path?: string; handle?: FileHandle };
+
+/** In hoặc xuất PDF. Trên trình duyệt, hộp thoại in của trình duyệt đảm nhận cả hai. */
+export async function plotOut(j: PlotJob): Promise<{ name: string } | null> {
+  if (w.desktop) return w.desktop.plot(j);
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;width:0;height:0;border:0';
+  f.srcdoc = j.html;
+  await new Promise(res => { f.onload = res; document.body.append(f); });
+  f.contentWindow!.onafterprint = () => setTimeout(() => f.remove(), 1000);
+  f.contentWindow!.print();
+  return { name: j.name };
+}

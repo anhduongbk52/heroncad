@@ -1,0 +1,22 @@
+{
+  "name": "vicad",
+  "version": "0.1.0",
+  "description": "VICAD - phần mềm vẽ kỹ thuật 2D",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "repository": "github:anhduongbk52/vicad",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "app": "npm run build && electron ."
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

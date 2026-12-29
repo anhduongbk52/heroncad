@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VICAD</title>
+<link rel="stylesheet" href="/src/ui/style.css">
+</head>
+<body>
+<header id="top"></header>
+<aside id="tools" aria-label="Công cụ vẽ"></aside>
+<main id="stage"><canvas id="base"></canvas><canvas id="over" tabindex="-1"></canvas><div id="dyn" hidden aria-hidden="true"></div></main>
+<aside id="side"><div id="split-v" class="split" role="separator" aria-orientation="vertical" aria-label="Đổi bề rộng bảng" tabindex="0"></div><section id="layers"></section><div id="split-h" class="split" role="separator" aria-orientation="horizontal" aria-label="Đổi chiều cao bảng layer" tabindex="0"></div><section id="inspector"></section><section id="blocks" hidden></section></aside>
+<section id="cmd">
+  <div id="log" role="log" aria-live="polite"></div>
+  <div id="line"><label id="prompt" for="input"></label><input id="input" autocomplete="off" spellcheck="false"><div id="suggest" hidden></div></div>
+</section>
+<footer id="status"></footer>
+<script type="module" src="/src/ui/app.ts"></script>
+</body>
+</html>

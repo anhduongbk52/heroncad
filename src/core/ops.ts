@@ -1,0 +1,421 @@
+/** Các phép hiệu chỉnh hình học. Hàm trả về hình mới, ném OpError kèm lý do khi không làm được. */
+import {
+  Pt, Prim, ArcP, TAU, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, cross, mid, norm, sweep, same, len,
+  primAt, primParam, primTangent, onPrim, intersect, bulgePrim, circle3, Box, inBox, boxOf,
+} from './geom';
+import { explodeInsert, insertMat } from './blocks';
+import { cutSpline, fitSpline, mkSpline, movePoint } from './spline';
+import { FAR, uTol, xline, edges, Shape, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, inWindow } from './entities';
+
+import { flipW, scaleW, wid, widAt } from './width';
+import { hatchSegs } from './hatch';
+
+export class OpError extends Error {}
+
+/** Ma trận affine: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+export interface Mat { a: number; b: number; c: number; d: number; e: number; f: number }
+export const translate = (v: Pt): Mat => ({ a: 1, b: 0, c: 0, d: 1, e: v.x, f: v.y });
+export const compose = (m: Mat, n: Mat): Mat => ({ // áp dụng n trước, m sau
+  a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d,
+  e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f,
+});
+const about = (o: Pt, m: Mat) => compose(translate(o), compose(m, translate(mul(o, -1))));
+export const rotation = (o: Pt, t: number) => about(o, { a: Math.cos(t), b: Math.sin(t), c: -Math.sin(t), d: Math.cos(t), e: 0, f: 0 });
+export const scaling = (o: Pt, sx: number, sy = sx) => about(o, { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 });
+export const mirroring = (p: Pt, q: Pt) => { const t = 2 * ang(sub(q, p)); return about(p, { a: Math.cos(t), b: Math.sin(t), c: Math.sin(t), d: -Math.cos(t), e: 0, f: 0 }); };
+export const apply = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f);
+const applyV = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y, m.b * p.x + m.d * p.y);
+
+/** Elip từ hai bán kính liên hợp u, v: P(t) = c + u·cos t + v·sin t. */
+function conjugate(c: Pt, u: Pt, v: Pt, a0: number, sw: number): EllipseS {
+  let k = 0.5 * Math.atan2(2 * dot(u, v), dot(u, u) - dot(v, v));
+  const at = (t: number) => add(mul(u, Math.cos(t)), mul(v, Math.sin(t)));
+  if (len(at(k)) < len(at(k + Math.PI / 2))) k += Math.PI / 2;
+  const mj = at(k), mn = at(k + Math.PI / 2), flip = cross(mj, mn) < 0;
+  const full = sw >= TAU - 1e-12;
+  const s = full ? 0 : flip ? -(a0 + sw - k) : a0 - k;
+  return { type: 'ellipse', c, mj, ratio: Math.max(1e-9, len(mn) / len(mj)), a0: full ? 0 : norm(s), a1: full ? TAU : norm(s + sw) };
+}
+
+export function transform<T extends Shape>(e: T, m: Mat): T;
+export function transform(e: Shape, m: Mat): Shape {
+  const M = (p: Pt) => apply(m, p), k = Math.hypot(m.a, m.b), flip = m.a * m.d - m.b * m.c < 0;
+  const similar = Math.abs(k - Math.hypot(m.c, m.d)) < 1e-9 * k && Math.abs(m.a * m.c + m.b * m.d) < 1e-9 * k * k;
+  switch (e.type) {
+    case 'line': return { ...e, a: M(e.a), b: M(e.b) };
+    case 'point': return { ...e, p: M(e.p) };
+    case 'xline': return { ...e, p: M(e.p), u: unit(applyV(m, e.u)) };
+    // Điểm đi qua chỉ còn đúng nghĩa khi hình không bị co giãn lệch
+    case 'spline': return { ...e, c: e.c.map(M), ...(e.fit && { fit: similar ? e.fit.map(M) : undefined }) };
+    case 'circle':
+    case 'arc': {
+      const a0 = e.type === 'arc' ? e.a0 : 0, sw = e.type === 'arc' ? sweep(e.a0, e.a1) : TAU;
+      if (!similar) {
+        const { type, c, r, ...rest } = e as ArcS;
+        delete (rest as Partial<ArcS>).a0; delete (rest as Partial<ArcS>).a1;
+        return { ...rest, ...conjugate(M(c), applyV(m, pt(r, 0)), applyV(m, pt(0, r)), a0, sw) };
+      }
+      const c = M(e.c);
+      if (e.type === 'circle') return { ...e, c, r: e.r * k };
+      const s = ang(sub(M(polar(e.c, e.r, e.a0)), c)), t = ang(sub(M(polar(e.c, e.r, e.a1)), c));
+      return { ...e, c, r: e.r * k, a0: norm(flip ? t : s), a1: norm(flip ? s : t) };
+    }
+    case 'ellipse':
+      return { ...e, ...conjugate(M(e.c), applyV(m, e.mj), applyV(m, mul(perp(e.mj), e.ratio)), e.a0, sweep(e.a0, e.a1)) };
+    case 'poly': {
+      if (similar) return { ...e, v: e.v.map(p => ({ ...M(p), b: flip ? -p.b : p.b, ...scaleW(p, k) })) };
+      const kw = Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+      const v: Vtx[] = [];
+      e.v.forEach((p, i) => {
+        const from = v.push({ ...M(p), b: 0, ...scaleW(p, kw) }) - 1;
+        if (!p.b || (!e.closed && i === e.v.length - 1)) return;
+        const g = bulgePrim(p, e.v[(i + 1) % e.v.length], p.b);
+        if (g.k === 'a') { const n = Math.ceil(Math.abs(g.sw) / 0.1); for (let j = 1; j < n; j++) v.push({ ...M(primAt(g, j / n)), b: 0, ...scaleW(widAt(p, j / n, (j + 1) / n), kw) }); if (p.w0 || p.w1) v[from] = { x: v[from].x, y: v[from].y, b: 0, ...scaleW(widAt(p, 0, 1 / n), kw) }; }
+      });
+      return { ...e, v };
+    }
+    case 'text': {
+      // Giữ chữ đọc được: dời tâm khung chữ, không lật gương ký tự
+      const h = e.h * Math.hypot(m.c, m.d), dir = applyV(m, polar(pt(0, 0), 1, e.rot));
+      if (!flip) return { ...e, p: M(e.p), h, rot: norm(ang(dir)) };
+      const ctr = (t: typeof e) => { const b = textBox(t); return pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); };
+      const spin = (p: Pt, r: number) => pt(p.x * Math.cos(r) - p.y * Math.sin(r), p.x * Math.sin(r) + p.y * Math.cos(r));
+      const rot = norm(dir.x < -1e-9 ? ang(dir) + Math.PI : ang(dir)), t = { ...e, h, rot };
+      return { ...t, p: sub(M(add(e.p, spin(ctr(e), e.rot))), spin(ctr(t), rot)) };
+    }
+    case 'hatch': {
+      const w = (d: Pt) => len(applyV(m, d));
+      return { ...e, loops: e.loops.map(v => (transform({ type: 'poly', closed: true, v } as PolyS, m)).v), scale: e.scale * k, angle: norm(ang(applyV(m, polar(pt(0, 0), 1, e.angle)))),
+        lines: e.lines.map(l => { const u = polar(pt(0, 0), 1, l.a); return { a: ang(applyV(m, u)), p: M(l.p), d: applyV(m, l.d), dash: l.dash.map(v => v * w(u)) }; }) };
+    }
+    case 'insert': {
+      const n = compose(m, insertMat(e)), sx = Math.hypot(n.a, n.b), g = n.a * n.d - n.b * n.c < 0 ? -1 : 1;
+      // Lật cả hai trục tương đương xoay 180 độ, nên chỉ cần mang dấu ở sy
+      return { ...e, p: M(e.p), sx, sy: g * Math.hypot(n.c, n.d), rot: norm(Math.atan2(n.b, n.a)), att: e.att?.map(a => transform(a, m)) };
+    }
+    case 'dim': return { ...e, p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: norm(ang(applyV(m, polar(pt(0, 0), 1, e.rot)))) };
+  }
+}
+
+/** Phần của đối tượng giữa hai tham số; với hình kín u1 <= u0 nghĩa là đi vòng qua điểm đầu. */
+export function subCurve(e: Shape, u0: number, u1: number): Shape {
+  if (e.type === 'poly') {
+    const ps = prims(e), n = ps.length, v: Vtx[] = [];
+    if (e.closed && u1 <= u0) u1 += n;
+    let last: Pt | null = null;
+    for (let i = Math.floor(u0); i < u1 && i < 2 * n; i++) {
+      const p = ps[i % n], s0 = Math.max(0, u0 - i), s1 = Math.min(1, u1 - i);
+      if (s1 - s0 < 1e-9) continue;
+      v.push({ ...primAt(p, s0), b: p.k === 'a' ? Math.tan((p.sw * (s1 - s0)) / 4) : 0, ...widAt(e.v[i % n], s0, s1) });
+      last = primAt(p, s1);
+    }
+    if (last) v.push({ ...last, b: 0 });
+    return { type: 'poly', closed: false, v };
+  }
+  if (e.type === 'spline') return cutSpline(e, u0, u1);
+  if (e.type === 'xline') {
+    const at = (u: number) => add(e.p, mul(e.u, e.ray ? u * FAR : (2 * u - 1) * FAR));
+    if (u1 >= 1) return u0 <= 0 ? e : xline(at(u0), e.u, true);
+    return u0 > 0 || e.ray ? line(at(u0), at(u1)) : xline(at(u1), mul(e.u, -1), true);
+  }
+  const p = prims(e)[0] as Exclude<Prim, { k: 'b' }>;
+  if (p.k === 's') return line(primAt(p, u0), primAt(p, u1));
+  const a0 = norm(p.a0 + p.sw * u0), a1 = norm(p.a0 + p.sw * u1);
+  if (p.k === 'a') return { type: 'arc', c: p.c, r: p.r, a0, a1 };
+  return { type: 'ellipse', c: p.c, mj: p.mj, ratio: p.ratio, a0, a1 };
+}
+
+/** Tham số các giao điểm của e với các đối tượng cắt, đã sắp xếp và bỏ trùng. */
+function cutsOf(e: Shape, cutters: Shape[]): number[] {
+  const us: number[] = [], ps = prims(e), n = ps.length;
+  const qs = cutters.flatMap(edges);
+  ps.forEach((p, i) => { for (const q of qs) for (const x of intersect(p, q)) { const s = onPrim(p, x); if (s !== null) us.push(i + s); } });
+  if (isClosed(e)) for (let i = 0; i < us.length; i++) if (us[i] > n - 1e-9) us[i] = 0;
+  us.sort((a, b) => a - b);
+  return us.filter((u, i) => !i || u - us[i - 1] > uTol(e));
+}
+
+export function trimAt(e: Shape, q: Pt, cutters: Shape[]): { keep: Shape[]; cut: Shape } | null {
+  const hit = nearest(e, q);
+  if (!hit) return null;
+  const n = prims(e).length, us = cutsOf(e, cutters);
+  if (isClosed(e)) {
+    if (us.length < 2) return null;
+    const hi = us.find(u => u > hit.u) ?? us[0], lo = [...us].reverse().find(u => u <= hit.u) ?? us[us.length - 1];
+    return { keep: [subCurve(e, hi, lo)], cut: subCurve(e, lo, hi) };
+  }
+  const inner = us.filter(u => u > uTol(e) && u < n - uTol(e));
+  if (!inner.length) return null;
+  const lo = [...inner].reverse().find(u => u <= hit.u) ?? 0, hi = inner.find(u => u > hit.u) ?? n;
+  const keep: Shape[] = [];
+  if (lo > 0) keep.push(subCurve(e, 0, lo));
+  if (hi < n) keep.push(subCurve(e, hi, n));
+  return { keep, cut: subCurve(e, lo, hi) };
+}
+
+/** Ngắt đối tượng, bỏ phần giữa hai điểm (hình tròn: ngược chiều kim đồng hồ từ a tới b). */
+export function breakAt(e: Shape, a: Pt, b: Pt): Shape[] {
+  const ha = nearest(e, a), hb = nearest(e, b);
+  if (!ha || !hb) throw new OpError('Không ngắt được loại đối tượng này.');
+  if (isClosed(e)) {
+    if (Math.abs(ha.u - hb.u) < 1e-8) throw new OpError('Hình kín cần hai điểm ngắt khác nhau.');
+    return [subCurve(e, hb.u, ha.u)];
+  }
+  const n = prims(e).length, lo = Math.min(ha.u, hb.u), hi = Math.max(ha.u, hb.u), out: Shape[] = [];
+  if (lo > uTol(e)) out.push(subCurve(e, 0, lo));
+  if (hi < n - uTol(e)) out.push(subCurve(e, hi, n));
+  return out;
+}
+
+export function extendTo(e: Shape, q: Pt, bounds: Shape[]): Shape | null {
+  if (isClosed(e) || !['line', 'arc', 'poly'].includes(e.type)) return null;
+  const ps = prims(e) as (Extract<Prim, { k: 's' | 'a' }>)[], hit = nearest(e, q)!, atEnd = hit.u > ps.length / 2;
+  const p = ps[atEnd ? ps.length - 1 : 0];
+  let best = Infinity, x: Pt | null = null;
+  for (const b of bounds.flatMap(edges)) for (const c of intersect(p, b, true)) {
+    let d: number;
+    if (p.k === 's') { const s = primParam(p, c); d = (atEnd ? s - 1 : -s) * dist(p.a, p.b); }
+    else {
+      const g = Math.sign(p.sw) * (atEnd ? 1 : -1), a = ang(sub(c, p.c));
+      d = norm((a - (atEnd ? p.a0 + p.sw : p.a0)) * g);
+      if (d > TAU - Math.abs(p.sw) - 1e-9) continue;
+      d *= p.r;
+    }
+    if (d > 1e-6 && d < best) { best = d; x = c; }
+  }
+  if (!x) return null;
+  if (e.type === 'line') return atEnd ? { ...e, b: x } : { ...e, a: x };
+  if (e.type === 'arc') { const a = norm(ang(sub(x, e.c))); return atEnd ? { ...e, a1: a } : { ...e, a0: a }; }
+  if (e.type !== 'poly') return null;
+  const v = e.v.map(w => ({ ...w })), i = atEnd ? v.length - 2 : 0;
+  if (p.k === 'a') v[i].b = Math.tan((p.sw + (Math.sign(p.sw) * best) / p.r) / 4);
+  Object.assign(v[atEnd ? v.length - 1 : 0], x);
+  return { ...e, v };
+}
+
+/** +1 nếu q nằm bên trái đối tượng (theo chiều đi), -1 nếu bên phải. */
+export function sideOf(e: Shape, q: Pt): number {
+  const ps = prims(e), n = ps.length, h = nearest(e, q);
+  if (!h) return 1;
+  let i = Math.min(n - 1, Math.floor(h.u)), s = h.u - i;
+  let t = primTangent(ps[i], s);
+  if (e.type === 'poly') {
+    const j = s < 1e-9 ? i - 1 : s > 1 - 1e-9 ? i + 1 : i;
+    const k = e.closed ? (j + n) % n : j;
+    if (j !== i && k >= 0 && k < n) t = add(t, primTangent(ps[k], j < i ? 1 : 0));
+  }
+  return cross(t, sub(q, h.p)) >= 0 ? 1 : -1;
+}
+
+/** Tạo hình song song, d > 0 về bên trái chiều đi. */
+export function offset(e: Shape, d: number): Shape {
+  if (e.type === 'line') { const n = mul(perp(unit(sub(e.b, e.a))), d); return line(add(e.a, n), add(e.b, n)); }
+  if (e.type === 'circle' || e.type === 'arc') {
+    if (e.r - d <= 1e-9) throw new OpError('Khoảng cách lớn hơn bán kính.');
+    return e.type === 'circle' ? { type: 'circle', c: e.c, r: e.r - d } : { type: 'arc', c: e.c, r: e.r - d, a0: e.a0, a1: e.a1 };
+  }
+  if (e.type === 'xline') return { ...e, p: add(e.p, mul(perp(e.u), d)) };
+  if (e.type === 'spline' || e.type === 'ellipse') { // đường song song không phải spline đúng nghĩa: lấy điểm rồi nội suy
+    const bs = prims(e), N = Math.max(6, Math.ceil(96 / bs.length)), shut = isClosed(e), P: Pt[] = [];
+    let T0 = pt(1, 0), T1 = T0;
+    bs.forEach((b, i) => { for (let j = i ? 1 : 0; j <= N; j++) {
+      const t = primTangent(b, j / N), q = add(primAt(b, j / N), mul(perp(t), d));
+      if (!P.length) T0 = t; else if (dot(sub(q, P[P.length - 1]), t) <= 0) throw new OpError('Khoảng cách lớn hơn bán kính cong của hình.');
+      P.push(q); T1 = t;
+    } });
+    if (shut) P[P.length - 1] = P[0];
+    const r = fitSpline(P, shut, shut ? undefined : [T0, T1]);
+    if (!r) throw new OpError('Không tạo được đường song song.');
+    const { fit, ...g } = r;
+    return g;
+  }
+  if (e.type !== 'poly') throw new OpError('Chưa hỗ trợ tạo song song cho loại đối tượng này.');
+  const keep = (prims(e) as (Extract<Prim, { k: 's' | 'a' }>)[]).map((p, i) => ({ p, w: widAt(e.v[i]) })).filter(({ p }) => p.k !== 's' || dist(p.a, p.b) > 1e-9), src = keep.map(x => x.p);
+  const tooFar = () => new OpError('Khoảng cách quá lớn so với hình.');
+  const off = src.map((p): Extract<Prim, { k: 's' | 'a' }> => {
+    if (p.k === 's') { const n = mul(perp(unit(sub(p.b, p.a))), d); return { k: 's', a: add(p.a, n), b: add(p.b, n) }; }
+    const r = (p as ArcP).r - Math.sign(p.sw) * d;
+    if (r <= 1e-9) throw tooFar();
+    return { ...(p as ArcP), r };
+  });
+  const n = off.length, ends: { s: Pt; e: Pt }[] = off.map(p => ({ s: primAt(p, 0), e: primAt(p, 1) }));
+  for (let i = 0; i < (e.closed ? n : n - 1); i++) {
+    const j = (i + 1) % n, a = ends[i].e, b = ends[j].s;
+    if (same(a, b)) continue;
+    const m = mid(a, b), xs = intersect(off[i], off[j], true, true).sort((p, q) => dist(p, m) - dist(q, m));
+    if (xs.length) { ends[i].e = xs[0]; ends[j].s = xs[0]; }
+  }
+  const v: Vtx[] = [];
+  off.forEach((p, i) => {
+    const { s, e: t } = ends[i];
+    let b = 0;
+    if (p.k === 's') { if (dot(sub(t, s), sub(p.b, p.a)) <= 0) throw tooFar(); }
+    else {
+      const g = Math.sign(p.sw), sw = norm((ang(sub(t, p.c)) - ang(sub(s, p.c))) * g);
+      if (sw > Math.abs(p.sw) + Math.PI || sw < 1e-9) throw tooFar();
+      b = g * Math.tan(sw / 4);
+    }
+    v.push({ ...s, b, ...keep[i].w });
+    const next = i < n - 1 ? ends[i + 1].s : e.closed ? ends[0].s : null;
+    if (!next || !same(next, t)) v.push({ ...t, b: 0, ...(next && wid(keep[i].w.w1)) });
+  });
+  return { type: 'poly', closed: e.closed, v };
+}
+
+/** a: góc vát đo từ cạnh thứ nhất. */
+export type Corner = { r: number } | { d1: number; d2: number } | { d1: number; a: number };
+/** Khoảng vát trên cạnh thứ hai khi góc giữa hai cạnh là th. */
+const second = (c: Exclude<Corner, { r: number }>, th: number) => { if ('d2' in c) return c.d2; if (c.a + th >= Math.PI - 1e-9) throw new OpError('Góc vát quá lớn so với góc giữa hai cạnh.'); return (c.d1 * Math.sin(c.a)) / Math.sin(c.a + th); };
+/** Bo/vát góc tại x, giữ phía f1 và f2. Trả về hai điểm tiếp giáp và độ phình của đoạn nối. */
+function corner(x: Pt, f1: Pt, f2: Pt, c: Corner): { t1: Pt; t2: Pt; b: number } {
+  const u1 = unit(sub(f1, x)), u2 = unit(sub(f2, x)), th = Math.acos(Math.max(-1, Math.min(1, dot(u1, u2))));
+  const l = 'r' in c ? c.r / Math.tan(th / 2) : 0, l1 = 'r' in c ? l : c.d1, l2 = 'r' in c ? l : second(c, th);
+  if (l1 > dist(f1, x) + 1e-9 || l2 > dist(f2, x) + 1e-9) throw new OpError('r' in c ? 'Bán kính quá lớn.' : 'Khoảng vát quá lớn.');
+  const g = cross(u1, u2) < 0 ? 1 : -1;
+  return { t1: add(x, mul(u1, l1)), t2: add(x, mul(u2, l2)), b: 'r' in c && c.r > 0 ? g * Math.tan((Math.PI - th) / 4) : 0 };
+}
+
+export function arcFromBulge(a: Pt, b: Pt, bulge: number): ArcS | LineS {
+  const p = bulgePrim(a, b, bulge);
+  if (p.k === 's') return line(a, b);
+  const s = norm(p.a0), t = norm(p.a0 + p.sw);
+  return { type: 'arc', c: p.c, r: p.r, a0: p.sw > 0 ? s : t, a1: p.sw > 0 ? t : s };
+}
+
+export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner): { l1: LineS; l2: LineS; join: Shape | null } {
+  const x = intersect(prims(l1)[0], prims(l2)[0], true, true)[0];
+  if (!x) throw new OpError('Hai đoạn thẳng song song.');
+  const far = (l: LineS, q: Pt) => {
+    const p = nearest(l, q)!.p, d = same(p, x) ? sub(mid(l.a, l.b), x) : sub(p, x);
+    return dot(sub(l.a, x), d) > dot(sub(l.b, x), d) ? l.a : l.b;
+  };
+  const f1 = far(l1, q1), f2 = far(l2, q2), { t1, t2, b } = corner(x, f1, f2, c);
+  const put = (l: LineS, f: Pt, t: Pt): LineS => (f === l.a ? { ...l, b: t } : { ...l, a: t });
+  return { l1: put(l1, f1, t1), l2: put(l2, f2, t2), join: same(t1, t2) ? null : arcFromBulge(t1, t2, b) };
+}
+
+/** Bo/vát đỉnh thứ i của đa tuyến (hai cạnh kề phải thẳng). flip: cạnh thứ nhất là cạnh sau đỉnh. */
+export function cornerPoly(e: PolyS, i: number, c: Corner, flip = false): PolyS {
+  const n = e.v.length, h = (i - 1 + n) % n, j = (i + 1) % n;
+  if (!e.closed && (i <= 0 || i >= n - 1)) throw new OpError('Đầu mút không có góc để xử lý.');
+  if (e.v[h].b || e.v[i].b) throw new OpError('Chỉ xử lý được góc giữa hai cạnh thẳng.');
+  const k = flip ? corner(e.v[i], e.v[j], e.v[h], c) : null, { t1, t2, b } = k ? { t1: k.t2, t2: k.t1, b: -k.b } : corner(e.v[i], e.v[h], e.v[j], c);
+  if (same(t1, t2)) return e;
+  return { ...e, v: [...e.v.slice(0, i), { ...t1, b, ...wid(e.v[h].w1, e.v[i].w0) }, { ...t2, b: 0, ...widAt(e.v[i]) }, ...e.v.slice(i + 1)] };
+}
+export function cornerPolyAll(e: PolyS, c: Corner): { e: PolyS; done: number } {
+  let done = 0;
+  for (let i = e.v.length - 1; i >= 0; i--) {
+    try { const r = cornerPoly(e, i, c); if (r !== e) { e = r; done++; } } catch (x) { if (!(x instanceof OpError)) throw x; }
+  }
+  return { e, done };
+}
+
+const toVerts = (e: Shape): Vtx[] | null =>
+  isClosed(e) ? null : e.type === 'line' ? [{ ...e.a, b: 0 }, { ...e.b, b: 0 }]
+    : e.type === 'arc' ? [{ ...polar(e.c, e.r, e.a0), b: Math.tan(sweep(e.a0, e.a1) / 4) }, { ...polar(e.c, e.r, e.a1), b: 0 }]
+      : e.type === 'poly' && e.v.length > 1 ? e.v.map(v => ({ ...v })) : null;
+export const reversed = (v: Vtx[]): Vtx[] => v.map((_, i) => { const k = v.length - 1 - i; return { x: v[k].x, y: v[k].y, b: k > 0 ? -v[k - 1].b : 0, ...(k > 0 && flipW(v[k - 1])) }; });
+
+/** Nối các đoạn chạm đầu nhau thành đa tuyến, bắt đầu từ phần tử đầu tiên. */
+export function join(es: Shape[]): { poly: PolyS; used: number[] } {
+  const parts = es.map(toVerts), used = [0];
+  let v = parts[0];
+  if (!v) throw new OpError('Đối tượng đầu tiên không nối được.');
+  for (let found = true; found;) {
+    found = false;
+    for (let i = 1; i < parts.length; i++) {
+      const w = parts[i];
+      if (!w || used.includes(i)) continue;
+      const S = v[0], E = v[v.length - 1], ws = w[0], we = w[w.length - 1], T = 1e-5;
+      if (same(E, ws, T)) v = [...v.slice(0, -1), ...w];
+      else if (same(E, we, T)) v = [...v.slice(0, -1), ...reversed(w)];
+      else if (same(S, we, T)) v = [...w.slice(0, -1), ...v];
+      else if (same(S, ws, T)) v = [...reversed(w).slice(0, -1), ...v];
+      else continue;
+      used.push(i); found = true;
+      if (same(v[0], v[v.length - 1], T)) return { poly: { type: 'poly', closed: true, v: v.slice(0, -1) }, used };
+    }
+  }
+  if (used.length < 2) throw new OpError('Không có đầu mút nào chạm nhau.');
+  return { poly: { type: 'poly', closed: false, v }, used };
+}
+
+export function explode(e: Shape): Shape[] | null {
+  if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
+  if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...(g.arc ? [arcShape(g.arc)] : []), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text]; }
+  if (e.type === 'insert') return explodeInsert(e);
+  if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' || !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
+  return null;
+}
+
+export function arc3(a: Pt, b: Pt, c: Pt): ArcS | null {
+  const o = circle3(a, b, c);
+  if (!o) return null;
+  const s = norm(ang(sub(a, o.c))), t = norm(ang(sub(c, o.c))), ccw = cross(sub(b, a), sub(c, a)) > 0;
+  return { type: 'arc', c: o.c, r: o.r, a0: ccw ? s : t, a1: ccw ? t : s };
+}
+
+/** Kéo giãn: đỉnh nằm trong khung di chuyển theo d. */
+export function stretch(e: Shape, b: Box, d: Pt): Shape {
+  const mv = <T extends Pt>(p: T): T => (inBox(b, p) ? { ...p, ...add(p, d) } : p);
+  switch (e.type) {
+    case 'line': return { ...e, a: mv(e.a), b: mv(e.b) };
+    case 'poly': return { ...e, v: e.v.map(mv) };
+    case 'dim': if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : inBox(b, e.p1) && inBox(b, e.p2) ? add(e.p3, d) : mv(e.p3) };
+    case 'arc': return inWindow(e, b, false) ? transform(e, translate(d)) : e;
+    case 'text': case 'point': return { ...e, p: mv(e.p) };
+    case 'hatch': return { ...e, loops: e.loops.map(v => v.map(mv)) };
+    case 'xline': return { ...e, p: mv(e.p) };
+    case 'spline': return (e.fit ? fitSpline(e.fit.map(mv), e.closed) : mkSpline(e.deg, e.knots, e.c.map(mv), e.w)) ?? e;
+    case 'insert': return inBox(b, e.p) ? transform(e, translate(d)) : e;
+    default: return inBox(b, e.c) ? { ...e, c: add(e.c, d) } : e;
+  }
+}
+
+/** Điểm nắm (grip) của đối tượng. */
+export function grips(e: Shape): Pt[] {
+  switch (e.type) {
+    case 'line': return [e.a, e.b, mid(e.a, e.b)];
+    case 'circle': return [e.c, ...[0, 1, 2, 3].map(i => polar(e.c, e.r, (i * Math.PI) / 2))];
+    case 'arc': return [e.c, ...[0, 0.5, 1].map(s => primAt(prims(e)[0], s))];
+    case 'ellipse': { const n = mul(perp(e.mj), e.ratio); return [e.c, add(e.c, e.mj), sub(e.c, e.mj), add(e.c, n), sub(e.c, n)]; }
+    case 'poly': return e.v.map(v => pt(v.x, v.y));
+    case 'dim': return e.kind === 'ordinate' ? [e.p1, e.p2] : [e.p1, e.p2, e.p3, ...(e.p4 ? [e.p4] : [])];
+    case 'hatch': return [];
+    case 'spline': return e.fit ?? e.c;
+    default: return [e.p];
+  }
+}
+export function moveGrip(e: Shape, i: number, p: Pt): Shape {
+  switch (e.type) {
+    case 'line': { if (i < 2) return i ? { ...e, b: p } : { ...e, a: p }; return transform(e, translate(sub(p, mid(e.a, e.b)))); }
+    case 'circle': return i ? { ...e, r: Math.max(dist(e.c, p), 1e-9) } : { ...e, c: p };
+    case 'arc': {
+      if (!i) return { ...e, c: p };
+      const g = grips(e).slice(1); g[i - 1] = p;
+      const a = arc3(g[0], g[1], g[2]);
+      return a ? { ...e, ...a } : e;
+    }
+    case 'ellipse': {
+      if (!i) return { ...e, c: p };
+      const r = dist(e.c, p), mn = len(e.mj) * e.ratio;
+      if (r < 1e-9) return e;
+      if (i > 2) return { ...e, ratio: Math.min(1, r / len(e.mj)) };
+      return { ...e, mj: mul(sub(p, e.c), i === 1 ? 1 : -1), ratio: Math.min(1, mn / r) };
+    }
+    case 'poly': return { ...e, v: e.v.map((v, k) => (k === i ? { ...v, x: p.x, y: p.y } : v)) };
+    case 'hatch': return e;
+    case 'spline': return movePoint(e, i, p);
+    case 'insert': return transform(e, translate(sub(p, e.p)));
+    case 'dim': return { ...e, [['p1', 'p2', 'p3', 'p4'][i]]: p };
+    default: return { ...e, p };
+  }
+}
+
+/** Khung bao chung. Đường vô hạn không tính, trừ khi không còn gì khác. */
+export function boundsOf(all: Shape[]): Box | null {
+  const es = all.filter(e => e.type !== 'xline');
+  if (!es.length && all.length) return boxOf(all.map(e => (e as { p: Pt }).p));
+  return es.length ? boxOf(es.flatMap(e => { const b = bbox(e); return [pt(b.x0, b.y0), pt(b.x1, b.y1)]; })) : null;
+}

@@ -1,0 +1,160 @@
+/**
+ * Bộ máy lệnh. Mỗi lệnh là một generator: `yield` một yêu cầu (điểm, chọn, số...) và nhận câu trả lời
+ * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
+ */
+import { Box, Pt, add, dist, mul, pt, polar, sub, unit } from './geom';
+import { Entity, Shape, hitDist, bbox, nearest } from './entities';
+import { isWide } from './width';
+import { overlap } from './geom';
+import { Doc } from './doc';
+import { OpError } from './ops';
+import { SNAP_MODES, SnapMode } from './snap';
+
+type Opts = Record<string, string>;
+export type Req =
+  | { kind: 'point'; msg: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => Shape[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
+  | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
+  | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
+  | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
+  | { kind: 'text'; msg: string; def?: string };
+/** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
+export type Ans = { pt: Pt } | { num: number } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
+export type Cmd = Generator<Req, void, Ans>;
+export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string }
+export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box }
+
+const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
+
+/** Phân tích tọa độ: "x,y", "@dx,dy", "@r<góc", "r<góc". */
+export function parsePoint(s: string, last: Pt): Pt | null {
+  const N = '([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?)';
+  const m = new RegExp(`^(@?)\\s*${N}\\s*([,;<])\\s*${N}$`, 'i').exec(s.trim());
+  if (!m) return null;
+  const a = +m[2], b = +m[4], v = m[3] === '<' ? polar(pt(0, 0), a, (b * Math.PI) / 180) : pt(a, b);
+  return m[1] ? add(last, v) : v;
+}
+export const parseNum = (s: string) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s.trim()) ? +s : null);
+
+export class Runner {
+  sel = new Set<number>();
+  /** Nhóm đối tượng của lệnh trước, gọi lại bằng P khi được hỏi chọn. */
+  prevSel = new Set<number>();
+  active: { cmd: Command; gen: Cmd; req: Req } | null = null;
+  lastCmd = '';
+  /** Điểm nhập gần nhất, gốc cho tọa độ @. */
+  last: Pt = pt(0, 0);
+  /** Vị trí con trỏ sau khi bắt điểm/vuông góc. */
+  cursor: Pt = pt(0, 0);
+  snapOnce: SnapMode | 'none' | null = null;
+  /** Hình kết quả đo, chỉ hiện trong lúc lệnh còn chạy; px là số đơn vị bản vẽ của một pixel. */
+  show: ((px: number) => Shape[]) | null = null;
+  view: ViewApi = { extents() {}, window() {}, previous() {}, pan() {}, box: () => ({ x0: 0, y0: 0, x1: 100, y1: 100 }) };
+  commands = new Map<string, Command>();
+  /** Giá trị nhớ giữa các lần chạy lệnh. */
+  mem = { offset: 10, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, block: '', dimH: 2.5, dimDec: 2, dimCen: 2.5, lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
+  log: (s: string, err?: boolean) => void = () => {};
+  onChange: () => void = () => {};
+  constructor(public doc: Doc) {}
+
+  register(cs: Command[]) { for (const c of cs) this.commands.set(c.name, c); }
+  find(word: string): Command | undefined {
+    const w = word.trim().toUpperCase();
+    return this.commands.get(w) ?? [...this.commands.values()].find(c => c.aliases.includes(w));
+  }
+  get req() { return this.active?.req ?? null; }
+
+  start(word: string) {
+    const c = this.find(word);
+    if (!c) { this.log(`Không có lệnh "${word}".`, true); return; }
+    this.cancel(true);
+    this.lastCmd = c.name;
+    if (c.act) { c.act(); this.onChange(); return; }
+    this.exec(c, c.run!(this));
+  }
+  exec(cmd: Command, gen: Cmd) {
+    if (this.sel.size) this.prevSel = new Set(this.sel);
+    this.doc.begin();
+    this.active = { cmd, gen, req: null as unknown as Req };
+    this.step(null, true);
+  }
+  private step(a: Ans, first = false) {
+    const cur = this.active;
+    if (!cur) return;
+    this.snapOnce = null;
+    if (cur.req?.kind === 'select' && this.sel.size) this.prevSel = new Set(this.sel);
+    try {
+      const r = first ? cur.gen.next() : cur.gen.next(a);
+      if (r.done) this.finish(); else cur.req = r.value;
+    } catch (e) {
+      if (e instanceof OpError) this.log(e.message, true);
+      else { this.log('Lỗi nội bộ, đã hủy thay đổi của lệnh: ' + (e as Error).message, true); console.error(e); this.doc.rollback(); }
+      this.finish();
+    }
+    this.onChange();
+  }
+  private finish() { this.active = null; this.show = null; this.doc.commit(); this.prune(); }
+  prune() { for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
+
+  /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
+  cancel(keepSel = false) {
+    if (this.active) { const g = this.active.gen; g.return(); this.finish(); this.log('*Hủy*'); }
+    else if (!keepSel) this.sel.clear();
+    this.snapOnce = null;
+    this.onChange();
+  }
+  undo() { if (this.active) this.cancel(); if (!this.doc.undo()) this.log('Không còn gì để hoàn tác.'); this.prune(); this.onChange(); }
+  redo() { if (this.active) this.cancel(); if (!this.doc.redo()) this.log('Không còn gì để làm lại.'); this.prune(); this.onChange(); }
+
+  point(p: Pt) { if (this.req?.kind === 'point') { this.last = p; this.step({ pt: p }); } }
+  pick(id: number, p: Pt, shift = false) { if (this.req?.kind === 'pick') this.step({ id, p, shift }); }
+  /** Gọi sau khi người dùng vừa đổi tập chọn. */
+  selected() { const r = this.req; if (r?.kind === 'select' && r.live && this.sel.size) this.step(null); else this.onChange(); }
+  option(k: string) { this.step({ opt: k }); }
+
+  /** Xử lý một dòng nhập từ bàn phím. */
+  submit(raw: string) {
+    const s = raw.trim(), up = s.toUpperCase(), r = this.req;
+    if (!r) { if (s) this.start(s); else if (this.lastCmd) this.start(this.lastCmd); return; }
+    if (r.kind === 'text') return this.step({ text: raw === '' && r.def !== undefined ? r.def : raw });
+    if (r.kind === 'select') {
+      if (!s) return this.step(null);
+      if (r.opts && up in r.opts) return this.step({ opt: up });
+      if (up === 'ALL') { for (const e of this.doc.list()) if (this.doc.isEditable(e)) this.sel.add(e.id); return this.selected(); }
+      const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
+      if (up === 'L') { const e = this.doc.visible().filter(e => this.doc.isEditable(e)).at(-1); if (e) this.sel.add(e.id); return this.selected(); }
+      if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log('Chưa có nhóm chọn trước đó.', true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
+      return this.log('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước).', true);
+    }
+    if (!s) return this.step(null);
+    if (r.opts && up in r.opts) return this.step({ opt: up });
+    const n = parseNum(s);
+    if (r.kind === 'point') {
+      const p = parsePoint(s, this.last);
+      if (p) return this.point(p);
+      if (n !== null && r.num) return this.step({ num: n });
+      if (r.num && /^(\d+\.?\d*|\.\d+)X$/.test(up)) return this.step({ num: parseFloat(up) }); // 2X khi thu phóng
+      if (n !== null && r.base) {
+        if (dist(this.cursor, r.base) < 1e-9) return this.log('Hãy đưa con trỏ về hướng cần vẽ rồi nhập khoảng cách.', true);
+        return this.point(add(r.base, mul(unit(sub(this.cursor, r.base)), n)));
+      }
+      if (up in SNAP_WORDS) { this.snapOnce = SNAP_WORDS[up]; return this.onChange(); }
+      return this.log(`Không hiểu "${s}". Nhập điểm dạng x,y hoặc @dx,dy hoặc @dài<góc.`, true);
+    }
+    if (n !== null && r.num) return this.step({ num: n });
+    this.log(`Giá trị "${s}" không hợp lệ.`, true);
+  }
+
+  /** Đối tượng gần q nhất trong dung sai. */
+  hit(q: Pt, tol: number, editable = true): Entity | null {
+    let best: Entity | null = null, under: Entity | null = null, bd = tol;
+    for (const e of this.doc.visible()) {
+      if (editable && !this.doc.isEditable(e)) continue;
+      if (!overlap(bbox(e), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) continue;
+      const d = hitDist(e, q);
+      if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
+      if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn
+      if (d <= bd) { bd = d; best = e; }
+    }
+    return best ?? under;
+  }
+}

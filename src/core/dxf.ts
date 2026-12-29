@@ -1,0 +1,657 @@
+/** Đọc và ghi DXF (ghi định dạng AutoCAD 2004, AC1018). */
+import { evenWidth, wid } from './width';
+import { intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
+import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, xline, dimGeo, line, rays, poly } from './entities';
+import { bezOf, fitSpline, mkSpline } from './spline';
+import { STANDARD, Styled, TextStyle } from './style';
+import { BlockDef } from './blocks';
+import { tolDef } from './tol';
+import { HatchLine, PATTERNS, mkHatch } from './hatch';
+import { Doc, Layer, mkLayer, printable, LTYPES } from './doc';
+import * as O from './ops';
+import { nearestAci } from './color';
+
+type Pair = [number, string];
+interface Rec { type: string; c: Pair[]; sub: Rec[] }
+const R = 180 / Math.PI;
+const MAX = 500000;
+
+/** Kiểu giá trị của mã nhóm trong DXF nhị phân. */
+function kindOf(c: number): 's' | 'd' | 'h' | 'i' | 'l' | 'b' | 'x' {
+  if ((c >= 310 && c < 320) || c === 1004) return 'x';
+  if ((c >= 10 && c < 60) || (c >= 110 && c < 150) || (c >= 210 && c < 240) || (c >= 460 && c < 470) || (c >= 1010 && c < 1060)) return 'd';
+  if ((c >= 60 && c < 80) || (c >= 170 && c < 180) || (c >= 270 && c < 290) || (c >= 370 && c < 390) || (c >= 400 && c < 410) || (c >= 1060 && c < 1071)) return 'h';
+  if ((c >= 90 && c < 100) || (c >= 420 && c < 430) || (c >= 440 && c < 460) || c === 1071) return 'i';
+  return c >= 160 && c < 170 ? 'l' : c >= 290 && c < 300 ? 'b' : 's';
+}
+export const isBinary = (buf: ArrayBuffer) => new TextDecoder('latin1').decode(buf.slice(0, 18)) === 'AutoCAD Binary DXF';
+/** Chuyển DXF nhị phân sang dạng chữ để dùng chung một bộ đọc. */
+function decodeBinary(buf: ArrayBuffer): string {
+  const u = new Uint8Array(buf), d = new DataView(buf), out: string[] = [];
+  const wide = u[23] === 0; // R13 trở đi dùng mã nhóm 2 byte, R12 dùng 1 byte
+  let i = 22, dec = new TextDecoder('windows-1252'), name = '';
+  try {
+    while (i < u.length) {
+      let c = wide ? d.getUint16(i, true) : u[i];
+      i += wide ? 2 : 1;
+      if (!wide && c === 255) { c = d.getUint16(i, true); i += 2; }
+      let v: string;
+      switch (kindOf(c)) {
+        case 'd': v = String(d.getFloat64(i, true)); i += 8; break;
+        case 'h': v = String(d.getInt16(i, true)); i += 2; break;
+        case 'i': v = String(d.getInt32(i, true)); i += 4; break;
+        case 'l': v = String(d.getBigInt64(i, true)); i += 8; break;
+        case 'b': v = String(d.getUint8(i)); i += 1; break;
+        case 'x': i += 1 + d.getUint8(i); v = ''; break; // ảnh xem trước, dữ liệu riêng: không dùng tới
+        default: {
+          const e = u.indexOf(0, i);
+          if (e < 0) throw new RangeError();
+          v = dec.decode(u.subarray(i, e)).replace(/[\r\n]+/g, ' '); i = e + 1;
+          if (name === '$ACADVER' && c === 1 && v >= 'AC1021') dec = new TextDecoder('utf-8');
+          else if (name === '$DWGCODEPAGE' && c === 3 && dec.encoding !== 'utf-8') { const n = /(\d+)$/.exec(v)?.[1]; try { dec = new TextDecoder(`windows-${n}`); } catch { /* giữ 1252 */ } }
+          name = c === 9 ? v : '';
+        }
+      }
+      out.push(String(c), v);
+      if (c === 0 && v === 'EOF') break;
+    }
+  } catch (e) {
+    if (e instanceof RangeError) throw new Error('File DXF nhị phân bị cụt hoặc hỏng.');
+    throw e;
+  }
+  return out.join('\n') + '\n';
+}
+
+export function decodeDxf(buf: ArrayBuffer): string {
+  const head = new TextDecoder('latin1').decode(buf.slice(0, 20000));
+  if (isBinary(buf)) return decodeBinary(buf);
+  const ver = /\$ACADVER\s+1\s+(AC\d+)/.exec(head)?.[1] ?? '', cp = /\$DWGCODEPAGE\s+3\s+ANSI_(\d+)/i.exec(head)?.[1];
+  let enc = 'utf-8';
+  if (ver && ver < 'AC1021') enc = cp && cp.startsWith('125') ? `windows-${cp}` : cp === '932' ? 'shift_jis' : cp === '936' ? 'gbk' : 'windows-1252';
+  if (enc !== 'utf-8') { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* không phải UTF-8, dùng bảng mã khai báo */ } }
+  return new TextDecoder(enc).decode(buf);
+}
+
+const uni = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const ctl = (s: string) => uni(s).replace(/%%c/gi, 'Ø').replace(/%%d/gi, '°').replace(/%%p/gi, '±').replace(/%%[uo]/gi, '').replace(/%%%/g, '%');
+/** Bỏ mã định dạng của MTEXT, chỉ giữ nội dung. */
+export function plainMtext(s: string): string {
+  let o = '';
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '{' || ch === '}') continue;
+    if (ch !== '\\') { o += ch; continue; }
+    const n = s[++i];
+    if (n === 'P' || n === 'X') o += '\n';
+    else if (n === '~') o += ' ';
+    else if (n === '\\' || n === '{' || n === '}') o += n;
+    else if (n === 'U' && /^\+[0-9a-f]{4}/i.test(s.slice(i + 1))) { o += String.fromCharCode(parseInt(s.slice(i + 2, i + 6), 16)); i += 5; }
+    else if (n === 'S') { const e = s.indexOf(';', i), t = s.slice(i + 1, e < 0 ? undefined : e); o += t.replace(/[\^#]/, '/'); i = e < 0 ? s.length : e; }
+    else if (n && 'ACcfFHQTWp'.includes(n)) { const e = s.indexOf(';', i); i = e < 0 ? s.length : e; }
+  }
+  return ctl(o);
+}
+
+/** Mọi số trong hình đều hữu hạn. */
+const finite = (o: object): boolean => Object.entries(o).every(([k, v]) => k === 'def' || (typeof v === 'number' ? Number.isFinite(v) : !v || typeof v !== 'object' || finite(v)));
+
+export interface ImportResult { doc: Doc; skipped: Record<string, number>; converted: Record<string, number> }
+
+export function readDxf(text: string): ImportResult {
+  const ls = text.split(/\r\n|\r|\n/), ps: Pair[] = [];
+  for (let i = 0; i + 1 < ls.length; i += 2) { const c = parseInt(ls[i], 10); if (Number.isNaN(c)) { if (!ls[i].trim() && i + 2 >= ls.length) break; throw new Error(`File DXF hỏng tại dòng ${i + 1}.`); } ps.push([c, ls[i + 1]]); }
+  if (!ps.some(([c, v]) => c === 0 && v.trim() === 'SECTION')) throw new Error('Đây không phải file DXF.');
+  const S = (r: Rec, c: number, d = '') => r.c.find(p => p[0] === c)?.[1] ?? d;
+  const N = (r: Rec, c: number, d = 0) => { const v = parseFloat(S(r, c)); return Number.isFinite(v) ? v : d; };
+  const has = (r: Rec, c: number) => r.c.some(p => p[0] === c);
+  const P = (r: Rec, c: number) => pt(N(r, c), N(r, c + 10));
+
+  // Chia thành section -> bản ghi
+  const secs: Record<string, Rec[]> = {}, header: Record<string, string> = {};
+  for (let i = 0; i < ps.length; i++) {
+    if (ps[i][0] !== 0 || ps[i][1].trim() !== 'SECTION') continue;
+    const name = ps[i + 1]?.[1].trim() ?? '', recs: Rec[] = [];
+    i += 2;
+    let v = '';
+    for (; i < ps.length && !(ps[i][0] === 0 && ps[i][1].trim() === 'ENDSEC'); i++) {
+      const [c, t] = ps[i];
+      if (name === 'HEADER') { if (c === 9) v = t.trim(); else header[v] ??= t.trim(); }
+      else if (c === 0) recs.push({ type: t.trim(), c: [], sub: [] });
+      else recs[recs.length - 1]?.c.push([c, t]);
+    }
+    secs[name] = recs;
+  }
+  // POLYLINE/INSERT kèm các bản ghi con tới SEQEND
+  const nest = (rs: Rec[]) => {
+    const out: Rec[] = [];
+    let par: Rec | null = null;
+    for (const r of rs) {
+      if (r.type === 'SEQEND') par = null;
+      else if (par && (r.type === 'VERTEX' || r.type === 'ATTRIB')) par.sub.push(r);
+      else { out.push(r); par = r.type === 'POLYLINE' || (r.type === 'INSERT' && N(r, 66)) ? r : null; }
+    }
+    return out;
+  };
+
+  const doc = new Doc(), skipped: Record<string, number> = {}, converted: Record<string, number> = {};
+  const note = (m: Record<string, number>, k: string) => { m[k] = (m[k] ?? 0) + 1; };
+  const styles = new Map<string, { h: number; dec: number; tx: string; k?: number; asz?: number; tip?: string }>(), blockAt = new Map<string, string>(), texts = new Map<string, TextStyle>(), byHandle = new Map<string, TextStyle>();
+  const colorOf = (r: Rec): Color | undefined => {
+    if (has(r, 420)) return '#' + (N(r, 420) & 0xffffff).toString(16).padStart(6, '0');
+    const c = Math.abs(N(r, 62, 256));
+    return c === 256 ? undefined : c;
+  };
+  for (const r of secs.TABLES ?? []) {
+    const name = uni(S(r, 2)).trim();
+    if (r.type === 'LTYPE' && name) {
+      const k = name.toUpperCase();
+      if (['BYLAYER', 'BYBLOCK', 'CONTINUOUS'].includes(k)) continue;
+      doc.ltypes[k] = r.c.filter(p => p[0] === 49).map(p => parseFloat(p[1]) || 0);
+    } else if (r.type === 'LAYER' && name) {
+      const c = N(r, 62, 7), f = N(r, 70), l: Layer = { ...mkLayer(name, has(r, 420) ? colorOf(r)! : Math.abs(c) || 7, S(r, 6, 'CONTINUOUS').trim().toUpperCase()), lw: N(r, 370, -3), visible: c >= 0 && !(f & 1), locked: !!(f & 4), ...(has(r, 290) && !N(r, 290) && { noPlot: true }) };
+      if (name === '0') doc.updateLayer('0', l); else doc.addLayer(l);
+    } else if (r.type === 'DIMSTYLE') { const k = N(r, 40, 1) || 1; styles.set(name.toUpperCase(), { h: N(r, 140, 2.5) * k, dec: N(r, 271, 2), tx: S(r, 340).trim(), k, asz: N(r, 41, 2.5) * k, tip: S(r, 341).trim() }); }
+    else if (r.type === 'BLOCK_RECORD') blockAt.set(S(r, 5).trim().toUpperCase(), name.toUpperCase());
+    else if (r.type === 'STYLE' && name && !(N(r, 70) & 1)) {
+      const x = r.c.findIndex(p => p[0] === 1001 && p[1].trim() === 'ACAD'), own = x < 0 ? [] : r.c.slice(x + 1), end = own.findIndex(p => p[0] === 1001), xd = end < 0 ? own : own.slice(0, end);
+      const fam = uni(xd.find(p => p[0] === 1000)?.[1] ?? '').trim(), fl = parseInt(xd.find(p => p[0] === 1071)?.[1] ?? '', 10);
+      const t: TextStyle = { name, font: uni(S(r, 3)).trim(), big: uni(S(r, 4)).trim(), h: N(r, 40), wf: N(r, 41, 1) || 1, ob: N(r, 50), gen: N(r, 71), bits: N(r, 70) & 4, ...(fam && { family: fam, flags: fl || 0 }) };
+      if (!texts.has(name.toUpperCase())) { texts.set(name.toUpperCase(), t); byHandle.set(S(r, 5).trim().toUpperCase(), t); }
+    }
+  }
+  if (texts.size) {
+    doc.styles = [...texts.values()]; if (!texts.has('STANDARD')) doc.styles.unshift(STANDARD);
+    doc.textStyle = texts.get(uni(header.$TEXTSTYLE ?? '').trim().toUpperCase()) ?? texts.get('STANDARD') ?? STANDARD;
+  }
+  const styleOf = (r: Rec) => texts.get(uni(S(r, 7, 'Standard')).trim().toUpperCase()) ?? texts.get('STANDARD');
+  const look = (st: TextStyle | undefined, wf: number, ob: number, ff?: string): Styled => ({ ...(st && { st }), ...(Math.abs(wf - 1) > 1e-9 && wf > 0 && { wf }), ...(ob && { ob }), ...(ff && { ff }) });
+  doc.setLtscale(parseFloat(header.$LTSCALE) || 1);
+
+  const blocks = new Map<string, { name: string; base: Pt; recs: Rec[]; xref: boolean }>();
+  { let cur: Rec[] | null = null, b: Rec | null = null;
+    for (const r of secs.BLOCKS ?? []) {
+      if (r.type === 'BLOCK') { b = r; cur = []; }
+      else if (r.type === 'ENDBLK') { if (b && cur) blocks.set(S(b, 2).trim().toUpperCase(), { name: uni(S(b, 2)).trim(), base: P(b, 10), recs: nest(cur), xref: !!(N(b, 70) & 4) }); cur = null; }
+      else cur?.push(r);
+    } }
+
+  let count = 0;
+  type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; depth: number; sink?: Entity[] };
+  const emit = (r: Rec, s: Shape, ctx: Ctx) => {
+    if (++count > MAX) throw new Error(`Bản vẽ vượt quá ${MAX.toLocaleString('vi')} đối tượng.`);
+    if (N(r, 230, 1) < 0 && !['line', 'ellipse', 'point', 'dim', 'spline', 'xline'].includes(s.type)) s = O.transform(s, O.scaling(pt(0, 0), -1, 1));
+    if (ctx.m) s = O.transform(s, ctx.m);
+    if (!finite(s)) { note(skipped, r.type + ' (tọa độ hỏng)'); return; }
+    const p = propsOf(r, ctx);
+    if (ctx.sink) ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); else doc.add(s, p);
+  };
+  const propsOf = (r: Rec, ctx: Ctx): Props => {
+    let layer = uni(S(r, 8, '0')).trim() || '0';
+    if (layer === '0' && ctx.layer) layer = ctx.layer;
+    let color = colorOf(r), ltype: string | undefined = S(r, 6, 'BYLAYER').trim().toUpperCase();
+    // Trong định nghĩa khối, ByBlock được giữ để mỗi lần chèn tự quyết định
+    if (color === 0 && !(ctx.sink && !ctx.m)) color = ctx.color;
+    if (ltype === 'BYBLOCK' && !(ctx.sink && !ctx.m)) ltype = ctx.ltype;
+    if (ltype === 'BYLAYER') ltype = undefined;
+    const known = doc.layers.find(l => l.name.toLowerCase() === layer.toLowerCase());
+    if (known) layer = known.name; else doc.addLayer(mkLayer(layer));
+    return { layer, color, ltype };
+  };
+  const textOf = (r: Rec): TextS => {
+    const h72 = N(r, 72), v = N(r, r.type === 'ATTRIB' || r.type === 'ATTDEF' ? 74 : 73), fit = h72 === 3 || h72 === 5, just = !fit && (h72 || v);
+    return { type: 'text', p: P(r, just ? 11 : 10), h: N(r, 40, 2.5) || 2.5, rot: norm(N(r, 50) / R), s: ctl(S(r, 1)), ha: fit ? 0 : h72 === 4 ? 1 : (Math.min(2, h72) as 0 | 1 | 2), va: fit ? 0 : h72 === 4 ? 2 : (Math.min(3, v) as 0 | 1 | 2 | 3), ...look(styleOf(r), N(r, 41, 1), N(r, 51)) };
+  };
+  const conv = (r: Rec, ctx: Ctx): void => {
+    if (N(r, 67)) return note(skipped, 'Layout (paper space)');
+    if (N(r, 60)) return note(skipped, 'Đối tượng ẩn');
+    switch (r.type) {
+      case 'LINE': return emit(r, line(P(r, 10), P(r, 11)), ctx);
+      case 'POINT': return emit(r, { type: 'point', p: P(r, 10) }, ctx);
+      case 'CIRCLE': return N(r, 40) > 0 ? emit(r, { type: 'circle', c: P(r, 10), r: N(r, 40) }, ctx) : note(skipped, 'CIRCLE bán kính 0');
+      case 'ARC': return N(r, 40) > 0 ? emit(r, { type: 'arc', c: P(r, 10), r: N(r, 40), a0: norm(N(r, 50) / R), a1: norm(N(r, 51) / R) }, ctx) : note(skipped, 'ARC bán kính 0');
+      case 'ELLIPSE': {
+        let a0 = N(r, 41), a1 = N(r, 42, TAU);
+        if (N(r, 230, 1) < 0) [a0, a1] = [-a1, -a0];
+        return emit(r, { type: 'ellipse', c: P(r, 10), mj: P(r, 11), ratio: N(r, 40, 1), a0: norm(a0), a1: Math.abs(a1 - a0) >= TAU - 1e-9 ? norm(a0) + TAU : norm(a1) }, ctx);
+      }
+      case 'LWPOLYLINE': {
+        const v: Vtx[] = [];
+        const all = N(r, 43);
+        for (const [c, t] of r.c) { const x = parseFloat(t), l = v[v.length - 1]; if (c === 10) v.push({ x, y: 0, b: 0, ...wid(all) }); else if (l && c === 20) l.y = x; else if (l && c === 42) l.b = x; else if (l && x > 1e-9 && c === 40) l.w0 = x; else if (l && x > 1e-9 && c === 41) l.w1 = x; }
+        return v.length > 1 ? emit(r, { type: 'poly', closed: !!(N(r, 70) & 1), v }, ctx) : note(skipped, r.type);
+      }
+      case 'POLYLINE': {
+        const f = N(r, 70);
+        if (f & (16 | 64)) return note(skipped, 'Lưới 3D');
+        const v = r.sub.filter(x => x.type === 'VERTEX' && !(N(x, 70) & 16)).map(x => ({ ...P(x, 10), b: N(x, 42), ...wid(N(x, 40, N(r, 40)), N(x, 41, N(r, 41))) }));
+        return v.length > 1 ? emit(r, { type: 'poly', closed: !!(f & 1), v }, ctx) : note(skipped, r.type);
+      }
+      case 'TEXT': case 'ATTRIB': if (r.type === 'ATTRIB' && N(r, 70) & 1) return; return S(r, 1).trim() ? emit(r, textOf(r), ctx) : undefined;
+      case 'MTEXT': {
+        const raw = r.c.filter(p => p[0] === 3).map(p => p[1]).join('') + S(r, 1), s = plainMtext(raw);
+        if (!s.trim()) return;
+        // Mã định dạng đứng trước chữ đầu tiên áp cho cả đoạn; đổi giữa chừng thì chỉ giữ được mã đầu
+        const st = styleOf(r), lead = /^(?:\{|\\[ACcHQTWfFp][^;]*;|\\[LlOoKk])*/.exec(raw)![0], first = (c: string) => new RegExp(`\\\\${c}[^;]*;`).exec(lead)?.[0];
+        const ff = first('[fF]'), num = (c: string, d: number) => { const v = parseFloat(first(c)?.slice(2) ?? ''); return Number.isFinite(v) ? v : d; };
+        if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, 'MTEXT nhiều font → một font');
+        const at = N(r, 71, 1) - 1, d = P(r, 11);
+        return emit(r, { type: 'text', p: P(r, 10), h: N(r, 40, 2.5) || 2.5, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, num('W', st?.wf ?? 1), num('Q', st?.ob ?? 0), ff && uni(ff)) }, ctx);
+      }
+      case 'SOLID': case 'TRACE': {
+        const v = [P(r, 10), P(r, 11), P(r, 13), P(r, 12)].filter((q, i, l) => dist(q, l[(i + 1) % 4]) > 1e-9);
+        return v.length > 2 ? emit(r, mkHatch([poly(v, true).v], 'SOLID', 1, 0), ctx) : undefined;
+      }
+      case 'XLINE': case 'RAY': { const u = P(r, 11); return dist(u, pt(0, 0)) > 1e-9 ? emit(r, xline(P(r, 10), u, r.type === 'RAY'), ctx) : note(skipped, r.type + ' vuông góc mặt vẽ'); }
+      case 'SPLINE': {
+        const nums = (c: number) => r.c.filter(p => p[0] === c).map(p => parseFloat(p[1])), pts = (c: number) => { const y = nums(c + 10); return nums(c).map((x, i) => pt(x, y[i] ?? 0)); };
+        const ws = nums(41), fit = pts(11), shut = !!(N(r, 70) & 1);
+        let own = fit.length > 1 ? fitSpline(fit, shut) : null;
+        const s = mkSpline(N(r, 71, 3), nums(40), pts(10), ws.length ? ws : undefined);
+        // Điểm đi qua chỉ giữ khi dựng lại từ chúng ra đúng đường cong trong file
+        if (s && !own && s.deg === 3 && !s.w && s.knots[0] === s.knots[3]) { // điểm nối giữa các đoạn có thể chính là các điểm đi qua
+          const bs = bezOf(s);
+          if (bs.length < 5000) own = fitSpline([bs[0].c[0], ...bs.map(q => q.c[3])], s.closed);
+        }
+        if (s) { const b = bbox(s), tol = 1e-5 * Math.max(1e-3, b.x1 - b.x0, b.y1 - b.y0); return emit(r, own && own.c.length === s.c.length && own.c.every((p, i) => dist(p, s.c[i]) < tol) ? { ...s, fit: own.fit } : s, ctx); }
+        if (own) return emit(r, own, ctx);
+        // Dữ liệu nút không chuẩn: đổi thành đa tuyến
+        const v = spline(r);
+        if (!v) return note(skipped, r.type); note(converted, 'SPLINE → đa tuyến'); return emit(r, poly(v, !!(N(r, 70) & 1)), ctx);
+      }
+      case 'HATCH': { const e = hatch(r); return e ? emit(r, e, ctx) : note(skipped, r.type); }
+      case 'ATTDEF': return emit(r, { ...textOf(r), tag: tagOf(r), prompt: ctl(S(r, 3)) || undefined, ...(N(r, 70) & 1 && { hid: true }) }, ctx);
+      case 'INSERT': return insert(r, ctx);
+      case 'DIMENSION': return dimension(r, ctx);
+      case 'TOLERANCE': return tolerance(r, ctx);
+      case 'LEADER': return leader(r, ctx);
+      case 'MULTILEADER': case 'MLEADER': return mleader(r, ctx);
+      case 'ACAD_TABLE': return table(r, ctx);
+      default: note(skipped, r.type);
+    }
+  };
+  const into = (name: string, m: O.Mat, r: Rec, ctx: Ctx) => {
+    const b = blocks.get(name.trim().toUpperCase());
+    if (!b || ctx.depth > 16) return note(skipped, r.type + ' (thiếu block)');
+    const p = propsOf(r, ctx), full = O.compose(m, O.translate(mul(b.base, -1)));
+    const c: Ctx = { m: ctx.m ? O.compose(ctx.m, full) : full, layer: p.layer, color: p.color, ltype: p.ltype, depth: ctx.depth + 1, sink: ctx.sink };
+    for (const x of b.recs) if (x.type !== 'ATTDEF') conv(x, c);
+  };
+  const tagOf = (r: Rec) => (uni(S(r, 2)).trim() || 'TAG').replace(/\s+/g, '_');
+  const defs = new Map<string, BlockDef | null>();
+  /** Định nghĩa khối, dựng khi cần; null nếu thiếu, là xref hoặc tự chứa chính nó. */
+  const defOf = (raw: string): BlockDef | null => {
+    const k = raw.trim().toUpperCase(), old = defs.get(k), b = blocks.get(k);
+    if (old !== undefined) return old;
+    defs.set(k, null);
+    if (!b || b.xref) return null;
+    const ents: Entity[] = [];
+    for (const x of ordered(b.recs)) conv(x, { m: null, depth: 0, sink: ents });
+    const d: BlockDef = { name: b.name, base: b.base, ents };
+    defs.set(k, d);
+    return d;
+  };
+  const insert = (r: Rec, ctx: Ctx) => {
+    const def = defOf(S(r, 2));
+    if (!def) return note(skipped, blocks.get(S(r, 2).trim().toUpperCase())?.xref ? 'Bản vẽ tham chiếu (xref)' : 'INSERT (thiếu khối)');
+    const nc = Math.min(1000, Math.max(1, N(r, 70, 1))), nr = Math.min(1000, Math.max(1, N(r, 71, 1))), rot = norm(N(r, 50) / R), o = P(r, 10);
+    const mir = N(r, 230, 1) < 0 ? O.scaling(pt(0, 0), -1, 1) : null;
+    // Thuộc tính nằm sẵn trong tọa độ bản vẽ
+    const att = r.sub.map((a): AttS => { let t: TextS = textOf(a); if (N(a, 230, 1) < 0) t = O.transform(t, O.scaling(pt(0, 0), -1, 1)); return { ...t, ...propsOf(a, { ...ctx, m: null, sink: [] }), tag: tagOf(a), ...(N(a, 70) & 1 && { hid: true }) }; }).filter(finite);
+    for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) {
+      const d = O.apply(O.rotation(pt(0, 0), rot), pt(j * N(r, 44), i * N(r, 45)));
+      let e: InsertS = { type: 'insert', def, p: add(o, d), sx: N(r, 41, 1) || 1, sy: N(r, 42, 1) || 1, rot };
+      if (mir) e = O.transform(e, mir);
+      if (att.length && !i && !j) e.att = att;
+      emit(r, e, ctx);
+    }
+  };
+  /** Đọc HATCH: mã nhóm lặp lại nên phải đi tuần tự. */
+  const hatch = (r: Rec): HatchS | null => {
+    const c = r.c, F = (i: number) => parseFloat(c[i]?.[1]), loops: Vtx[][] = [], lines: HatchLine[] = [];
+    let i = c.findIndex(p => p[0] === 91);
+    const next = (code: number) => { while (i < c.length && c[i][0] !== code) i++; return F(i++); };
+    if (i < 0) return null;
+    const n = F(i++);
+    for (let k = 0; k < n && i < c.length; k++) {
+      const flag = next(92), v: Vtx[] = [];
+      if (flag & 2) {
+        next(73);
+        const m = next(93);
+        for (let j = 0; j < m && i < c.length; j++) { const x = next(10), y = next(20); let b = 0; if (c[i]?.[0] === 42) b = F(i++); v.push({ x, y, b }); }
+      } else {
+        const m = next(93);
+        let end: Pt | null = null;
+        const join = (w: Vtx[]) => { // w gồm cả điểm cuối; đảo chiều nếu nối ngược
+          const rev = w.map((_, a): Vtx => { const q = w.length - 1 - a; return { x: w[q].x, y: w[q].y, b: q > 0 ? -w[q - 1].b : 0 }; });
+          const use = end && dist(end, w[w.length - 1]) < dist(end, w[0]) - 1e-9 ? rev : w;
+          v.push(...use.slice(0, -1)); end = use[use.length - 1];
+        };
+        for (let j = 0; j < m && i < c.length; j++) {
+          const t = next(72);
+          if (t === 1) { const a = pt(next(10), next(20)), b = pt(next(11), next(21)); join([{ ...a, b: 0 }, { ...b, b: 0 }]); }
+          else if (t === 2 || t === 3) {
+            const o = pt(next(10), next(20)), mj = t === 3 ? pt(next(11), next(21)) : pt(next(40), 0), ratio = t === 3 ? next(40) : 1, s = next(50) / R, e = next(51) / R, ccw = next(73) !== 0, g = ccw ? 1 : -1;
+            const sw = sweep(s, e) * g, a0 = s * g, q = t === 2 ? Math.max(1, Math.ceil(Math.abs(sw) / 3)) : 64;
+            const at = (u: number) => { const x = Math.cos(u), y = Math.sin(u) * ratio; return pt(o.x + mj.x * x - mj.y * y, o.y + mj.y * x + mj.x * y); };
+            join(Array.from({ length: q + 1 }, (_, a) => ({ ...at(a0 + (sw * a) / q), b: t === 2 && a < q ? Math.tan(sw / q / 4) : 0 })));
+          } else if (t === 4) {
+            const deg = next(94), nk = next(95), np = next(96), w: Pair[] = [[71, String(deg)]];
+            for (let a = 0; a < nk; a++) w.push([40, String(next(40))]);
+            for (let a = 0; a < np; a++) { w.push([10, String(next(10))], [20, String(next(20))]); if (c[i]?.[0] === 42) w.push([41, String(F(i++))]); }
+            const p = spline({ type: 'SPLINE', c: w, sub: [] });
+            if (p) join(p.map(q => ({ ...q, b: 0 })));
+          } else return null;
+        }
+      }
+      if (v.length > 1) loops.push(v);
+    }
+    if (!loops.length) return null;
+    const name = S(r, 2).trim().toUpperCase(), solid = N(r, 70) === 1 || N(r, 450) === 1;
+    const at78 = c.findIndex((p, a) => a >= i && p[0] === 78);
+    if (!solid && at78 >= 0) {
+      const m = F(at78); i = at78 + 1;
+      for (let k = 0; k < m && i < c.length; k++) { const a = next(53) / R, p = pt(next(43), next(44)), d = pt(next(45), next(46)), q = next(79), dash: number[] = []; for (let a2 = 0; a2 < q; a2++) dash.push(next(49)); lines.push({ a, p, d, dash }); }
+    }
+    if (!solid && !lines.length) return null;
+    return { type: 'hatch', loops, pattern: solid ? 'SOLID' : name || 'USER', scale: solid ? 1 : N(r, 41, 1) || 1, angle: solid ? 0 : norm(N(r, 52) / R), lines };
+  };
+  /** Đường dẫn kèm đầu mũi tên cỡ z; tip là tên khối đầu mũi tên, rỗng là mũi tên đặc. */
+  const callout = (r: Rec, ps: Pt[], z: number, tip: string, curved: boolean, ctx: Ctx) => {
+    const v = ps.filter((p, i) => !i || dist(p, ps[i - 1]) > 1e-9);
+    if (v.length < 2) return;
+    const [a] = v, u = unit(sub(v[1], a)), arrow = z > 0 && !/NONE/.test(tip) && dist(a, v[1]) >= 2 * z - 1e-9;
+    if (arrow && /DOT/.test(tip)) { const q = z / (/SMALL/.test(tip) ? 8 : 2); emit(r, mkHatch([[{ x: a.x - q, y: a.y, b: 1 }, { x: a.x + q, y: a.y, b: 1 }]], 'SOLID', 1, 0), ctx); }
+    else if (arrow) { const n = pt((-u.y * z) / 6, (u.x * z) / 6), b = add(a, mul(u, z)); emit(r, mkHatch([poly([a, add(b, n), sub(b, n)], true).v], 'SOLID', 1, 0), ctx); }
+    emit(r, (curved && v.length > 2 && fitSpline(v, false)) || poly(v), ctx);
+  };
+  const leader = (r: Rec, ctx: Ctx) => {
+    const ps: Pt[] = [];
+    for (const [c, t] of r.c) { if (c === 10) ps.push(pt(parseFloat(t), 0)); else if (c === 20 && ps.length) ps[ps.length - 1] = pt(ps[ps.length - 1].x, parseFloat(t)); }
+    if (ps.length < 2) return note(skipped, r.type);
+    // Giá trị ghi đè kiểu kích thước nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị
+    const own = (code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
+    const ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), k = own(40), size = own(41), z = size !== undefined ? parseFloat(size) * (k !== undefined ? parseFloat(k) || 1 : (ds?.k ?? 1)) : ds?.asz ?? 2.5;
+    note(converted, 'Đường dẫn → nét và chữ rời');
+    callout(r, ps, N(r, 71, 1) ? z : 0, blockAt.get((own(341) ?? ds?.tip ?? '').toUpperCase()) ?? '', N(r, 72) === 1, ctx);
+  };
+  /** MULTILEADER: nét dẫn và chữ nằm trong khối CONTEXT_DATA, mã nhóm có nghĩa tùy theo ngoặc đang mở. */
+  const mleader = (r: Rec, ctx: Ctx) => {
+    const top: Pair[] = [], lines: Pt[][] = [], open: string[] = [];
+    let land: Pair[] = [], first = 0;
+    for (const p of r.c) {
+      const [c, t] = p, s = t.trim();
+      if ([300, 302, 304].includes(c) && /^(CONTEXT_DATA|LEADER|LEADER_LINE)\{$/.test(s)) { open.push(s); if (s === 'LEADER{') { land = []; first = lines.length; } if (s === 'LEADER_LINE{') lines.push([]); continue; }
+      if ([301, 303, 305].includes(c) && s === '}') {
+        if (open.pop() === 'LEADER{') { // mọi nét của nhánh này đi tới điểm nối rồi thêm đoạn ngang
+          const g = (k: number) => parseFloat(land.find(q => q[0] === k)?.[1] ?? '0'), o = pt(g(10), g(20)), tail = g(290) ? [o, ...(g(291) && g(40) > 0 ? [add(o, mul(pt(g(11), g(21)), g(40)))] : [])] : [];
+          for (let i = first; i < lines.length; i++) lines[i].push(...tail);
+        }
+        continue;
+      }
+      const at = open[open.length - 1];
+      if (at === 'CONTEXT_DATA{') top.push(p); else if (at === 'LEADER{') land.push(p);
+      else if (at === 'LEADER_LINE{') { const l = lines[lines.length - 1]; if (c === 10) l.push(pt(parseFloat(t), 0)); else if (c === 20 && l.length) l[l.length - 1] = pt(l[l.length - 1].x, parseFloat(t)); }
+    }
+    const q: Rec = { type: r.type, c: top, sub: [] }, i = r.c.findIndex(p => p[0] === 301), rest: Rec = { type: r.type, c: r.c.slice(i + 1), sub: [] };
+    const kind = N(rest, 170, 1), raw = S(q, 304);
+    if (!lines.some(l => l.length > 1) && !raw) return note(skipped, r.type);
+    note(converted, 'Đường dẫn → nét và chữ rời');
+    if (kind) for (const l of lines) callout(r, l, N(q, 140, 2.5), blockAt.get(S(rest, 342).trim().toUpperCase()) ?? '', kind === 2, ctx);
+    if (N(q, 290) && plainMtext(raw).trim()) {
+      const st = byHandle.get(S(q, 340).trim().toUpperCase()) ?? texts.get('STANDARD'), ha = Math.max(0, Math.min(2, N(q, 171, 1) - 1)) as 0 | 1 | 2;
+      emit(r, { type: 'text', p: P(q, 12), h: N(q, 41, 2.5) || 2.5, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: plainMtext(raw), ha, va: 3, ...look(st, st?.wf ?? 1, st?.ob ?? 0) }, ctx);
+    }
+    if (N(q, 296)) note(skipped, 'Ký hiệu trong MULTILEADER');
+  };
+  /** Bảng của AutoCAD kèm sẵn hình vẽ trong một khối ẩn danh. */
+  const tables = new Map<string, BlockDef>();
+  const table = (r: Rec, ctx: Ctx) => {
+    const n = S(r, 2), own = defOf(n), d = P(r, 11);
+    if (!own) return note(skipped, r.type);
+    if (!tables.has(n)) { let i = tables.size + 1; while (blocks.has(`BANG_ACAD_${i}`)) i++; tables.set(n, { ...own, name: `BANG_ACAD_${i}` }); }
+    note(converted, 'Bảng AutoCAD → khối');
+    emit(r, { type: 'insert', def: tables.get(n)!, p: P(r, 10), sx: 1, sy: 1, rot: dist(d, pt(0, 0)) > 1e-9 ? norm(ang(d)) : 0 }, ctx);
+  };
+  const tols = new Map<string, BlockDef>();
+  const tolerance = (r: Rec, ctx: Ctx) => {
+    const s = uni(S(r, 1)), h = styles.get(uni(S(r, 3)).trim().toUpperCase())?.h ?? 2.5, k = `${h}|${s}`, d = P(r, 11);
+    if (!s.trim()) return note(skipped, r.type);
+    if (!tols.has(k)) { let i = tols.size + 1; while (blocks.has(`DUNG_SAI_${i}`)) i++; tols.set(k, tolDef(`DUNG_SAI_${i}`, s, h)); }
+    emit(r, { type: 'insert', def: tols.get(k)!, p: P(r, 10), sx: 1, sy: 1, rot: has(r, 11) ? norm(ang(d)) : 0 }, ctx);
+  };
+  const dimension = (r: Rec, ctx: Ctx) => {
+    const t = N(r, 70) & 7, ds = styles.get(uni(S(r, 3)).trim().toUpperCase()) ?? { h: 2.5, dec: 2, tx: '' }, st = byHandle.get(ds.tx.toUpperCase()) ?? texts.get('STANDARD');
+    const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: ds.h, dec: ds.dec, ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
+    // Bản vẽ gốc trong hệ trục lật thì dùng hình vẽ sẵn của kích thước
+    if (N(r, 230, 1) > 0) {
+      if (t === 0 || t === 1) return emit(r, { ...base, kind: t ? 'aligned' : 'linear', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), rot: t ? 0 : norm(N(r, 50) / R) }, ctx);
+      if (t === 5) return emit(r, { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) }, ctx);
+      if (t === 6) return emit(r, { ...base, kind: 'ordinate', p1: P(r, 13), p2: P(r, 14), p3: P(r, 14), p4: P(r, 10), rot: norm(-N(r, 51) / R + (N(r, 70) & 64 ? 0 : Math.PI / 2)) }, ctx);
+      if (t === 2) { // góc giữa hai đường: đổi về đỉnh và hai tia chứa cung
+        const l = [[P(r, 13), P(r, 14)], [P(r, 15), P(r, 10)]], q = P(r, 16), c = intersect({ k: 's', a: l[0][0], b: l[0][1] }, { k: 's', a: l[1][0], b: l[1][1] }, true, true)[0];
+        const e = c && rays(c, l[0], l[1], q);
+        if (e) return emit(r, { ...base, kind: 'angular', p1: e[0], p2: e[1], p3: q, p4: c }, ctx);
+      }
+      if (t === 3 || t === 4) {
+        const a = P(r, 10), b = P(r, 15), c = t === 4 ? a : mid(a, b);
+        // Chữ nằm cạnh đường kích thước: chiếu về đường để lấy vị trí
+        const u = unit(sub(b, c)), w = has(r, 11) ? add(c, mul(u, dot(sub(P(r, 11), c), u))) : c;
+        const near = dot(sub(w, c), u) >= 0;
+        const [p1, p2] = t === 4 || near ? [a, b] : [b, a];
+        if (dist(a, b) > 1e-9) return emit(r, { ...base, kind: t === 4 ? 'radius' : 'diameter', p1, p2, p3: w }, ctx);
+      }
+    }
+    if (!S(r, 2)) return note(skipped, 'DIMENSION');
+    note(converted, 'Kích thước → đối tượng rời');
+    into(S(r, 2), O.translate(pt(0, 0)), r, ctx);
+  };
+  const spline = (r: Rec): Pt[] | null => {
+    const g = (c: number) => r.c.filter(p => p[0] === c).map(p => parseFloat(p[1]));
+    const k = N(r, 71, 3), U = g(40), xs = g(10), ys = g(20), ws = g(41), n = xs.length;
+    if (n < k + 1 || U.length < n + k + 1) { const fx = g(11), fy = g(21); return fx.length > 1 ? fx.map((x, i) => pt(x, fy[i])) : null; }
+    const at = (u: number, s: number) => {
+      const d = Array.from({ length: k + 1 }, (_, j) => { const i = j + s - k, w = ws[i] ?? 1; return [xs[i] * w, ys[i] * w, w]; });
+      for (let q = 1; q <= k; q++) for (let j = k; j >= q; j--) { const i = j + s - k, den = U[i + k - q + 1] - U[i], a = den ? (u - U[i]) / den : 0; d[j] = d[j].map((v, z) => (1 - a) * d[j - 1][z] + a * v); }
+      return pt(d[k][0] / d[k][2], d[k][1] / d[k][2]);
+    };
+    const out: Pt[] = [];
+    for (let s = k; s < n; s++) { if (U[s + 1] <= U[s]) continue; for (let i = 0; i < 16; i++) out.push(at(U[s] + ((U[s + 1] - U[s]) * i) / 16, s)); if (s === n - 1 || U[s + 1] >= U[n]) out.push(at(U[s + 1], s)); }
+    return out.length > 1 ? out : null;
+  };
+
+  // Thứ tự vẽ của AutoCAD: đối tượng được xếp theo khóa trong SORTENTSTABLE, thiếu thì theo handle của chính nó
+  const keys = new Map<string, number>(), hex = (s: string) => parseInt(s, 16);
+  for (const r of secs.OBJECTS ?? []) if (r.type === 'SORTENTSTABLE') r.c.forEach(([c, v], i) => { if (c === 331 && r.c[i + 1]?.[0] === 5) keys.set(v.trim().toUpperCase(), hex(r.c[i + 1][1])); });
+  const ordered = (rs: Rec[]) => {
+    const hd = (r: Rec) => S(r, 5).trim().toUpperCase();
+    if (!keys.size || !rs.some(r => keys.has(hd(r)))) return rs;
+    return rs.map((r, i) => ({ r, i, k: keys.get(hd(r)) ?? hex(hd(r)) })).sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.r);
+  };
+  for (const r of ordered(nest(secs.ENTITIES ?? []))) conv(r, { m: null, depth: 0 });
+  // Khối có sẵn nhưng chưa chèn ở đâu vẫn được giữ
+  for (const [k, b] of blocks) if (!k.startsWith('*') && !b.xref) { const d = defOf(k); if (d && !doc.block(d.name)) doc.defineBlock(d); }
+  const cur = uni(header.$CLAYER ?? '0');
+  if (doc.layers.some(l => l.name === cur)) doc.setCurrent(cur);
+  doc.settle();
+  return { doc, skipped, converted };
+}
+
+const esc = (s: string) => s.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+const f = (v: number) => { const s = v.toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s === '-0.0' ? '0.0' : s; };
+
+export function writeDxf(doc: Doc): string {
+  const out: string[] = [];
+  let handle = 0x100;
+  const H = () => (handle++).toString(16).toUpperCase();
+  const w = (...xs: (string | number)[]) => { for (let i = 0; i < xs.length; i += 2) out.push(String(xs[i]), String(xs[i + 1])); };
+  const xy = (c: number, p: Pt) => w(c, f(p.x), c + 10, f(p.y), c + 20, '0.0');
+  const ents = doc.list(), dims = [...ents, ...doc.blocks.flatMap(b => b.ents)].filter(e => e.type === 'dim') as (Entity & DimS)[];
+  const styleName = (d: DimS) => `VICAD_${String(d.h).replace('.', '_')}_${d.dec}${d.st && d.st.name !== 'Standard' ? '_' + d.st.name : ''}`;
+  const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2 }) as DimS;
+  const styles = new Map([...dims, ...[...ents, ...doc.blocks.flatMap(b => b.ents)].flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : []))].map(d => [styleName(d), d]));
+  const blk = new Map<object, { name: string; rec: string }>(dims.map((d, i) => [d, { name: `*D${i + 1}`, rec: H() }]));
+  const recs = new Map(doc.blocks.filter(b => !b.tol).map(b => [b, H()]));
+  const MS = H(), PS = H(), plotDict = H(), plotNormal = H(), texts = new Map(doc.styles.map(s => [s, H()])), std = doc.styles.find(s => s.name.toLowerCase() === 'standard') ?? doc.styles[0];
+  const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => esc((t.st ?? std).name);
+
+  const table = (name: string, rows: ((owner: string) => void)[], extra?: () => void) => {
+    const h = H();
+    w(0, 'TABLE', 2, name, 5, h, 330, 0, 100, 'AcDbSymbolTable', 70, rows.length); extra?.();
+    rows.forEach(r => r(h));
+    w(0, 'ENDTAB');
+  };
+  const row = (type: string, cls: string, name: string, h = H()) => (o: string) =>
+    w(0, type, type === 'DIMSTYLE' ? 105 : 5, h, 330, o, 100, 'AcDbSymbolTableRecord', 100, cls, 2, esc(name));
+
+  const common = (e: Props, owner: string, h = H()) => {
+    w(5, h, 330, owner, 100, 'AcDbEntity', 8, esc(e.layer));
+    if (e.ltype) w(6, e.ltype === 'BYBLOCK' ? 'ByBlock' : esc(e.ltype));
+    if (e.color !== undefined) { w(62, nearestAci(e.color)); if (typeof e.color === 'string') w(420, parseInt(e.color.slice(1), 16)); }
+  };
+  const attrib = (type: 'ATTRIB' | 'ATTDEF', a: TextS & { tag: string }, p: Props, owner: string) => {
+    w(0, type); common(p, owner); w(100, 'AcDbText'); xy(10, a.p); w(40, f(a.h), 1, esc(a.s), 50, f(a.rot * R), 41, f(a.wf ?? 1), 51, f(a.ob ?? 0), 7, styleN(a), 72, a.ha);
+    if (a.ha || a.va) xy(11, a.p);
+    w(100, type === 'ATTDEF' ? 'AcDbAttributeDefinition' : 'AcDbAttribute');
+    if (type === 'ATTDEF') w(3, esc(a.prompt ?? ''));
+    w(2, esc(a.tag), 70, a.hid ? 1 : 0, 74, a.va);
+  };
+  const put = (e: Shape, p: Props, owner: string): void => {
+    switch (e.type) {
+      case 'line': w(0, 'LINE'); common(p, owner); w(100, 'AcDbLine'); xy(10, e.a); xy(11, e.b); return;
+      case 'point': w(0, 'POINT'); common(p, owner); w(100, 'AcDbPoint'); xy(10, e.p); return;
+      case 'circle': w(0, 'CIRCLE'); common(p, owner); w(100, 'AcDbCircle'); xy(10, e.c); w(40, f(e.r)); return;
+      case 'arc': w(0, 'ARC'); common(p, owner); w(100, 'AcDbCircle'); xy(10, e.c); w(40, f(e.r), 100, 'AcDbArc', 50, f(e.a0 * R), 51, f(e.a1 * R)); return;
+      case 'ellipse': w(0, 'ELLIPSE'); common(p, owner); w(100, 'AcDbEllipse'); xy(10, e.c); xy(11, e.mj); w(210, '0.0', 220, '0.0', 230, '1.0', 40, f(e.ratio), 41, f(e.a0), 42, f(e.a0 + sweep(e.a0, e.a1))); return;
+      case 'xline': w(0, e.ray ? 'RAY' : 'XLINE'); common(p, owner); w(100, e.ray ? 'AcDbRay' : 'AcDbXline'); xy(10, e.p); xy(11, e.u); return;
+      case 'spline': {
+        const fit = e.closed ? undefined : e.fit; // spline kín: AutoCAD dựng lại từ điểm đi qua theo cách khác và làm lệch hình
+        w(0, 'SPLINE'); common(p, owner); w(100, 'AcDbSpline', 210, '0.0', 220, '0.0', 230, '1.0', 70, 8 + (e.w ? 4 : 0) + (e.closed ? 3 : 0), 71, e.deg, 72, e.knots.length, 73, e.c.length, 74, fit?.length ?? 0, 42, '0.000000001', 43, '0.0000000001');
+        if (fit) w(44, '0.0000000001');
+        e.knots.forEach(k => w(40, f(k))); e.w?.forEach(k => w(41, f(k))); e.c.forEach(q => xy(10, q)); fit?.forEach(q => xy(11, q));
+        return;
+      }
+      case 'poly': {
+        const even = evenWidth(e);
+        w(0, 'LWPOLYLINE'); common(p, owner); w(100, 'AcDbPolyline', 90, e.v.length, 70, e.closed ? 1 : 0, ...(even ? [43, f(even)] : []));
+        for (const v of e.v) { w(10, f(v.x), 20, f(v.y)); if (even === null) w(40, f(v.w0 ?? 0), 41, f(v.w1 ?? 0)); if (v.b) w(42, f(v.b)); }
+        return;
+      }
+      case 'hatch': {
+        const solid = e.pattern === 'SOLID';
+        w(0, 'HATCH'); common(p, owner); w(100, 'AcDbHatch', 10, '0.0', 20, '0.0', 30, '0.0', 210, '0.0', 220, '0.0', 230, '1.0', 2, esc(e.pattern), 70, solid ? 1 : 0, 71, 0, 91, e.loops.length);
+        e.loops.forEach((v, i) => { w(92, i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, 0); });
+        w(75, 0, 76, PATTERNS[e.pattern] ? 1 : 2);
+        if (!solid) {
+          w(52, f(e.angle * R), 41, f(e.scale), 77, 0, 78, e.lines.length);
+          for (const l of e.lines) { w(53, f(l.a * R), 43, f(l.p.x), 44, f(l.p.y), 45, f(l.d.x), 46, f(l.d.y), 79, l.dash.length); l.dash.forEach(d => w(49, f(d))); }
+        }
+        w(98, 0);
+        return;
+      }
+      case 'insert': {
+        if (e.def.tol) { w(0, 'TOLERANCE'); common(p, owner); w(100, 'AcDbFcf', 3, esc(styleName(tolStyle(e)))); xy(10, e.p); w(1, esc(e.def.tol.s)); xy(11, polar(pt(0, 0), 1, e.rot)); return; }
+        const id = H();
+        w(0, 'INSERT'); common(p, owner, id); w(100, 'AcDbBlockReference'); if (e.att?.length) w(66, 1);
+        w(2, esc(e.def.name)); xy(10, e.p); w(41, f(e.sx), 42, f(e.sy), 43, f(Math.abs(e.sx)), 50, f(e.rot * R));
+        if (!e.att?.length) return;
+        for (const a of e.att) attrib('ATTRIB', a, a, id);
+        w(0, 'SEQEND', 5, H(), 330, id, 100, 'AcDbEntity', 8, esc(p.layer));
+        return;
+      }
+      case 'text': {
+        if (e.tag) return attrib('ATTDEF', { ...e, tag: e.tag }, p, owner);
+        if (e.s.includes('\n') || e.ff) {
+          // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
+          const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
+          w(0, 'MTEXT'); common(p, owner); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
+          const cs = [...e.s].map(c => (c === '\n' ? '\\P' : '\\{}'.includes(c) ? '\\' + c : esc(c)));
+          const st = e.st ?? std, wf = e.wf ?? 1, ob = e.ob ?? 0;
+          if (e.ff) cs.unshift(esc(e.ff));
+          if (wf !== st.wf) cs.unshift(`\\W${wf};`);
+          if (ob !== st.ob) cs.unshift(`\\Q${ob};`);
+          let buf = '';
+          for (const c of cs) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
+          w(1, buf, 7, styleN(e), 50, f(e.rot * R));
+          return;
+        }
+        const just = e.ha || e.va;
+        w(0, 'TEXT'); common(p, owner); w(100, 'AcDbText'); xy(10, e.p); w(40, f(e.h), 1, esc(e.s), 50, f(e.rot * R), 41, f(e.wf ?? 1), 51, f(e.ob ?? 0), 7, styleN(e), 72, e.ha);
+        if (just) xy(11, e.p);
+        w(100, 'AcDbText', 73, e.va);
+        return;
+      }
+      case 'dim': {
+        const g = dimGeo(e), k = e.kind;
+        w(0, 'DIMENSION'); common(p, owner); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
+        xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.text.p);
+        const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
+        w(70, 32 + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);
+        if (e.text) w(1, esc(e.text));
+        w(3, esc(styleName(e)));
+        if (k === 'ordinate') { if (!isY && Math.sin(along) > 1e-9) w(51, f(-along * R)); w(100, 'AcDbOrdinateDimension'); xy(13, e.p1); xy(14, e.p2); return; }
+        if (k === 'angular') { w(100, 'AcDb3PointAngularDimension'); xy(13, e.p1); xy(14, e.p2); xy(15, e.p4!); return; }
+        if (k === 'radius' || k === 'diameter') { w(100, k === 'radius' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); xy(15, e.p2); w(40, '0.0'); return; }
+        w(100, 'AcDbAlignedDimension'); xy(13, e.p1); xy(14, e.p2);
+        if (k === 'linear') w(50, f(e.rot * R), 100, 'AcDbRotatedDimension');
+        return;
+      }
+    }
+  };
+
+  // Phần thân được dựng trước để biết handle lớn nhất
+  const b = ents.length ? boxOf(ents.flatMap(e => { const x = bbox(e); return [pt(x.x0, x.y0), pt(x.x1, x.y1)]; })) : { x0: 0, y0: 0, x1: 100, y1: 100 };
+  w(0, 'SECTION', 2, 'TABLES');
+  table('VPORT', [o => { row('VPORT', 'AcDbViewportTableRecord', '*Active')(o); const hgt = Math.max(b.y1 - b.y0, (b.x1 - b.x0) / 1.6, 1) * 1.1; w(70, 0, 10, '0.0', 20, '0.0', 11, '1.0', 21, '1.0', 12, f((b.x0 + b.x1) / 2), 22, f((b.y0 + b.y1) / 2), 16, '0.0', 26, '0.0', 36, '1.0', 40, f(hgt), 41, '1.6', 42, '50.0'); }]);
+  const lts = Object.entries(doc.ltypes).filter(([n, p]) => n === 'CONTINUOUS' || p.length);
+  const used = new Set([...doc.layers.map(l => l.ltype), ...[...ents, ...doc.blocks.flatMap(b => b.ents)].map(e => e.ltype ?? '')]); used.delete('BYBLOCK');
+  for (const u of used) if (u && !lts.some(([n]) => n === u)) lts.push([u, LTYPES[u] ?? []]);
+  table('LTYPE', [['ByBlock', []] as [string, number[]], ['ByLayer', []] as [string, number[]], ...lts].map(([n, p]) => o => {
+    row('LTYPE', 'AcDbLinetypeTableRecord', n)(o); w(70, 0, 3, '', 72, 65, 73, p.length, 40, f(p.reduce((s, x) => s + Math.abs(x), 0)));
+    p.forEach(x => w(49, f(x), 74, 0));
+  }));
+  table('LAYER', doc.layers.map(l => o => {
+    row('LAYER', 'AcDbLayerTableRecord', l.name)(o);
+    w(70, l.locked ? 4 : 0, 62, nearestAci(l.color) * (l.visible ? 1 : -1)); if (typeof l.color === 'string') w(420, parseInt(l.color.slice(1), 16));
+    w(6, esc(l.ltype), 290, printable(l) ? 1 : 0, 370, l.lw, 390, plotNormal); // AutoCAD từ chối file nếu layer thiếu 390
+  }));
+  table('STYLE', [...texts].map(([s, h]) => o => {
+    row('STYLE', 'AcDbTextStyleTableRecord', s.name, h)(o); w(70, s.bits, 40, f(s.h), 41, f(s.wf), 50, f(s.ob), 71, s.gen, 42, f(s.h || 2.5), 3, esc(s.font), 4, esc(s.big));
+    if (s.family) w(1001, 'ACAD', 1000, esc(s.family), 1071, s.flags ?? 0);
+  }));
+  table('VIEW', []); table('UCS', []);
+  table('APPID', [o => { row('APPID', 'AcDbRegAppTableRecord', 'ACAD')(o); w(70, 0); }]);
+  const ds = (name: string, h: number, dec: number, st?: TextStyle) => (o: string) => {
+    row('DIMSTYLE', 'AcDbDimStyleTableRecord', name)(o);
+    w(70, 0, 41, f(h), 42, f(h * 0.25), 44, f(h * 0.5), 140, f(h), 147, f(h * 0.5), 73, 0, 74, 0, 77, 1, 78, 8, 271, dec, 179, dec, 79, 2, 340, styleH(st));
+  };
+  table('DIMSTYLE', [ds('Standard', 2.5, 2), ...[...styles].map(([n, d]) => ds(n, d.h, d.dec, d.st))], () => w(100, 'AcDbDimStyleTable'));
+  table('BLOCK_RECORD', [row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Model_Space', MS), row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Paper_Space', PS), ...[...blk.values()].map(v => row('BLOCK_RECORD', 'AcDbBlockTableRecord', v.name, v.rec)), ...[...recs].map(([b, h]) => row('BLOCK_RECORD', 'AcDbBlockTableRecord', b.name, h))]);
+  w(0, 'ENDSEC', 0, 'SECTION', 2, 'BLOCKS');
+  const block = (name: string, rec: string, body?: () => void, base = pt(0, 0), atts = false) => {
+    w(0, 'BLOCK', 5, H(), 330, rec, 100, 'AcDbEntity', 8, '0', 100, 'AcDbBlockBegin', 2, esc(name), 70, (/^\*[^MP]/.test(name) ? 1 : 0) + (atts ? 2 : 0)); xy(10, base); w(3, esc(name), 1, '');
+    body?.();
+    w(0, 'ENDBLK', 5, H(), 330, rec, 100, 'AcDbEntity', 8, '0', 100, 'AcDbBlockEnd');
+  };
+  block('*Model_Space', MS); block('*Paper_Space', PS);
+  for (const d of dims) {
+    const { name, rec } = blk.get(d)!, g = dimGeo(d), p: Props = { layer: '0', color: 0, ltype: 'ByBlock' };
+    block(name, rec, () => {
+      g.segs.forEach(([a, c]) => put(line(a, c), p, rec));
+      if (g.arc) put(arcShape(g.arc), p, rec);
+      g.tris.forEach(t => { w(0, 'SOLID'); common(p, rec); w(100, 'AcDbTrace'); xy(10, t[0]); xy(11, t[1]); xy(12, t[2]); xy(13, t[2]); });
+      put(g.text, p, rec);
+    });
+  }
+  for (const [b, rec] of recs) block(b.name, rec, () => b.ents.forEach(e => put(e, e, rec)), b.base, b.ents.some(e => e.type === 'text' && e.tag));
+  w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
+  for (const e of ents) put(e, e, MS);
+  const root = H(), grp = H();
+  w(0, 'ENDSEC', 0, 'SECTION', 2, 'OBJECTS', 0, 'DICTIONARY', 5, root, 330, 0, 100, 'AcDbDictionary', 281, 1, 3, 'ACAD_GROUP', 350, grp, 3, 'ACAD_PLOTSTYLENAME', 350, plotDict,
+    0, 'DICTIONARY', 5, grp, 330, root, 100, 'AcDbDictionary', 281, 1,
+    0, 'ACDBDICTIONARYWDFLT', 5, plotDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Normal', 350, plotNormal, 100, 'AcDbDictionaryWithDefault', 340, plotNormal,
+    0, 'ACDBPLACEHOLDER', 5, plotNormal, 330, plotDict, 0, 'ENDSEC', 0, 'EOF');
+  const body = out.splice(0);
+  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, 4, 9, '$MEASUREMENT', 70, 1,
+    9, '$LTSCALE', 40, f(doc.ltscale), 9, '$CLAYER', 8, esc(doc.current), 9, '$TEXTSTYLE', 7, esc(doc.textStyle.name), 9, '$EXTMIN', 10, f(b.x0), 20, f(b.y0), 30, '0.0', 9, '$EXTMAX', 10, f(b.x1), 20, f(b.y1), 30, '0.0', 0, 'ENDSEC');
+  return [...out, ...body, ''].join('\r\n');
+}
