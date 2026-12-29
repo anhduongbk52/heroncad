@@ -4,7 +4,9 @@ import { DimS, LINE_GAP, TextS, dimArc, dimValue, readable, styled, textBox } fr
 import { DimOver, DimStyle, METRIC, dimText, textH, tipsOf } from './dimstyle';
 
 /** ne: số đoạn đầu của segs là đường gióng. deco: nét của đầu mũi tên và khung chữ. more: hai dòng sai lệch. clr: màu đường kích thước, đường gióng, chữ. */
-export interface DimGeo { arcs: ArcP[]; segs: [Pt, Pt][]; ne: number; deco: [Pt, Pt][]; tris: [Pt, Pt, Pt][]; text: TextS; more: TextS[]; def: Pt; clr: [number, number, number] }
+export interface DimGeo { arcs: ArcP[]; segs: [Pt, Pt][]; ne: number; deco: [Pt, Pt][]; tris: [Pt, Pt, Pt][]; text: TextS; more: TextS[]; /** Tâm khối chữ. */ at: Pt; def: Pt; clr: [number, number, number] }
+/** Dấu cung đứng trước chiều dài cung. */
+export const ARC_SIGN = '⌒';
 const OLD: DimStyle = { ...METRIC, tix: 1 };
 export function styleOf(d: DimS): { s: DimStyle; k: number } {
   if (!d.ds) return { s: OLD, k: d.h / 2.5 };
@@ -38,30 +40,31 @@ export function dimGeo(d: DimS): DimGeo {
   const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
-  const T = dimText(s, d.kind, dimValue(d), d.dec, d.text), look = styled(d.st), hT = T.limits ? h * s.tfac : h, base: TextS = { type: 'text', p: pt(0, 0), h: hT, rot: 0, s: T.s, ha: 1, va: 2, ...look };
+  const T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), hT = T.limits ? h * s.tfac : h, base: TextS = { type: 'text', p: pt(0, 0), h: hT, rot: 0, s: T.s, ha: 1, va: 2, ...look };
   const box = textBox(base), W0 = box.x1 - box.x0, ht = h * s.tfac, tail = T.up !== undefined ? [T.up, T.low!].map((t): TextS => ({ ...base, h: ht, s: t, ha: 0, va: 1 })) : [], W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + h * 0.2 : 0;
   const W = W0 + W1, H = Math.max(hT * (1 + (T.s.split('\n').length - 1) * LINE_GAP), tail.length ? ht * 2.3 : 0);
-  const label = (c: Pt, a: number): { text: TextS; more: TextS[] } => {
+  const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {
     const r = readable(a), x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
     if (s.gap < 0) { const w = W / 2 + gap, v = H / 2 + gap, q = [at(-w, -v), at(w, -v), at(w, v), at(-w, v)]; q.forEach((p, i) => deco.push([p, q[(i + 1) % 4]])); }
     const low = s.tolj === 0 ? -h / 2 : s.tolj === 2 ? h / 2 - ht * 2.3 : -ht * 1.15;
-    return { text: { ...base, p: at(-W1 / 2, 0), rot: r }, more: tail.map((t, i) => ({ ...t, p: at(-W / 2 + W0 + h * 0.2, low + (i ? 0 : ht * 1.3)), rot: r })) };
+    return { at: c, text: { ...base, p: at(-W1 / 2, 0), rot: r }, more: tail.map((t, i) => ({ ...t, p: at(-W / 2 + W0 + h * 0.2, low + (i ? 0 : ht * 1.3)), rot: r })) };
   };
   /** Nửa chiều dài mà khối chữ chiếm trên đường nghiêng góc a so với chữ. */
   const half = (a: number) => { const c = Math.abs(Math.cos(a)), v = Math.abs(Math.sin(a)); return Math.min(c > 1e-9 ? (W / 2 + gap) / c : Infinity, v > 1e-9 ? (H / 2 + gap) / v : Infinity); };
   const tip = (name: string, p: Pt, dir: Pt) => { if (asz <= 0) return; const t = tipShape(name, p, dir, asz); tris.push(...t.tris); deco.push(...t.deco); };
   const trimOf = (name: string) => tipShape(name, pt(0, 0), pt(1, 0), 1).trim * asz;
   const ext = (p: Pt, q: Pt) => { const l = dist(p, q); if (l <= exo + 1e-9) return; const w = unit(sub(q, p)), from = s.fxlon ? Math.max(exo, l - s.fxl * k) : exo; exts.push([add(p, mul(w, from)), add(q, mul(w, exe))]); };
-  const done = (l: { text: TextS; more: TextS[] }, def: Pt, arcs: ArcP[] = []): DimGeo => ({ arcs, segs: [...exts, ...lines], ne: exts.length, deco, tris, ...l, def, clr: [s.clrd, s.clre, s.clrt] });
+  const done = (l: { text: TextS; more: TextS[]; at: Pt }, def: Pt, arcs: ArcP[] = []): DimGeo => ({ arcs, segs: [...exts, ...lines], ne: exts.length, deco, tris, ...l, def, clr: [s.clrd, s.clre, s.clrt] });
   /** Xếp chữ và mũi tên trên đường dài l; a: góc chữ so với đường khi nằm trong, nằm ngoài. */
-  const fit = (l: number, inA: number, outA: number) => {
+  const fit = (l: number, inA: number, outA: number, pin?: { c: number; off: number }) => {
     const tick = [t1, t2].every(t => TICKS.includes(t)), room = tick ? 0 : 2 * asz, w = 2 * half(inA), all = l >= w + room, fitsT = l >= w, fitsA = l >= room + 2 * gap - 1e-9;
     let text = all, arrows = all;
     if (!all && s.atfit === 1) text = fitsT; else if (!all && s.atfit === 2) arrows = fitsA; else if (!all && s.atfit === 3) { if (fitsT) text = true; else arrows = fitsA; }
     if (s.tix) { text = true; arrows = fitsA; }
+    if (pin) { text = pin.c > -1e-9 && pin.c < l + 1e-9; arrows = fitsA; }
     if (tick) arrows = true;
-    const a = text ? inA : outA, flat = Math.abs(Math.sin(a)) < 1e-6, off = flat && s.tad ? gap + H / 2 : flat && s.tvp ? s.tvp * h : 0, wide = half(a), cut = Math.abs(off) < gap + H / 2 - 1e-9;
-    const none = !arrows && s.tix && s.soxd, stub = !arrows && !none ? 2 * asz : 0, near = asz + half(inA), c = text ? (s.just === 1 || s.just === 3 ? Math.min(near, l / 2) : s.just === 2 || s.just === 4 ? Math.max(l - near, l / 2) : l / 2) : l + stub + (flat ? wide : gap + Math.abs(Math.cos(a)) * W / 2);
+    const a = text ? inA : outA, flat = Math.abs(Math.sin(a)) < 1e-6, off = pin ? pin.off : flat && s.tad ? gap + H / 2 : flat && s.tvp ? s.tvp * h : 0, wide = half(a), cut = Math.abs(off) < gap + H / 2 - 1e-9;
+    const none = !arrows && s.tix && s.soxd, stub = !arrows && !none ? 2 * asz : 0, near = asz + half(inA), c = pin ? pin.c : text ? (s.just === 1 || s.just === 3 ? Math.min(near, l / 2) : s.just === 2 || s.just === 4 ? Math.max(l - near, l / 2) : l / 2) : l + stub + (flat ? wide : gap + Math.abs(Math.cos(a)) * W / 2);
     const segs: [number, number][] = [], x1 = arrows && TICKS.includes(t1) ? s.dle * k : 0, x2 = arrows && TICKS.includes(t2) ? s.dle * k : 0, lo = arrows ? trimOf(t1) - x1 : 0, hi = l - (arrows ? trimOf(t2) - x2 : 0), push = (p: number, q: number) => { if (q - p > 1e-9) segs.push([p, q]); };
     if (arrows || s.tofl) {
       const m = text ? c : l / 2;
@@ -69,25 +72,28 @@ export function dimGeo(d: DimS): DimGeo {
       if (!s.sd1 && !s.sd2 && segs.length === 2 && Math.abs(segs[0][1] - segs[1][0]) < 1e-9) segs.splice(0, 2, [segs[0][0], segs[1][1]]);
     }
     if (stub) { if (!s.sd1) push(-stub, -trimOf(t1)); if (!s.sd2) push(l + trimOf(t2), l + stub); }
-    if (!text) push(l + stub, cut ? c - wide : c + W / 2);
+    // Chữ đặt ngoài đường gióng: kéo đường kích thước ra tới chữ, trừ khi chữ nằm hẳn chỗ khác
+    if (!text && (!pin || Math.abs(off) < 2 * gap + H)) { if (c > l / 2) push(l + stub, cut ? c - wide : c + W / 2); else push(cut ? c + wide : c - W / 2, -stub); }
     return { segs, arrows, a1: !s.sd1 && !none, a2: !s.sd2 && !none, c, off, a, text };
   };
   if (d.kind === 'linear' || d.kind === 'aligned') {
-    const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)), onto = (p: Pt) => add(d.p3, mul(u, dot(sub(p, d.p3), u))), q1 = onto(d.p1), q2 = onto(d.p2);
+    const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)), o0 = d.ob === undefined ? perp(u) : polar(pt(0, 0), 1, d.ob), o = Math.abs(cross(u, o0)) < 1e-3 ? perp(u) : o0, onto = (p: Pt) => add(d.p3, mul(u, cross(sub(p, d.p3), o) / cross(u, o))), q1 = onto(d.p1), q2 = onto(d.p2);
     if (!s.se1) ext(d.p1, q1); if (!s.se2) ext(d.p2, q2);
-    const l = dist(q1, q2), w = l > 1e-9 ? unit(sub(q2, q1)) : u, r = readable(ang(u)), f = fit(l, s.tih ? r : 0, s.toh ? r : 0), P = (t: number) => add(q1, mul(w, t));
+    const l = dist(q1, q2), w = l > 1e-9 ? unit(sub(q2, q1)) : u, r = readable(ang(u)), up = polar(pt(0, 0), 1, r + Math.PI / 2), own = d.ta === undefined ? undefined : r - d.ta, f = fit(l, own ?? (s.tih ? r : 0), own ?? (s.toh ? r : 0), d.tp && { c: dot(sub(d.tp, q1), w), off: dot(sub(d.tp, q1), up) }), P = (t: number) => add(q1, mul(w, t));
     f.segs.forEach(([a, b]) => lines.push([P(a), P(b)]));
     if (f.a1) tip(t1, q1, mul(w, f.arrows ? 1 : -1)); if (f.a2) tip(t2, q2, mul(w, f.arrows ? -1 : 1));
-    const up = polar(pt(0, 0), 1, r + Math.PI / 2), away = s.tad === 2 && dot(sub(q1, d.p1), up) < 0 ? -1 : s.tad === 4 ? -1 : 1;
-    return done(label(add(P(f.c), mul(up, f.off * away)), f.a ? 0 : r), q2);
+    const face = d.ta ?? (f.a ? 0 : r);
+    if (d.tp) { if (s.tmove === 1 && Math.abs(f.off) > 2 * gap + H) { const m = P(l / 2); lines.push([m, add(d.tp, mul(unit(sub(m, d.tp)), H / 2 + gap))]); } return done(label(d.tp, face), q2); }
+    const away = s.tad === 2 && dot(sub(q1, d.p1), up) < 0 ? -1 : s.tad === 4 ? -1 : 1;
+    return done(label(add(P(f.c), mul(up, f.off * away)), face), q2);
   }
   if (d.kind === 'angular') {
-    const { c, r, a0, sw } = dimArc(d), am = a0 + sw / 2, tilt = readable(am - Math.PI / 2), f = fit(r * sw, s.tih ? tilt : 0, s.toh ? tilt : 0), at = (t: number) => a0 + t / Math.max(r, 1e-9), lean = asz / 2 / Math.max(r, asz || 1);
+    const { c, r, a0, sw } = dimArc(d), am = a0 + sw / 2, tilt = readable(am - Math.PI / 2), own = d.ta === undefined ? undefined : tilt - d.ta, turn = d.tp ? norm(ang(sub(d.tp, c)) - a0) : 0, f = fit(r * sw, own ?? (s.tih ? tilt : 0), own ?? (s.toh ? tilt : 0), d.tp && { c: (turn - sw > TAU - turn ? turn - TAU : turn) * r, off: dist(c, d.tp) - r }), at = (t: number) => a0 + t / Math.max(r, 1e-9), lean = asz / 2 / Math.max(r, asz || 1);
     for (const [p, no] of [[d.p1, s.se1], [d.p2, s.se2]] as const) if (!no) ext(p, polar(c, r, ang(sub(p, c))));
     const point = (name: string, a: number, g: number) => tip(name, polar(c, r, a), polar(pt(0, 0), 1, a + g * (Math.PI / 2 + lean)));
     if (f.a1) point(t1, a0, f.arrows ? 1 : -1); if (f.a2) point(t2, a0 + sw, f.arrows ? -1 : 1);
-    const ta = at(f.c), rot = f.a ? 0 : readable(ta - Math.PI / 2), out = dot(polar(pt(0, 0), 1, ta), polar(pt(0, 0), 1, rot + Math.PI / 2)) < 0 ? -1 : 1, side = s.tad === 2 ? 1 : (s.tad === 4 ? -1 : 1) * out;
-    return done(label(polar(c, r + f.off * side, ta), rot), polar(c, r, am), f.segs.map(([p, q]): ArcP => ({ k: 'a', c, r, a0: at(p), sw: Math.min(TAU, (q - p) / Math.max(r, 1e-9)) })));
+    const ta = at(f.c), rot = d.ta ?? (f.a ? 0 : readable(ta - Math.PI / 2)), out = dot(polar(pt(0, 0), 1, ta), polar(pt(0, 0), 1, rot + Math.PI / 2)) < 0 ? -1 : 1, side = s.tad === 2 ? 1 : (s.tad === 4 ? -1 : 1) * out;
+    return done(label(d.tp ?? polar(c, r + f.off * side, ta), rot), polar(c, r, am), f.segs.map(([p, q]): ArcP => ({ k: 'a', c, r, a0: at(p), sw: Math.min(TAU, (q - p) / Math.max(r, 1e-9)) })));
   }
   if (d.kind === 'ordinate') { // đường dẫn vuông góc phương đo, gấp khúc nếu chữ lệch sang bên
     const u = polar(pt(0, 0), 1, d.rot), n = perp(u), v = sub(d.p2, d.p1), g = dot(v, n) < 0 ? -1 : 1, w = mul(n, g), off = dot(v, u), over = s.tad !== 0;
@@ -115,7 +121,7 @@ export function dressed(ds: DimStyle, kind: DimS['kind'], ov?: DimOver): Pick<Di
 }
 /** Đổi kiểu của kích thước. keep: giữ những gì đặt riêng cho nó, dùng khi chính kiểu vừa được sửa. */
 export function redress(d: DimS, ds: DimStyle, keep: boolean): DimS {
-  const { ds: _, ov, h, dec, st, lf, ...g } = d, was = d.ds && dressed(d.ds, d.kind, ov), now = dressed(ds, d.kind, keep ? ov : undefined), same = (a?: number, b?: number) => a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a)));
+  const { ds: _, ov, h, dec, st, lf, ...g } = d, kind = d.arc ? 'aligned' : d.kind, was = d.ds && dressed(d.ds, kind, ov), now = dressed(ds, kind, keep ? ov : undefined), same = (a?: number, b?: number) => a === b || (a !== undefined && b !== undefined && Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(a)));
   const lfKeep = was ? !same(lf, was.lf) : lf !== undefined, { lf: nf, st: ns, ...rest } = now, f = lfKeep ? lf : nf, t = keep && was && st !== was.st ? st : ns;
   return { ...g, ...rest, ...(keep && was && !same(h, was.h) && { h }), ...(keep && was && dec !== was.dec && { dec }), ...(t && { st: t }), ...(f !== undefined && { lf: f }) } as DimS;
 }

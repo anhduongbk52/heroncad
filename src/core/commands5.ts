@@ -242,5 +242,5 @@ export const MORE5: Command[] = [
   { name: 'BOUNDINGBOX', aliases: ['KHUNGBAO'], label: tr('Khung bao'), group: D, run: cBox },
   { name: 'DISTOBJ', aliases: ['DOKHE'], label: tr('Đo khe hở'), group: T, run: cGapDist },
   { name: 'MASSPROP', aliases: ['TIETDIEN'], label: tr('Đặc trưng tiết diện'), group: T, run: cMassProp },
-  { name: 'BLOCKLIST', aliases: ['BCOUNT', 'THONGKE'], label: tr('Thống kê khối'), group: T, run: cBlockList },
+  { name: 'BLOCKLIST', aliases: ['BCOUNT', 'THONGKE', 'COUNT'], label: tr('Thống kê khối'), group: T, run: cBlockList },
 ];

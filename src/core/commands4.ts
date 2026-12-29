@@ -5,7 +5,7 @@ import { Prim, Pt, TAU, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, int
 import { Entity, PolyS, Shape, Vtx, area, bbox, curveLen, edges, isClosed, line, nearest, poly, prims, uTol } from './entities';
 import { wid, widAt } from './width';
 import * as O from './ops';
-import { G, askNum, askOpt, askPt, deg, isPt, moved, num, rect, select, strip, swap } from './ask';
+import { G, askNum, askOpt, askPt, clone, deg, isPt, moved, num, rect, select, strip, swap } from './ask';
 import { atLength, isPick, pickOne } from './commands2';
 import { flatten, inside } from './hatch';
 import { buildRegions, regionAt } from './region';
@@ -176,7 +176,7 @@ function* cMoveRotate(h: Runner): Cmd {
     const r = yield* askPt(tr('Góc xoay (độ), Enter là 0'), { base: b, num: true, turn: true, opts: copy ? undefined : { C: tr('Sao chép') }, preview: q => (same(b, q) ? [] : [line(b, q), ...moved(es, to(ang(sub(q, b))))]) });
     if (r && 'opt' in r) { copy = true; continue; }
     const m = to(isPt(r) ? ang(sub(r, b)) : r ? r.num * deg : 0);
-    es.forEach(e => { const s = O.transform(e as Shape, m); if (copy) h.doc.add(s, strip(e)); else h.doc.replace(e.id, s); });
+    if (copy) clone(h, es, m); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
     return;
   }
 }

@@ -1,7 +1,7 @@
 /** Danh mục lệnh vẽ và hiệu chỉnh. */
 import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
-import { G, askNum, askOpt, askPt, circle, deg, isPt, moved, num, others, rect, select, strip, swap } from './ask';
+import { G, askNum, askOpt, askPt, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap } from './ask';
 import { MORE, atLength, isPick, pickOne, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
@@ -9,6 +9,7 @@ import { MORE4 } from './commands4';
 import { MORE5 } from './commands5';
 import { LEADERS } from './commands6';
 import { LAYOUTS } from './commands7';
+import { MORE8 } from './commands8';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
@@ -375,7 +376,7 @@ function* cEditText(h: Runner): Cmd {
   } else throw new O.OpError(tr('Đối tượng không có chữ để sửa.'));
 }
 
-function* cErase(h: Runner): Cmd { const es = yield* select(h); h.doc.remove(es.map(e => e.id)); if (es.length) h.log(tr`Đã xóa ${es.length} đối tượng.`); }
+function* cErase(h: Runner): Cmd { const es = yield* select(h); if (es.length) erased.set(h.doc, es); h.doc.remove(es.map(e => e.id)); if (es.length) h.log(tr`Đã xóa ${es.length} đối tượng.`); }
 
 /** Độ dời nhập thẳng dạng x,y, tính từ gốc tọa độ. */
 function* shiftBy(es: Entity[]): G<Pt | null> { const q = yield* askPt(tr('Độ dời x,y'), { base: pt(0, 0), noSnap: true, preview: q => moved(es, O.translate(q)) }); return isPt(q) ? q : null; }
@@ -400,7 +401,7 @@ function* copyRow(h: Runner, es: Entity[], a: Pt): G<void> {
     const b = yield* askPt(fit ? tr('Vị trí bản cuối cùng') : tr('Vị trí bản thứ hai'), { base: a, opts: fit ? { S: tr('Theo khoảng cách') } : { F: tr('Dàn đều tới điểm cuối') }, preview: q => at(q).slice(0, Math.max(1, Math.floor(400 / es.length))).flatMap(m => moved(es, m)) });
     if (!b) return;
     if (!isPt(b)) { fit = !fit; continue; }
-    for (const m of at(b)) es.forEach(e => h.doc.add(O.transform(e as Shape, m), strip(e)));
+    for (const m of at(b)) clone(h, es, m);
     h.log(tr`Đã sao chép thành ${n} bản.`);
     return;
   }
@@ -408,7 +409,7 @@ function* copyRow(h: Runner, es: Entity[], a: Pt): G<void> {
 function* cCopy(h: Runner): Cmd {
   const es = yield* select(h);
   if (!es.length) return;
-  const put = (d: Pt) => es.forEach(e => h.doc.add(O.transform(e as Shape, O.translate(d)), strip(e)));
+  const put = (d: Pt) => { clone(h, es, O.translate(d)); };
   let a: Pt;
   for (;;) {
     const q = yield* askPt(tr`Điểm gốc (chép ${h.mem.copyOne ? tr('một lần') : tr('nhiều lần')})`, { opts: { D: tr('Độ dời'), O: h.mem.copyOne ? tr('Chép nhiều lần') : tr('Chép một lần') } });
@@ -448,7 +449,7 @@ function* cRotate(h: Runner): Cmd {
       continue;
     }
     const m = O.rotation(o, (isPt(a) ? ang(sub(a, o)) : a.num * deg) - ref);
-    es.forEach(e => { const s = O.transform(e as Shape, m); if (copy) h.doc.add(s, strip(e)); else h.doc.replace(e.id, s); });
+    if (copy) clone(h, es, m); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
     return;
   }
 }
@@ -472,7 +473,7 @@ function* cScale(h: Runner): Cmd {
     if (d1 <= 0) return;
     k = d1 / d0;
   }
-  es.forEach(e => { const s = O.transform(e as Shape, O.scaling(o, k)); if (copy) h.doc.add(s, strip(e)); else h.doc.replace(e.id, s); });
+  if (copy) clone(h, es, O.scaling(o, k)); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.scaling(o, k))));
 }
 function* cMirror(h: Runner): Cmd {
   const es = yield* select(h);
@@ -482,7 +483,7 @@ function* cMirror(h: Runner): Cmd {
   const b = yield* askPt(tr('Điểm thứ hai'), { base: a, preview: q => (same(a, q) ? [] : [line(a, q), ...moved(es, O.mirroring(a, q))]) });
   if (!isPt(b) || same(a, b)) return;
   const del = yield* askOpt(tr('Xóa đối tượng gốc?'), { Y: tr('Có'), N: tr('Không') }, 'N');
-  es.forEach(e => { const s = O.transform(e as Shape, O.mirroring(a, b)); if (del === 'Y') h.doc.replace(e.id, s); else h.doc.add(s, strip(e)); });
+  if (del !== 'Y') clone(h, es, O.mirroring(a, b)); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.mirroring(a, b))));
 }
 
 function* cOffset(h: Runner): Cmd {
@@ -708,7 +709,7 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO'): Cmd {
     const turn = (yield* askOpt(tr('Xoay từng phần tử theo tâm?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y', b = O.boundsOf(es as Shape[]), g = b && mid(pt(b.x0, b.y0), pt(b.x1, b.y1));
     for (let i = 1; i < n; i++) { const r = O.rotation(c, (f * deg * i) / (Math.abs(f) === 360 ? n : n - 1)); ms.push(turn || !g ? r : O.translate(sub(O.apply(r, g), g))); }
   }
-  for (const m of ms) for (const e of es) h.doc.add(O.transform(e as Shape, m), strip(e));
+  for (const m of ms) clone(h, es, m);
 }
 
 const regionCache = new WeakMap<object, { v: number; r: Regions }>();
@@ -934,7 +935,7 @@ export const COMMANDS: Command[] = [
   { name: 'JOIN', aliases: ['J'], label: tr('Nối'), group: M, run: cJoin },
   { name: 'EXPLODE', aliases: ['X'], label: tr('Phân rã'), group: M, run: cExplode },
   { name: 'ERASE', aliases: ['E'], label: tr('Xóa'), group: M, run: cErase, key: 'Delete' },
-  { name: 'DDEDIT', aliases: ['ED', 'TEXTEDIT'], label: tr('Sửa chữ'), group: M, run: cEditText },
+  { name: 'DDEDIT', aliases: ['ED', 'TEXTEDIT', 'ATTEDIT', 'ATE', 'EATTEDIT'], label: tr('Sửa chữ'), group: M, run: cEditText },
   { name: 'DIMLINEAR', aliases: ['DLI'], label: tr('Ngang / đứng'), group: K, run: dimLinear('linear') },
   { name: 'DIMALIGNED', aliases: ['DAL'], label: tr('Song song đối tượng'), group: K, run: dimLinear('aligned') },
   { name: 'DIMRADIUS', aliases: ['DRA'], label: tr('Bán kính'), group: K, run: dimRound('radius') },
@@ -942,6 +943,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

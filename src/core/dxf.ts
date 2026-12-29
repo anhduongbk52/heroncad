@@ -2,7 +2,7 @@
 import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
 import { intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
-import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly } from './entities';
+import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly, readable } from './entities';
 import { bezOf, fitSpline, mkSpline } from './spline';
 import { STANDARD, Styled, TextStyle } from './style';
 import { BlockDef } from './blocks';
@@ -12,7 +12,7 @@ import { tolDef } from './tol';
 import { HatchLine, PATTERNS, mkHatch } from './hatch';
 import { Doc, Layer, mkLayer, nearLw, printable, LTYPES } from './doc';
 import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentName, textH, tipName } from './dimstyle';
-import { styleOf, tipShape } from './dimgeo';
+import { ARC_SIGN, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { nearestAci } from './color';
 import { refsIn } from './field';
@@ -265,6 +265,9 @@ export function readDxf(text: string): ImportResult {
   const ex = new Extras(objs, { uni, plain: plainMtext, styleBy: n => texts.get(n.trim().toUpperCase()), styleAt: h => byHandle.get(h), defAt: h => { const n = blockAt.get(h); return n ? defOf(n) : null; }, tagAt: h => tagAt.get(h), tc: n => Math.abs(n) }), ids = new Map<string, number>();
   if (ex.styles.size) { doc.tabStyles = [...ex.styles.values()]; doc.tabStyle = (doc.tabStyles.find(s => s.name.toLowerCase() === 'standard') ?? doc.tabStyles[0]).name; }
   const withField = <T extends TextS>(r: Rec, t: T, mt = false): T => { const fld = ex.of(r, t.s, mt); return fld ? { ...t, fld } : t; };
+  // Nhóm của lệnh GROUP: tên nằm ở từ điển ACAD_GROUP, thành viên là danh sách handle
+  const inGrp = new Map<string, number[]>(), grpNames = new Map<string, string>(), grpRecs = (secs.OBJECTS ?? []).filter(r => r.type === 'GROUP');
+  if (grpRecs.length) { const own = new Set(grpRecs.map(r => S(r, 5).trim().toUpperCase())); for (const r of grpRecs) for (const [c, v] of r.c) if (c === 340) inGrp.set(v.trim().toUpperCase(), []); for (const r of secs.OBJECTS ?? []) if (r.type === 'DICTIONARY') { let n = ''; for (const [c, v] of r.c) if (c === 3) n = uni(v).trim(); else if ((c === 350 || c === 360) && own.has(v.trim().toUpperCase())) grpNames.set(v.trim().toUpperCase(), n); } }
   const noField = () => note(converted, tr('Trường (FIELD) → chữ thường'));
 
   let count = 0;
@@ -279,7 +282,8 @@ export function readDxf(text: string): ImportResult {
       if (ex.has(r) && !fieldsOf(s as Entity).length) noField();
     }
     const p = propsOf(r, ctx);
-    if (ctx.sink) ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); else { const id = doc.add(s, p); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
+    const mine = !ctx.sink && !ctx.depth && inGrp.get(S(r, 5).trim().toUpperCase());
+    if (ctx.sink) ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); else { const id = doc.add(s, p); if (mine) mine.push(id); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
   };
   const layerAt = new Map<string, string>();
   const propsOf = (r: Rec, ctx: Ctx): Props => {
@@ -567,10 +571,21 @@ export function readDxf(text: string): ImportResult {
     const { txt: _t, dec: _d, adec: _a, st: _s, lfac: _l, ...rest } = ov, own = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== ds[k as keyof DimStyle])) as DimOver;
     const lf = eff.lfac || 1, k = lf < 0 ? (doc.space ? -lf : 1) : lf; // số âm: chỉ áp dụng trên giấy
     const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
+    // Chữ người dùng đã dời hoặc xoay; góc lấy theo hình vẽ sẵn nếu có
+    if (kind === 'linear' || kind === 'aligned' || kind === 'angular') {
+      if (N(r, 70) & 128 && has(r, 11)) Object.assign(base, { tp: P(r, 11) });
+      if (N(r, 53)) { const x = drawn && has(drawn, 11) && drawn.type === 'MTEXT' ? ang(P(drawn, 11)) : drawn && drawn.type === 'MTEXT' && has(drawn, 50) ? N(drawn, 50) / R : N(r, 53) / R; Object.assign(base, { ta: readable(x) }); }
+      if (N(r, 52) && kind !== 'angular') Object.assign(base, { ob: norm(N(r, 52) / R) });
+    }
     // Bản vẽ gốc trong hệ trục lật thì dùng hình vẽ sẵn của kích thước
     if (N(r, 230, 1) > 0) {
       if (t === 0 || t === 1) return emit(r, { ...base, kind: t ? 'aligned' : 'linear', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), rot: t ? 0 : norm(N(r, 50) / R) }, ctx);
-      if (t === 5) return emit(r, { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) }, ctx);
+      if (t === 5) {
+        const e: DimS = { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) };
+        // Chiều dài cung do DIMARC ghi: chữ đúng bằng dấu cung và chiều dài tính lại được
+        if (e.text?.startsWith(ARC_SIGN)) { const { text, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (dimGeo(a).text.s === text) return emit(r, a, ctx); }
+        return emit(r, e, ctx);
+      }
       if (t === 6) return emit(r, { ...base, kind: 'ordinate', p1: P(r, 13), p2: P(r, 14), p3: P(r, 14), p4: P(r, 10), rot: norm(-N(r, 51) / R + (N(r, 70) & 64 ? 0 : Math.PI / 2)) }, ctx);
       if (t === 2) { // góc giữa hai đường: đổi về đỉnh và hai tia chứa cung
         const l = [[P(r, 13), P(r, 14)], [P(r, 15), P(r, 10)]], q = P(r, 16), c = intersect({ k: 's', a: l[0][0], b: l[0][1] }, { k: 's', a: l[1][0], b: l[1][1] }, true, true)[0];
@@ -659,6 +674,10 @@ export function readDxf(text: string): ImportResult {
   if (doc.layers.some(l => l.name === cur)) doc.setCurrent(cur);
   if (header.$TILEMODE === '0') { const p = pages.find(p => blocks.get('*PAPER_SPACE')?.rec === p.rec) ?? pages[0]; if (p && !p.l.fresh) doc.go(p.l.id); }
   if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? 0); if (n !== e) doc.replace(e.id, n); }
+  if (grpRecs.length) doc.setGroups(grpRecs.flatMap((r, i) => {
+    const members = r.c.filter(p => p[0] === 340).flatMap(p => inGrp.get(p[1].trim().toUpperCase()) ?? []), anon = !!N(r, 70), desc = uni(S(r, 300)).trim();
+    return members.length ? [{ name: grpNames.get(S(r, 5).trim().toUpperCase()) || `*A${i + 1}`, ...(desc && { desc }), ...(anon && { anon }), ...(!N(r, 71, 1) && { off: true }), ids: [...new Set(members)] }] : [];
+  }));
   doc.settle();
   return { doc, skipped, converted };
 }
@@ -720,8 +739,11 @@ export function writeDxf(doc: Doc): string {
   const row = (type: string, cls: string, name: string, h = H()) => (o: string) =>
     w(0, type, type === 'DIMSTYLE' ? 105 : 5, h, 330, o, 100, 'AcDbSymbolTableRecord', 100, cls, 2, nameOf(name));
 
+  const grpOut = doc.groups.map(g => ({ g, h: H(), hs: [] as string[] })), grpOf = new Map<object, typeof grpOut>();
+  for (const o of grpOut) for (const i of o.g.ids) { const e = doc.get(i)!, l = grpOf.get(e); if (l) l.push(o); else grpOf.set(e, [o]); }
   const common = (e: Props, owner: string, h = hOf(e), by?: string, xd?: string) => {
-    w(5, h); if (xd) w(102, '{ACAD_XDICTIONARY', 360, xd, 102, '}'); if (by) w(102, '{ACAD_REACTORS', 330, by, 102, '}');
+    const gs = grpOf.get(e); gs?.forEach(g => g.hs.push(h));
+    w(5, h); if (xd) w(102, '{ACAD_XDICTIONARY', 360, xd, 102, '}'); if (by || gs) w(102, '{ACAD_REACTORS', ...(by ? [330, by] : []), ...(gs ?? []).flatMap(g => [330, g.h]), 102, '}');
     w(330, owner, 100, 'AcDbEntity'); if (sheet) w(67, 1, 410, esc(sheet));
     w(8, nameOf(e.layer));
     if (e.ltype) w(6, e.ltype === 'BYBLOCK' ? 'ByBlock' : nameOf(e.ltype));
@@ -873,21 +895,23 @@ export function writeDxf(doc: Doc): string {
     if (Math.abs(e.h - textH(s)) > 1e-9 * e.h) put(140, 'r', e.h / k);
     if (e.dec !== decOf(s, e.kind)) put(e.kind === 'angular' && s.adec >= 0 ? 179 : 271, 'i', e.dec);
     if ((e.st ?? std).name !== (s.st ?? std).name) put(340, 'y', styleH(e.st));
-    if (e.kind !== 'angular' && Math.abs((e.lf ?? 1) - (s.lfac > 0 ? s.lfac : (e as DimS & Props).sp ? -s.lfac : 1)) > 1e-12) put(144, 'r', e.lf ?? 1);
+    if ((e.kind !== 'angular' || e.arc) && Math.abs((e.lf ?? 1) - (s.lfac > 0 ? s.lfac : (e as DimS & Props).sp ? -s.lfac : 1)) > 1e-12) put(144, 'r', e.lf ?? 1);
     if (x.length) w(1001, 'ACAD', 1000, 'DSTYLE', 1002, '{', ...x, 1002, '}');
   };
   function dimension(e: DimS, p: Props, owner: string) {
         const g = dimGeo(e), k = e.kind;
         w(0, 'DIMENSION'); common(p, owner); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
-        xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.text.p);
+        xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.at);
         const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
-        w(70, 32 + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);
-        if (e.text) w(1, esc(e.text));
+        w(70, (e.tp ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);
+        if (e.arc) w(1, esc(g.text.s).replaceAll(ARC_SIGN, `{\\fSegoe UI Symbol|b0|i0|c0|p0;${esc(ARC_SIGN)}}`)); else if (e.text) w(1, esc(e.text));
+        if (e.ta !== undefined) w(53, f(e.ta * R || 360));
         w(3, esc(e.ds ? (childDim(e) ? parentName(e.ds.name) : e.ds.name) : styleName(e)));
         if (k === 'ordinate') { if (!isY && Math.sin(along) > 1e-9) w(51, f(-along * R)); w(100, 'AcDbOrdinateDimension'); xy(13, e.p1); xy(14, e.p2); return dimXd(e); }
         if (k === 'angular') { w(100, 'AcDb3PointAngularDimension'); xy(13, e.p1); xy(14, e.p2); xy(15, e.p4!); return dimXd(e); }
         if (k === 'radius' || k === 'diameter') { w(100, k === 'radius' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); xy(15, e.p2); w(40, '0.0'); return dimXd(e); }
         w(100, 'AcDbAlignedDimension'); xy(13, e.p1); xy(14, e.p2);
+        if (e.ob !== undefined) w(52, f(e.ob * R || 180));
         if (k === 'linear') w(50, f(e.rot * R), 100, 'AcDbRotatedDimension');
         dimXd(e);
   }
@@ -956,7 +980,8 @@ export function writeDxf(doc: Doc): string {
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'OBJECTS', 0, 'DICTIONARY', 5, root, 330, 0, 100, 'AcDbDictionary', 281, 1, 3, 'ACAD_GROUP', 350, grp, ...(plain ? [] : [3, 'ACAD_LAYOUT', 350, layDict]), 3, 'ACAD_MLEADERSTYLE', 350, mlDict, 3, 'ACAD_PLOTSTYLENAME', 350, plotDict, ...(extra?.entries ?? []),
     0, 'DICTIONARY', 5, mlDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Standard', 350, mlStyle,
     0, 'MLEADERSTYLE', 5, mlStyle, 330, mlDict, 100, 'AcDbMLeaderStyle', 179, 2, 170, 2, 171, 1, 172, 0, 90, 2, 40, '0.0', 41, '0.0', 173, 1, 91, BY_BLOCK, 340, byBlock, 92, -2, 290, 1, 42, '2.0', 291, 1, 43, '8.0', 3, 'Standard', 44, '4.0', 300, '', 342, styleH(), 174, 1, 178, 1, 175, 1, 176, 0, 93, BY_BLOCK, 45, '4.0', 292, 0, 297, 0, 46, '4.0', 94, BY_BLOCK, 47, '1.0', 49, '1.0', 140, '1.0', 293, 1, 141, '0.0', 294, 1, 177, 0, 142, '1.0', 295, 0, 296, 0, 143, '3.75', 271, 0, 272, 9, 273, 9, 298, 0,
-    0, 'DICTIONARY', 5, grp, 330, root, 100, 'AcDbDictionary', 281, 1,
+    0, 'DICTIONARY', 5, grp, 330, root, 100, 'AcDbDictionary', 281, 1, ...grpOut.flatMap(o => [3, esc(o.g.name), 350, o.h]),
+    ...grpOut.flatMap(o => [0, 'GROUP', 5, o.h, 102, '{ACAD_REACTORS', 330, grp, 102, '}', 330, grp, 100, 'AcDbGroup', 300, esc(o.g.desc ?? ''), 70, o.g.anon ? 1 : 0, 71, o.g.off ? 0 : 1, ...o.hs.flatMap(h => [340, h])]),
     0, 'ACDBDICTIONARYWDFLT', 5, plotDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Normal', 350, plotNormal, 100, 'AcDbDictionaryWithDefault', 340, plotNormal,
     0, 'ACDBPLACEHOLDER', 5, plotNormal, 330, plotDict);
   if (!plain) {

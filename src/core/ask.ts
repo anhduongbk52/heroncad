@@ -39,8 +39,12 @@ export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.
 export function swap(h: Runner, e: Entity, parts: Shape[]) {
   if (!parts.length) return h.doc.remove(e.id);
   h.doc.replace(e.id, parts[0]);
-  parts.slice(1).forEach(p => h.doc.add(p, strip(e)));
+  h.doc.joinGroups(e.id, parts.slice(1).map(p => h.doc.add(p, strip(e))));
 }
+/** Những gì ERASE vừa xóa, cho OOPS. */
+export const erased = new WeakMap<object, Entity[]>();
+/** Chép es theo phép biến đổi m; nhóm được chép theo. */
+export function clone(h: Runner, es: Entity[], m: O.Mat): number[] { const to = es.map(e => h.doc.add(O.transform(e as Shape, m), strip(e))); h.doc.regroup(es.map(e => e.id), to); return to; }
 export const num = (v: number) => String(Number(v.toFixed(4)));
 
 export function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; }

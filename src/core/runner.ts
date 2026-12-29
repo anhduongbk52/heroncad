@@ -148,7 +148,7 @@ export class Runner {
       if (r.opts && up in r.opts) return this.step({ opt: up });
       if (up === 'ALL') { for (const e of this.doc.list()) if (this.doc.isEditable(e)) this.sel.add(e.id); return this.selected(); }
       const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
-      if (up === 'L') { const e = this.doc.visible().filter(e => this.doc.isEditable(e)).at(-1); if (e) this.sel.add(e.id); return this.selected(); }
+      if (up === 'L') { const e = this.doc.visible().filter(e => this.doc.isEditable(e)).at(-1); if (e) this.kin(e.id).forEach(i => this.sel.add(i)); return this.selected(); }
       if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
       return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước).'), true);
     }
@@ -170,6 +170,15 @@ export class Runner {
     }
     if (n !== null && r.num) return this.step({ num: n });
     this.log(tr`Giá trị "${s}" không hợp lệ.`, true);
+  }
+
+  /** PICKSTYLE: bấm một đối tượng thì chọn cả nhóm chứa nó. solo tạm tắt việc đó khi sửa chính nhóm. */
+  static groupPick = true;
+  solo = false;
+  /** id cùng những đối tượng phải được chọn chung với nó. */
+  kin(id: number): number[] {
+    if (!Runner.groupPick || this.solo) return [id];
+    return [id, ...this.doc.groupsOf(id).filter(g => !g.off).flatMap(g => g.ids).filter(i => { const e = this.doc.get(i)!; return this.doc.isEditable(e) && (e.sp ?? 0) === this.doc.space; })];
   }
 
   /** Đối tượng gần q nhất trong dung sai. */

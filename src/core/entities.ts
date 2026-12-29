@@ -40,7 +40,7 @@ export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy:
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
 export type { SplineS, LeadS, ViewportS };
 export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
 export type Entity = Shape & Props & { id: number };
@@ -158,6 +158,7 @@ export function textCorners(t: TextS): Pt[] {
 export const readable = (a: number) => { const n = norm(a); return n > Math.PI / 2 + 1e-6 && n <= Math.PI * 1.5 + 1e-6 ? n - Math.PI : n > Math.PI ? n - TAU : n; };
 
 export function dimValue(d: DimS): number {
+  if (d.arc) return (d.lf ?? 1) * dist(d.p4!, d.p1) * dimArc(d).sw;
   if (d.kind === 'angular') return (dimArc(d).sw * 180) / Math.PI;
   const k = d.lf ?? 1;
   if (d.kind === 'linear') return k * Math.abs(dot(sub(d.p2, d.p1), polar(pt(0, 0), 1, d.rot)));

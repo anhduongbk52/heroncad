@@ -26,8 +26,10 @@ export const LTYPES: Record<string, number[]> = {
   CONTINUOUS: [], DASHED: [12, -6], HIDDEN: [6, -3], CENTER: [30, -6, 6, -6], PHANTOM: [30, -6, 6, -6, 6, -6], DOT: [0, -5],
 };
 
-interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[] }
+interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
+interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[] }
+/** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
+export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
 interface Index { es: (Entity | undefined)[]; at: Map<number, number>; b: Float64Array; last: number }
 interface Space { list: Entity[] | null; ix: Index | null }
@@ -48,7 +50,7 @@ export class Doc {
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()] };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [] };
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
   modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
@@ -108,14 +110,68 @@ export class Doc {
   /** Khung nhìn dưới điểm p của tờ giấy; khung nhỏ hơn được ưu tiên. */
   portAt(p: { x: number; y: number }, tab = this.tab): Vp | undefined { return this.viewports(tab).filter(e => !e.off && inBox(vpBox(e), p)).sort((a, b) => a.w * a.h - b.w * b.h)[0]; }
   get(id: number) { return this.ents.get(id); }
+  // ---------- Nhóm ----------
+  private live: { v: number; gs: Group[]; of: Map<number, Group[]> } | null = null;
+  private grp() {
+    if (this.live?.v !== this.version) {
+      const of = new Map<number, Group[]>(), gs = this.st.groups.map(g => ({ ...g, ids: g.ids.filter(i => this.ents.has(i)) })).filter(g => g.ids.length);
+      for (const g of gs) for (const i of g.ids) { const l = of.get(i); if (l) l.push(g); else of.set(i, [g]); }
+      this.live = { v: this.version, gs, of };
+    }
+    return this.live!;
+  }
+  /** Các nhóm còn đối tượng. */
+  get groups(): readonly Group[] { return this.grp().gs; }
+  groupsOf(id: number): readonly Group[] { return this.grp().of.get(id) ?? []; }
+  group(name: string) { return this.groups.find(g => same(g.name, name)); }
+  setGroups(gs: Group[]) { this.setState({ groups: gs }); }
+  /** Tạo nhóm; không có tên thì đặt tên ẩn danh *A1, *A2... như AutoCAD. */
+  addGroup(ids: number[], name = '', more: Partial<Group> = {}): string {
+    const gs = this.groups; let i = 1;
+    if (!name) while (gs.some(g => same(g.name, `*A${i}`))) i++;
+    const g: Group = { ...more, name: name || `*A${i}`, ids: [...new Set(ids)] }; if (name) delete g.anon; else g.anon = true;
+    this.setGroups([...gs, g]); return g.name;
+  }
+  /** from được chép thành to: nhóm nào có đủ mọi đối tượng trong đó thì bản chép cũng thành nhóm. src: bản vẽ nguồn. */
+  regroup(from: readonly number[], to: readonly number[], src: Doc = this) {
+    if (!src.groups.length) return;
+    const m = new Map(from.map((a, i) => [a, to[i]]));
+    for (const g of [...src.groups]) if (g.ids.every(i => m.has(i))) { const { name, ids, ...more } = g; this.addGroup(ids.map(i => m.get(i)!), src !== this && !g.anon && !this.group(name) ? name : '', more); }
+  }
+  /** Mảnh cắt ra từ id nằm cùng nhóm với nó. */
+  joinGroups(id: number, more: number[]) { if (more.length && this.groupsOf(id).length) this.setGroups(this.st.groups.map(g => (g.ids.includes(id) ? { ...g, ids: [...g.ids, ...more] } : g))); }
+  private renumber(m: Map<number, number>) {
+    if (this.hidden.size) this.hidden = new Set([...this.hidden].map(i => m.get(i) ?? i));
+    if (this.st.groups.some(g => g.ids.some(i => m.has(i)))) this.setState({ groups: this.st.groups.map(g => ({ ...g, ids: g.ids.map(i => m.get(i) ?? i) })) });
+  }
+  // ---------- Ẩn tạm ----------
+  /** Đối tượng đang ẩn tạm (HIDEOBJECTS); không ghi vào file. */
+  hidden: ReadonlySet<number> = new Set();
+  private veil: { v: number; src: unknown; es: (Entity | undefined)[] } | null = null;
+  setHidden(ids: Iterable<number>) { this.hidden = new Set(ids); this.version++; }
+  /** Trả lại những đối tượng vừa bị xóa, giữ id cũ. */
+  revive(es: Entity[]): Entity[] { const back = es.filter(e => !this.ents.has(e.id)); this.run(() => back.forEach(e => this.put(e.id, e))); return back; }
+  /** Trả thiết lập layer về trước lần đổi gần nhất; false nếu không còn gì để trả. */
+  layerBack(): boolean {
+    const names = (s: State) => s.layers.map(l => l.name).sort().join('\n');
+    for (let i = this.undos.length - 1; i >= 0; i--) {
+      const t = this.undos[i], [a, b] = t.state;
+      if (t.lp !== undefined) { i = Math.min(i, t.lp); continue; }
+      if (names(a) !== names(this.st)) { if (names(a) !== names(b)) return false; continue; }
+      if (a.layers === b.layers && a.current === b.current) continue;
+      this.run(() => { this.setState({ layers: a.layers, current: a.current }); this.tx!.lp = i; }); return true;
+    }
+    return false;
+  }
+  renameBlock(old: string, name: string) { this.mapDefs(d => (same(d.name, old) ? { ...d, name } : null)); }
   layer(name: string) { return this.st.layers.find(l => l.name === name) ?? this.st.layers[0]; }
   /** Layer có hiện ở không gian đang làm việc không, kể cả bị ẩn riêng trong khung nhìn. */
   private shown(k = this.space) { const f = k ? undefined : this.port?.frz; return new Map(this.st.layers.map(l => [l.name, isOn(l) && !f?.includes(l.name)])); }
-  isVisible = (e: Entity) => isOn(this.layer(e.layer));
-  isEditable = (e: Entity) => { const l = this.layer(e.layer); return isOn(l) && !l.locked && !(this.vp && this.port?.frz?.includes(l.name)); };
+  isVisible = (e: Entity) => isOn(this.layer(e.layer)) && !this.hidden.has(e.id);
+  isEditable = (e: Entity) => { const l = this.layer(e.layer); return isOn(l) && !l.locked && !this.hidden.has(e.id) && !(this.vp && this.port?.frz?.includes(l.name)); };
   visible(k = this.space) {
     const m = this.shown(k);
-    return this.list(k).filter(e => m.get(e.layer) ?? true);
+    return this.list(k).filter(e => (m.get(e.layer) ?? true) && !this.hidden.has(e.id));
   }
   private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
   private index(k: number): Index {
@@ -124,11 +180,15 @@ export class Doc {
     return s.ix;
   }
   /** Đối tượng của không gian k theo thứ tự vẽ; chỗ đã xóa là undefined. Mảng được sửa tại chỗ khi bản vẽ đổi. */
-  slots(k = this.space): readonly (Entity | undefined)[] { return this.index(k).es; }
+  slots(k = this.space): readonly (Entity | undefined)[] {
+    const src = this.index(k).es; if (!this.hidden.size) return src;
+    if (this.veil?.v !== this.version || this.veil.src !== src) this.veil = { v: this.version, src, es: src.map(e => (e && this.hidden.has(e.id) ? undefined : e)) };
+    return this.veil.es;
+  }
   /** Duyệt theo thứ tự vẽ các đối tượng đang hiện có khung bao chạm b (nới thêm tol); size là cạnh dài của khung bao. */
   scan(b: Box, tol: number, f: (e: Entity, size: number) => void, k0 = this.space, on = this.shown(k0)) {
     const { es, b: v } = this.index(k0), x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
-    for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if (on.get(e.layer) ?? true) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
+    for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if ((on.get(e.layer) ?? true) && !this.hidden.has(e.id)) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
   }
   near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
   colorOf(e: Props): Color { return e.color || this.layer(e.cl ?? e.layer).color; }
@@ -305,13 +365,13 @@ export class Doc {
       const move = (e: Entity, id: number) => { this.put(id, { ...e, id }); return id; };
       if (where === 'front' || where === 'back') {
         moved.forEach(e => this.put(e.id, undefined));
-        if (where === 'front') return moved.map(e => move(e, this.nextId++));
-        this.lowId -= moved.length;
-        return moved.map((e, i) => move(e, this.lowId + i));
+        if (where === 'back') this.lowId -= moved.length;
+        const out = moved.map((e, i) => move(e, where === 'front' ? this.nextId++ : this.lowId + i));
+        this.renumber(new Map(moved.map((e, i) => [e.id, out[i]]))); return out;
       }
       const old = this.list(), seq = old.filter(e => !set.has(e.id)), slots = old.map(e => e.id), out: number[] = [];
       seq.splice(seq.findIndex(e => e.id === ref) + (where === 'above' ? 1 : 0), 0, ...moved);
-      seq.forEach((e, i) => { if (set.has(e.id)) out.push(slots[i]); if (e.id !== slots[i]) move(e, slots[i]); });
+      seq.forEach((e, i) => { if (set.has(e.id)) out.push(slots[i]); if (e.id !== slots[i]) move(e, slots[i]); }); this.renumber(new Map(seq.map((e, i) => [e.id, slots[i]])));
       return out;
     });
   }
@@ -418,7 +478,7 @@ export class Doc {
   }
   /** Kích thước đặt trên giấy, đo hình thấy qua một khung nhìn: nhân ngược tỷ lệ để ra số đo thật. */
   lens<T extends Shape>(s: T): T {
-    if (s.type !== 'dim' || s.lf !== undefined || !this.space || s.kind === 'angular') return s;
+    if (s.type !== 'dim' || s.lf !== undefined || !this.space || (s.kind === 'angular' && !s.arc)) return s;
     const v = this.portAt(s.p1), w = v && inBox(vpBox(v), s.p2) ? v : undefined;
     return w && Math.abs(w.k - 1) > 1e-12 ? { ...s, lf: 1 / w.k } : s;
   }
@@ -445,7 +505,7 @@ export class Doc {
   updateLayout(id: number, p: Partial<Layout>) { this.setState({ layouts: this.st.layouts.map(l => (l.id === id ? { ...l, ...p, id } : l)) }); }
   /** Chép layout kèm mọi đối tượng trên đó. */
   copyLayout(id: number, name: string): number {
-    return this.run(() => { const l = this.st.layouts.find(l => l.id === id)!, n = this.addLayout(name, l); for (const e of this.list(id)) { const k = this.nextId++; this.put(k, { ...e, id: k, sp: n }); } return n; });
+    return this.run(() => { const l = this.st.layouts.find(l => l.id === id)!, n = this.addLayout(name, l); const es = this.list(id); const to = es.map(e => { const k = this.nextId++; this.put(k, { ...e, id: k, sp: n }); return k; }); this.regroup(es.map(e => e.id), to); return n; });
   }
   /** Luôn còn ít nhất một layout. */
   removeLayout(id: number) {

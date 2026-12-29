@@ -8,7 +8,7 @@ import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { cutSpline, fitSpline, mkSpline, movePoint } from './spline';
-import { FAR, uTol, xline, edges, Shape, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, inWindow } from './entities';
+import { FAR, uTol, xline, edges, Shape, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, inWindow, readable, DimS } from './entities';
 
 import { flipW, scaleW, wid, widAt } from './width';
 import { hatchSegs } from './hatch';
@@ -105,7 +105,7 @@ export function transform(e: Shape, m: Mat): Shape {
     }
     case 'viewport': return mapVp(e, M(e.c), k, ang(applyV(m, pt(1, 0))), flip);
     case 'leader': return mapLead(e, M, u => applyV(m, u), k, e.text && transform(e.text, m));
-    case 'dim': return { ...e, p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: norm(ang(applyV(m, polar(pt(0, 0), 1, e.rot)))) };
+    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }) }; }
   }
 }
 
@@ -138,7 +138,7 @@ export function subCurve(e: Shape, u0: number, u1: number): Shape {
 }
 
 /** Tham số các giao điểm của e với các đối tượng cắt, đã sắp xếp và bỏ trùng. */
-function cutsOf(e: Shape, cutters: Shape[]): number[] {
+export function cutsOf(e: Shape, cutters: Shape[]): number[] {
   const us: number[] = [], ps = prims(e), n = ps.length;
   const qs = cutters.flatMap(edges);
   ps.forEach((p, i) => { for (const q of qs) for (const x of intersect(p, q)) { const s = onPrim(p, x); if (s !== null) us.push(i + s); } });
@@ -375,7 +375,7 @@ export function stretch(e: Shape, b: Box, d: Pt): Shape {
   switch (e.type) {
     case 'line': return { ...e, a: mv(e.a), b: mv(e.b) };
     case 'poly': return { ...e, v: e.v.map(mv) };
-    case 'dim': if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : inBox(b, e.p1) && inBox(b, e.p2) ? add(e.p3, d) : mv(e.p3) };
+    case 'dim': if (e.tp) { const all = inBox(b, e.p1) && inBox(b, e.p2), tp = all || (e.kind === 'angular' && inBox(b, e.p3)) || inBox(b, e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : inBox(b, e.p1) && inBox(b, e.p2) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': return inWindow(e, b, false) ? transform(e, translate(d)) : e;
     case 'text': case 'point': return { ...e, p: mv(e.p) };
     case 'viewport': return e.clip ? (inBox(b, e.c) ? transform(e, translate(d)) : e) : (() => { const g = vpGrips(e).slice(0, 4), hit = g.map(p => inBox(b, p)); if (hit.every(x => x)) return transform(e, translate(d)); const i = hit.indexOf(true); if (i < 0) return e; const two = (j: number) => hit[(i + j) % 4], side = two(1) ? i : two(3) ? (i + 3) % 4 : -1, q = g[side < 0 ? i : side], v = side < 0 ? d : side % 2 ? pt(d.x, 0) : pt(0, d.y); return moveVpGrip(e, side < 0 ? i : side, add(q, v)); })();
@@ -388,6 +388,18 @@ export function stretch(e: Shape, b: Box, d: Pt): Shape {
   }
 }
 
+const freeText = (e: DimS) => e.kind === 'linear' || e.kind === 'aligned' || e.kind === 'angular';
+/** Phần dời của đường kích thước khi điểm đặt tới p: chỉ tính theo phương vuông góc với nó. */
+const dimPerp = (e: DimS) => perp(e.kind === 'linear' ? polar(pt(0, 0), 1, e.rot) : unit(sub(e.p2, e.p1)));
+const dimFollow = (e: DimS, p: Pt): Pt => { if (e.kind === 'angular') { const r = dist(e.p4!, e.p3); return r > 1e-9 ? add(e.p4!, mul(sub(e.tp!, e.p4!), dist(e.p4!, p) / r)) : e.tp!; } const n = dimPerp(e); return add(e.tp!, mul(n, dot(sub(p, e.p3), n))); };
+/** Kéo chữ kích thước tới p. Như AutoCAD: DIMTMOVE = 0 thì đường kích thước đi theo chữ, khác 0 thì chỉ chữ đi. */
+export function moveDimText(e: DimS, p: Pt): DimS {
+  if (!freeText(e)) return { ...e, p3: p };
+  if ((e.ov?.tmove ?? e.ds?.tmove ?? 0) > 0) return { ...e, tp: p };
+  const at = dimGeo(e).at;
+  if (e.kind === 'angular') { const r = dist(e.p4!, e.p3) + dist(e.p4!, p) - dist(e.p4!, at); return r > 1e-9 ? { ...e, tp: p, p3: add(e.p4!, mul(unit(sub(e.p3, e.p4!)), r)) } : { ...e, tp: p }; }
+  const n = dimPerp(e); return { ...e, tp: p, p3: add(e.p3, mul(n, dot(sub(p, at), n))) };
+}
 /** Điểm nắm (grip) của đối tượng. */
 export function grips(e: Shape): Pt[] {
   switch (e.type) {
@@ -396,7 +408,7 @@ export function grips(e: Shape): Pt[] {
     case 'arc': return [e.c, ...[0, 0.5, 1].map(s => primAt(prims(e)[0], s))];
     case 'ellipse': { const n = mul(perp(e.mj), e.ratio); return [e.c, add(e.c, e.mj), sub(e.c, e.mj), add(e.c, n), sub(e.c, n)]; }
     case 'poly': return e.v.map(v => pt(v.x, v.y));
-    case 'dim': return e.kind === 'ordinate' ? [e.p1, e.p2] : [e.p1, e.p2, e.p3, ...(e.p4 ? [e.p4] : [])];
+    case 'dim': return e.kind === 'ordinate' ? [e.p1, e.p2] : [e.p1, e.p2, e.p3, ...(e.p4 ? [e.p4] : []), ...(freeText(e) ? [dimGeo(e).at] : [])];
     case 'hatch': return [];
     case 'leader': return leadGrips(e);
     case 'viewport': return vpGrips(e);
@@ -428,7 +440,7 @@ export function moveGrip(e: Shape, i: number, p: Pt): Shape {
     case 'viewport': return moveVpGrip(e, i, p);
     case 'spline': return movePoint(e, i, p);
     case 'insert': return i && e.def.tab ? moveTabGrip(e, i, p) : transform(e, translate(sub(p, e.p)));
-    case 'dim': return { ...e, [['p1', 'p2', 'p3', 'p4'][i]]: p };
+    case 'dim': return freeText(e) && i === (e.p4 ? 4 : 3) ? moveDimText(e, p) : { ...e, [['p1', 'p2', 'p3', 'p4'][i]]: p, ...(i === 2 && e.tp && { tp: dimFollow(e, p) }) };
     default: return { ...e, p };
   }
 }

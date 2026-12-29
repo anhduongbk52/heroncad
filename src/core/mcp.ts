@@ -49,7 +49,7 @@ function colorOf(v: unknown): Color | undefined {
 const HA = ['left', 'center', 'right'] as const, VA = ['baseline', 'bottom', 'middle', 'top'] as const;
 const vs = (v: Vtx[]) => v.map(p => (p.b ? [...P(p), r6(p.b)] : P(p)));
 export function toJson(e: Entity, d?: Doc): J {
-  const o: J = { id: e.id, type: e.type === 'poly' ? 'polyline' : e.type, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }) };
+  const o: J = { id: e.id, type: e.type === 'poly' ? 'polyline' : e.type, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
   switch (e.type) {
     case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(curveLen(e)) };
     case 'circle': return { ...o, center: P(e.c), radius: r6(e.r) };
@@ -60,7 +60,7 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'xline': return { ...o, at: P(e.p), direction: P(e.u), ray: e.ray };
     case 'point': return { ...o, at: P(e.p) };
     case 'text': return { ...o, at: P(e.p), text: e.s, height: r6(e.h), rotation: D(e.rot), align: HA[e.ha], valign: VA[e.va], ...(e.tag && { tag: e.tag }) };
-    case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.ds && { style: e.ds.name }), ...(e.text && { text: e.text }) };
+    case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), ...(e.arc && { arcLength: true }), ...(e.tp && { textAt: P(e.tp) }), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.ds && { style: e.ds.name }), ...(e.text && { text: e.text }) };
     case 'viewport': return { ...o, center: P(e.c), width: r6(e.w), height: r6(e.h), viewCenter: P(e.vc), scale: r6(e.k), ...(e.lock && { locked: true }), ...(e.off && { off: true }), ...(e.frz?.length && { frozenLayers: e.frz }) };
     case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
     case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle) };

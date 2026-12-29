@@ -128,7 +128,7 @@ function paint() {
   } else if (req?.kind === 'pick') {
     const e = h.hit(view.toW(m), cfg.pickbox / view.scale);
     if (e) { if (req.preview) view.highlight(oc, req.preview(e.id, view.toW(m), shift), view.theme.cut, 3); else view.highlight(oc, [e], view.theme.sel, 2); }
-  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = h.hit(view.toW(m), cfg.pickbox / view.scale); if (e && !h.sel.has(e.id)) view.highlight(oc, [e], view.theme.hover, 2); }
+  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = h.hit(view.toW(m), cfg.pickbox / view.scale); if (e && !h.sel.has(e.id)) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.doc.get(i)!), view.theme.hover, 2); }
   if (boxFrom) selBox(boxFrom, m, m.x < boxFrom.x);
   if (req?.kind === 'point' && tracker.ends.length) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of tracker.ends) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
   if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); oc.beginPath(); for (const g of snap.guides) view.trace(oc, g); oc.stroke(); oc.setLineDash([]); }
@@ -246,7 +246,7 @@ over.addEventListener('pointerdown', e => {
   }
   const x = h.hit(w, tol);
   if (x) {
-    if (e.shiftKey && (cfg.pickAdd || h.sel.has(x.id))) h.sel.delete(x.id); else { if (!cfg.pickAdd && !e.shiftKey) h.sel.clear(); h.sel.add(x.id); }
+    if (e.shiftKey && (cfg.pickAdd || h.sel.has(x.id))) h.kin(x.id).forEach(i => h.sel.delete(i)); else { if (!cfg.pickAdd && !e.shiftKey) h.sel.clear(); h.kin(x.id).forEach(i => h.sel.add(i)); }
     h.selected(); return;
   }
   boxFrom = downAt = mouse; draw();
@@ -262,7 +262,7 @@ function endBox(withShift: boolean) {
   if (!cfg.pickAdd && !withShift) h.sel.clear();
   const crossing = mouse.x < boxFrom.x, b = boxOf([view.toW(boxFrom), view.toW(mouse)]);
   boxFrom = downAt = null;
-  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) for (const e of h.doc.near(b)) if (h.doc.isEditable(e) && inWindow(e, b, crossing)) { if (remove) h.sel.delete(e.id); else h.sel.add(e.id); }
+  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) for (const e of h.doc.near(b)) if (h.doc.isEditable(e) && inWindow(e, b, crossing)) for (const i of h.kin(e.id)) { if (remove) h.sel.delete(i); else h.sel.add(i); }
   h.selected();
 }
 over.addEventListener('contextmenu', e => {
@@ -277,7 +277,7 @@ function placeMenu(p: Pt) { onceBox.hidden = false; onceBox.style.left = Math.ma
 /** Menu chuột phải khi không có lệnh. */
 function quickMenu(p: Pt) {
   const last = h.lastCmd && h.find(h.lastCmd), item = (n: string, l?: string) => { const c = h.find(n)!; return el('button', { type: 'button', onclick: () => go(c) }, l ?? c.label, el('kbd', {}, c.key || c.aliases[0] || '')); };
-  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr')] : []),
+  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr'), item('GROUP'), ...([...h.sel].some(i => h.doc.groupsOf(i).length) ? [item('UNGROUP')] : []), ...['ISOLATEOBJECTS', 'HIDEOBJECTS'].map(n => item(n)), el('hr')] : []), ...(h.doc.hidden.size ? [item('UNISOLATEOBJECTS'), el('hr')] : []),
     ...['CUTCLIP', 'COPYCLIP', 'COPYBASE', 'PASTECLIP'].map(n => item(n)), el('hr'), ...['ZOOMEXTENTS', 'ZOOM', 'PAN', 'QSELECT'].map(n => item(n)), el('hr'), item('OPTIONS'));
   placeMenu(p);
 }
@@ -652,7 +652,7 @@ h.register([
   act('NEW', tr('Bản vẽ mới'), 'Ctrl+N', newDoc, ['QNEW']),
   act('CLOSE', tr('Đóng bản vẽ'), 'Ctrl+F4', () => { closeTab(cur); }), act('CLOSEALL', tr('Đóng mọi bản vẽ'), '', () => { closeAll(); }),
   act('OPEN', tr('Mở DWG, DXF...'), 'Ctrl+O', open), act('SAVE', tr('Lưu'), 'Ctrl+S', () => save(), ['QSAVE']), act('SAVEAS', tr('Lưu thành...'), 'Ctrl+Shift+S', () => save(true)),
-  act('PLOT', tr('In / xuất PDF...'), 'Ctrl+P', plotCmd, ['PRINT', 'PDF']),
+  act('PLOT', tr('In / xuất PDF...'), 'Ctrl+P', plotCmd, ['PRINT', 'PDF', 'EXPORTPDF']),
   act('PAGESETUP', tr('Thiết lập trang...'), '', () => { const l = h.doc.layout; if (l) pageSetup(h, l, () => { refresh(); extents(); }); else h.log(tr('Lệnh này dùng trong layout. Hãy bấm tab Layout1 ở dưới màn hình trước.'), true); }, ['PSETUP']),
   act('KHUNGTEN', tr('Khung tên...'), '', () => frameDialog(h, o => { h.sel.clear(); h.exec(h.find('KHUNGTEN')!, frameCmd(h, o)); refresh(); }), ['KT', 'TITLEBLOCK'], tr('Vẽ')),
   act('UNDO', tr('Hoàn tác'), 'Ctrl+Z', () => h.undo(), ['U'], tr('Sửa')), act('REDO', tr('Làm lại'), 'Ctrl+Y', () => h.redo(), [], tr('Sửa')),

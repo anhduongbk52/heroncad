@@ -18,7 +18,7 @@ export function extract(d: Doc, es: Entity[]): Doc {
   const n = new Doc();
   Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = d.styles; n.dimStyles = d.dimStyles; n.dimStyle = d.dimStyle; n.dimOver = d.dimOver; n.tabStyles = [...d.tabStyles]; n.tabStyle = d.tabStyle;
   for (const l of d.layers) if (l.name === '0') n.updateLayer('0', l); else n.addLayer(l);
-  copyAll(n, es.filter(e => e.type !== 'viewport'));
+  { const own = es.filter(e => e.type !== 'viewport'); n.regroup(own.map(e => e.id), copyAll(n, own), d); }
   n.textStyle = d.textStyle;
   return n;
 }
@@ -56,7 +56,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); h.sel = new Set(c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw })) : copyAll(h.doc, es, T)); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw }) ) : copyAll(h.doc, es, T); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;

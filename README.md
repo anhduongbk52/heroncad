@@ -29,6 +29,9 @@ npm test       # tests
 - Select objects, then use the Layers and Properties panels on the Home tab, or right-click, to change their layer, color, lineweight or linetype. With nothing selected, the same boxes on the ribbon set the values for new objects.
 - The tabs on the right edge show or hide the Layers, Properties, Blocks and AI panels; when all are closed the drawing gets the full width. Ctrl+1 toggles Properties.
 - `MA` copies layer, color, linetype, lineweight, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
+- `G` (GROUP) groups objects, with or without a name: one click then selects the whole group, and copies form their own group. `UNGROUP`, `GROUPEDIT` and Ctrl+H (group selection on/off) work as in AutoCAD; groups are kept in DXF and DWG.
+- `HIDE` and `ISOLATE` hide objects temporarily, `UNISOLATE` shows them again; they are always saved.
+- Drag the grip on a dimension's text, or use DIMTEDIT, to move it.
 - The cursor changes with the current step: crosshair only for points, pickbox only for selecting objects, plus a symbol for the command (brush for `MA`, erase mark for `E`...).
 - With object snap or polar tracking, the crosshair stays with the mouse; the snap marker and preview show the point that will be used. Only grid snap (F9) makes the crosshair jump.
 - Each drawing is a tab below the ribbon: Ctrl+N new, Ctrl+O open one or more files, Ctrl+Tab next tab, Ctrl+F4 close. An unfinished command is kept while you visit another tab.
@@ -39,24 +42,24 @@ npm test       # tests
 
 | Group | Commands |
 |---|---|
-| Draw | L, PL (arcs by center, radius, direction, angle), C (T: tangent to 2 objects), A (center, end, angle, chord, direction, radius), REC (D: width then height, A: area, R: rotation, F: fillet, C: chamfer), POL, EL, PO, T, H (hatch), SPL (spline), XL (construction line), RAY, DO, REVCLOUD, BO, DIV, ME, TB (table: paste from Excel, double-click to edit) |
-| Blocks | B (create), I (insert), ATT (attributes), ED (edit values), X (explode), BE (edit a block, all inserts follow; BS saves, BC closes; double-clicking a block also works) |
+| Draw | L, PL (arcs by center, radius, direction, angle), C (T: tangent to 2 objects), A (center, end, angle, chord, direction, radius), REC (D: width then height, A: area, R: rotation, F: fillet, C: chamfer), POL, EL, PO, T, H (hatch), SPL (spline), XL (construction line), RAY, DO, REVCLOUD, BO, DIV, ME, TB (table: paste from Excel, double-click to edit), MLINE (ML, two parallel polylines, grouped), ADDSELECTED |
+| Blocks | B (create), I (insert), ATT (attributes), ED (edit values), X (explode), BE (edit a block, all inserts follow; BS saves, BC closes; double-clicking a block also works), BURST (explode, attribute values become text), ATTSYNC, RENAME |
 | Copy | CO (`A`: evenly spaced copies), NCOPY (copy objects nested in a block), Ctrl+C, COPYBASE (Ctrl+Shift+C, with base point), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, paste as block), PASTEORIG (original coordinates). Works between HeronCAD windows |
-| Modify | M, CO, RO, MI, SC, S, TR and EX (T: choose boundaries, F: fence, C: crossing, U: undo), O (E: erase source, L: layer, M: multiple), F and CHA (T: no trim, M: multiple, Shift: sharp corner), AR (R rectangular, PA path, PO polar), BR (the pick point is the first break point), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (edit hatch), DR (draw order) |
+| Modify | M, CO, RO, MI, SC, S, TR and EX (T: choose boundaries, F: fence, C: crossing, U: undo), O (E: erase source, L: layer, M: multiple), F and CHA (T: no trim, M: multiple, Shift: sharp corner), AR (R rectangular, PA path, PO polar), BR (the pick point is the first break point), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (edit hatch), DR (draw order), G (group), REVERSE, BLEND, BREAKATPOINT, EXTRIM (trim everything on one side), MOCORO, CHPROP, SETBYLAYER, OOPS, HATCHTOBACK, TEXTTOFRONT; text: TJUST, TXT2MTXT, TORIENT, TEXTFIT, TCOUNT, TCIRCLE |
 | Combine shapes | UNI (union), SU (subtract), IN (intersect), XOR (remove the common part). Inner loops become holes; the command reports the resulting area |
 | Drafting | NUMBER (increasing part numbers with leaders), BREAKLINE (break symbol), TEXTALONG (text along a curve or arc), LINETAN (tangent to two circles or from a point), STAR, BOUNDINGBOX |
 | Cut and divide | AX (trim or extend both ends to the nearest object), BREAKGAP (gap), CLIP (keep only what is inside a frame), SPLITEQUAL (split into separate pieces), ADDVERTEX, DELVERTEX |
 | Arrange and select | ALIGNOBJ (align edges, distribute), MR (move and rotate), SCALETEXT, SELCHAIN (chain of connected objects), INVERTSEL |
 | Calculate and count | MASSPROP (area, centroid, moments of inertia), SUMLENGTH (total length by layer), DISTOBJ (shortest distance), BLOCKLIST (count blocks into a table) |
-| Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (Dimension Style Manager), MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance) |
+| Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (Dimension Style Manager), MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance), DIMARC (arc length), DIMSPACE, DIMTEDIT, DIMEDIT, DIMOVERRIDE, DIMUPDATE |
 | Centers | DCE (center mark, per DIMCEN), CM (hole center lines), CL (center line between two edges) |
-| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYCUR (move objects to the current layer), LAYMRG (merge), LAYDEL (delete with its objects) |
+| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYERP (undo layer changes), COPYTOLAYER, LAYCUR (move objects to the current layer), LAYMRG (merge), LAYDEL (delete with its objects) |
 | Layouts | LAYOUT (LO) create, copy, rename, delete; MVIEW (MV) rectangular, polygonal, from object, 2/3/4 viewports, lock, on/off; VPSCALE scale; VPLAYER hide layers per viewport; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM accepts `1/50XP` |
 | Title block | TITLEBLOCK: border and title block, A4 to A0; select the frame and run it again, or double-click the frame, to edit. Plotting takes paper size and scale from the frame |
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |
 | Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
 | Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF |
-| Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE |
+| Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (calculator), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS |
 
 ## AI panel
 
