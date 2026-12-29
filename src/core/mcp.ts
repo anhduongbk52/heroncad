@@ -103,7 +103,7 @@ function tableJson(o: J, h: Runner): TableData {
 // ---------- Công cụ ----------
 /** Giá trị nhớ của lệnh (cỡ chữ, bán kính bo...) giữa các lần AI gọi, tách khỏi của người dùng. */
 let mem: Runner['mem'] | null = null;
-export interface Ctx { doc: Doc; /** Giá trị mặc định của người dùng, chỉ lấy lần đầu. */ mem?: Runner['mem'] }
+export interface Ctx { doc: Doc; /** Giá trị mặc định của người dùng, chỉ lấy lần đầu. */ mem?: Runner['mem']; /** Cho mã chạy trong ứng dụng: query trả hết, không chia trang. */ all?: boolean }
 function runner(c: Ctx) {
   const h = new Runner(c.doc), notes: { s: string; err: boolean }[] = [];
   h.register(COMMANDS);
@@ -183,9 +183,9 @@ function query(c: Ctx, a: J) {
   const n = (f: (e: Entity) => string) => es.reduce<Record<string, number>>((m, e) => { const k = f(e); m[k] = (m[k] ?? 0) + 1; return m; }, {}), b = boundsOf(es);
   const head = { total: es.length, byType: n(e => (e.type === 'poly' ? 'polyline' : e.type)), byLayer: n(e => e.layer), ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }) };
   if (a.summary === true) return head;
-  const from = Math.max(0, Math.floor(numOf(a, 'offset', 0))), lim = Math.min(1000, Math.max(1, Math.floor(numOf(a, 'limit', 100)))), out: J[] = [];
+  const from = Math.max(0, Math.floor(numOf(a, 'offset', 0))), lim = c.all ? (has(a, 'limit') ? Math.max(0, Math.floor(numOf(a, 'limit'))) : Infinity) : Math.min(1000, Math.max(1, Math.floor(numOf(a, 'limit', 100)))), out: J[] = [];
   let size = 0; // giữ kết quả vừa sức đọc của mô hình
-  for (const e of es.slice(from, from + lim)) { const j = toJson(e, d); size += JSON.stringify(j).length; if (out.length && size > 60000) break; out.push(j); }
+  for (const e of es.slice(from, from + lim)) { const j = toJson(e, d); size += JSON.stringify(j).length; if (!c.all && out.length && size > 60000) break; out.push(j); }
   return { ...head, entities: out, ...(from + out.length < es.length && { nextOffset: from + out.length }) };
 }
 /** Chạy lệnh như gõ ở dòng lệnh. Bước là chuỗi gõ vào, {"select": [id]}, {"pick": id, "at": [x, y]} hoặc {"point": [x, y]}. */

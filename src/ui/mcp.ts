@@ -7,6 +7,8 @@ import { sheetOf } from '../core/vport';
 import { PAPERS, plot, plotHtml, plotLayout, scaleText } from '../core/plot';
 import { THEMES, View } from './view';
 import { mcpOn } from './config';
+import { Script } from '../core/script';
+import { runCode } from './sandbox';
 
 export interface McpTab { id: number; doc: Doc; name: string; path?: string; dirty: boolean; current: boolean; /** Lệnh hoặc việc người dùng đang làm dở trên bản vẽ này. */ busy: string | null }
 export interface McpApp {
@@ -46,8 +48,19 @@ export async function handle(app: McpApp, name: string, a: Record<string, unknow
     app.log(tr`AI: xuất PDF ${a.path}.`);
     return { html: plotHtml(p, t.name), scale: scaleText(p.scale), clipped: p.clipped };
   }
-  if (t.busy && (name === 'heroncad_save' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
+  if (t.busy && (name === 'heroncad_save' || name === 'heroncad_code' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
   if (name === 'heroncad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(tr`AI: lưu ${to}.`); return { path: to }; }
+  if (name === 'heroncad_code') {
+    if (typeof a.code !== 'string' || !a.code.trim()) throw new McpError(tr('"code" phải là chuỗi.'));
+    const secs = a.seconds === undefined ? 30 : Number(a.seconds), title = String(a.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!(secs >= 1 && secs <= 120)) throw new McpError(tr('"seconds" phải từ 1 đến 120.'));
+    const s = new Script(t.doc, app.mem()), r = await runCode(a.code, s, secs), now = app.tabs().find(x => x.id === t.id);
+    if (!now || now.doc !== t.doc) throw new McpError(tr('Bản vẽ đã bị đóng trong lúc mã đang chạy.'));
+    if (now.busy && a.dry !== true) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${now.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
+    const v = t.doc.version, d = s.finish(a.dry === true);
+    if (t.doc.version !== v) { app.log(tr`AI: chạy mã${title ? ` "${title}"` : ''}${now.current ? '' : tr` ở ${t.name}`}. Ctrl+Z để hoàn tác.`); app.changed(now); }
+    return { result: r.result, ...(r.logs.length && { console: r.logs }), ...d };
+  }
   const c = CORE[name];
   if (!c) throw new McpError(tr`Không có công cụ ${name}.`);
   const v = t.doc.version;

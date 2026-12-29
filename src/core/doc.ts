@@ -27,6 +27,9 @@ interface Index { es: (Entity | undefined)[]; at: Map<number, number>; b: Float6
 interface Space { list: Entity[] | null; ix: Index | null }
 export type Vp = Entity & ViewportS;
 
+/** Thiết lập hiện hành, không nằm trong hoàn tác. */
+const NOW = ['tab', 'vp', 'color', 'ltype', 'textStyle', 'tabStyle'] as const;
+
 export class Doc {
   private ents = new Map<number, Entity>();
   private cache: Entity[] | null = null;
@@ -145,6 +148,35 @@ export class Doc {
   back(n: number) { const t = this.tx; while (t && t.log.length > n) { const [id, e] = t.log.pop()!; t.ents.get(id)![1] = e; this.write(id, e); } }
   /** Đang đọc file: chưa có gì để hoàn tác nên không ghi lại từng bước. settle() kết thúc việc này. */
   loading = false;
+  /** Đang giữa một lệnh. */
+  get inTx() { return !!this.tx; }
+  /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
+  fork(): Doc {
+    const d = new Doc();
+    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path;
+    d.ltypes = { ...this.ltypes }; d.styles = [...this.styles]; d.tabStyles = [...this.tabStyles];
+    for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
+    d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
+    return d;
+  }
+  private from: Partial<Record<(typeof NOW)[number], unknown>> = {};
+  /** Bản sao d khác bản này ở những đối tượng nào. */
+  compare(d: Doc) {
+    const added: number[] = [], changed: number[] = [], deleted: number[] = [];
+    for (const [id, e] of d.ents) { const o = this.ents.get(id); if (!o) added.push(id); else if (o !== e) changed.push(id); }
+    for (const id of this.ents.keys()) if (!d.ents.has(id)) deleted.push(id);
+    return { added, changed, deleted };
+  }
+  /** Nhập kết quả của bản sao thành một bước hoàn tác. Chỉ dùng khi bản này chưa đổi từ lúc fork(). */
+  absorb(d: Doc) {
+    const r = this.compare(d);
+    d.commit();
+    this.run(() => { for (const id of r.deleted) this.put(id, undefined); for (const id of [...r.changed, ...r.added]) this.put(id, d.ents.get(id)); if (this.st !== d.st) { this.st = d.st; this.version++; } });
+    this.nextId = d.nextId; this.lowId = d.lowId; this.nextLayout = d.nextLayout; this.modelPage = d.modelPage; this.ltypes = d.ltypes; this.styles = d.styles; this.tabStyles = d.tabStyles;
+    for (const k of NOW) if (d[k] !== d.from[k]) (this as unknown as Record<string, unknown>)[k] = d[k];
+    this.go(this.tab, this.vp);
+    return r;
+  }
   /** Gộp các thay đổi trong f thành một bước hoàn tác. */
   run<T>(f: () => T): T {
     if (this.loading) return f();
