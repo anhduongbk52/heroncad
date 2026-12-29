@@ -2,10 +2,11 @@
 import { tr } from './lang';
 import type { AttS, Entity, InsertS, Props, Shape, TextS } from './entities';
 import type { Pt } from './geom';
+import type { Tab } from './table';
 import { pt, mul } from './geom';
 import { Mat, compose, rotation, scaling, transform, translate } from './ops';
 
-export interface BlockDef { name: string; base: Pt; ents: Entity[]; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number } }
+export interface BlockDef { name: string; base: Pt; ents: Entity[]; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
 
 export const insertMat = (e: InsertS): Mat => compose(translate(e.p), compose(rotation(pt(0, 0), e.rot), compose(scaling(pt(0, 0), e.sx, e.sy), translate(mul(e.def.base, -1)))));
 

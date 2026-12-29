@@ -14,7 +14,10 @@ import { BlockDef } from '../core/blocks';
 import { askPt, isPt, select } from '../core/ask';
 import { tableCmd, tableOf } from '../core/table';
 import { tolCmd } from '../core/tol';
-import { tableDialog } from './table';
+import { tableDialog, tableStyleDialog } from './table';
+import { fieldDialog } from './field';
+import { fieldCmd, updateFields } from '../core/table';
+import { HOST, fldOf } from '../core/field';
 import { tolDialog } from './tol';
 import { filterDialog } from './qselect';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
@@ -278,6 +281,7 @@ over.addEventListener('dblclick', e => {
   else if (x.type === 'insert' && x.def.tol) go('TOLERANCE');
   else if (x.type === 'hatch') go('HATCHEDIT');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
+  else if (x.type === 'text' && fldOf(x)) go('FIELD');
   else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
 });
 over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) extents(); });
@@ -408,6 +412,7 @@ const stepTab = (d: number) => showTab(tabs[(tabs.indexOf(cur) + d + tabs.length
 /** Bản vẽ trống chưa đụng tới: mở file sẽ thay luôn nó, như AutoCAD. */
 const untouched = () => !file.src && !file.target && !host && !h.active && !h.doc.dirty && !h.doc.canUndo && !h.doc.list().length;
 function load(doc: Doc, f: FileRef, reuse = true) {
+  doc.path = f.target?.path ?? f.src ?? f.name; const clean = !doc.dirty; if (updateFields(doc, true).changed && clean) doc.settle();
   const at = doc.tab; doc.go(0); // file lưu khi đang mở layout: vẫn cần sẵn khung nhìn của tab Model
   if (reuse && untouched()) { h.doc = doc; view.blank(); h.sel.clear(); file = f; autoClean(cur); }
   else { const t = fresh(doc, f); tabs.splice(tabs.indexOf(cur) + 1, 0, t); showTab(t); }
@@ -493,7 +498,7 @@ async function reopen() {
 }
 /** Ghi một bản vẽ ra DXF hoặc DWG, hiện thông báo chờ khi phải đổi định dạng. */
 async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup) {
-  try { return await saveFile(() => writeDxf(doc), name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`) }); }
+  try { return await saveFile(p => { doc.path = p; updateFields(doc, true); return writeDxf(doc); }, name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`) }); }
   finally { wait(null); }
 }
 async function save(as = false): Promise<boolean> {
@@ -611,7 +616,7 @@ async function closeBlock() {
   }
   if (host) leaveBlock();
 }
-function plotCmd() { plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
+function plotCmd() { updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
 function pickPlotWindow() {
   h.cancel(true);
   const cmd = h.find('PLOT')!;
@@ -626,6 +631,7 @@ function pickPlotWindow() {
 }
 const act = (name: string, label: string, key: string, fn: () => void, aliases: string[] = [], group = tr('Tệp')): Command => ({ name, label, key, aliases, group, act: fn });
 h.register(COMMANDS);
+HOST.user = (window as { desktop?: { user?: string } }).desktop?.user ?? '';
 h.register([
   act('NEW', tr('Bản vẽ mới'), 'Ctrl+N', newDoc, ['QNEW']),
   act('CLOSE', tr('Đóng bản vẽ'), 'Ctrl+F4', () => { closeTab(cur); }), act('CLOSEALL', tr('Đóng mọi bản vẽ'), '', () => { closeAll(); }),
@@ -645,7 +651,9 @@ h.register([
     const es = yield* select(r);
     if (es.length) toClip(es, p);
   } },
-  act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id)); refresh(); }), ['TB'], tr('Vẽ')),
+  act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id)); refresh(); }), ['TB', 'TABLEDIT'], tr('Vẽ')),
+  act('TABLESTYLE', tr('Kiểu bảng...'), '', () => tableStyleDialog(h), ['TS'], tr('Vẽ')),
+  act('FIELD', tr('Trường...'), '', () => { const e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, id = e?.type === 'text' && fldOf(e) ? e.id : undefined; fieldDialog(h, id ? { t: (e as { fld: { t: string } }).fld.t } : {}, (t, v) => { h.sel.clear(); h.exec(h.find('FIELD')!, fieldCmd(h, t, v, id)); refresh(); }); }, [], tr('Vẽ')),
   act('TOLERANCE', tr('Dung sai hình học...'), '', () => tolDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TOLERANCE')!, tolCmd(h, t, id)); refresh(); }), ['TOL'], tr('Kích thước')),
   act('QSELECT', tr('Lọc chọn...'), '', () => filterDialog(h, f => { h.sel = f; h.log(tr`Đang chọn ${f.size} đối tượng.`); refresh(); }), ['FI', 'FILTER'], tr('Công cụ')),
   { name: 'BEDIT', label: tr('Sửa khối'), aliases: ['BE', 'REFEDIT'], group: tr('Vẽ'), run: function* (r) {
@@ -675,7 +683,7 @@ h.register([
   act('PANELS', tr('Bảng bên phải'), '', () => { prefs.side = !prefs.side; ui(); }, [], tr('Xem')),
   act('LAYER', tr('Bảng layer'), '', () => { prefs.side = true; prefs.minLayers = false; ui(); setTimeout(() => document.getElementById('layer-name')?.focus()); }, ['LA'], 'Layer'),
   act('PROPERTIES', tr('Bảng thuộc tính'), 'Ctrl+1', () => { prefs.side = true; prefs.minInspector = false; ui(); }, ['PR', 'CH', 'MO', 'PROPS'], tr('Xem')),
-  act('REGEN', tr('Vẽ lại màn hình'), '', () => draw(true), ['RE', 'R', 'REA', 'REDRAW'], tr('Xem')),
+  act('REGEN', tr('Vẽ lại màn hình'), '', () => { updateFields(h.doc, true); draw(true); }, ['RE', 'R', 'REA', 'REDRAW'], tr('Xem')),
   act('WBLOCK', tr('Ghi phần chọn ra file'), '', wblock, ['W'], tr('Tệp')),
   act('ORTHO', tr('Bật/tắt vuông góc'), 'F8', () => flip('ortho'), [], tr('Xem')), act('GRID', tr('Bật/tắt lưới'), 'F7', () => flip('grid'), [], tr('Xem')), act('SNAP', tr('Bật/tắt bắt lưới'), 'F9', () => flip('gsnap'), ['SN'], tr('Xem')),
   act('OSNAP', tr('Bắt điểm...'), '', () => openOsnap(), ['OS', 'DS', 'SE', 'DSETTINGS'], tr('Xem')),
@@ -790,7 +798,7 @@ startMcp({
     stash();
     const t = tabs.find(x => x.id === id)!, to = p ?? t.file.target?.path;
     if (!to) throw new Error(tr('Bản vẽ chưa có file để ghi, hoặc file gốc cần được giữ nguyên. Hãy truyền "path" là một file mới.'));
-    const doc = t.doc, v = doc.version, r = await write(doc, to.split(/[\\/]/).at(-1)!, { path: to }, true);
+    const doc = t.doc; updateFields(doc, true); const v = doc.version, r = await write(doc, to.split(/[\\/]/).at(-1)!, { path: to }, true);
     if (!r) throw new Error(tr('Chưa lưu được.'));
     if (doc.version === v) { doc.markSaved(); autoClean(t); }
     t.file = { name: r.name, target: r }; if (t === cur) file = t.file;

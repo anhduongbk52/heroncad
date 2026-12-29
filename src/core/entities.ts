@@ -7,6 +7,7 @@ import {
 import { SplineS, bezOf } from './spline';
 import { HatchLine, inHatch, flatLoops } from './hatch';
 import type { Styled, TextStyle } from './style';
+import type { Fld } from './field';
 import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
 import { bands, inRing, isWide, ringPoly } from './width';
@@ -25,7 +26,7 @@ export interface PolyS { type: 'poly'; v: Vtx[]; closed: boolean }
 export interface XlineS { type: 'xline'; p: Pt; u: Pt; ray: boolean }
 export interface PointS { type: 'point'; p: Pt }
 /** ha: 0 trái, 1 giữa, 2 phải. va: 0 đường chân, 1 đáy, 2 giữa, 3 đỉnh. */
-export interface TextS extends Styled { type: 'text'; p: Pt; h: number; rot: number; s: string; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
+export interface TextS extends Styled { type: 'text'; p: Pt; h: number; rot: number; s: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
 export type AttS = TextS & Props & { tag: string };
 /** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
 export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[] }

@@ -1,47 +1,269 @@
-/** Bảng: một khối gồm lưới đường kẻ và chữ, sửa lại được bằng cách đọc ngược từ hình. */
+/** Bảng (TABLE): một lần chèn mang sẵn nội dung bảng, hình trong khối được sinh từ đó. Kiểu, ô, biên và công thức theo mô hình của AutoCAD. */
 import { tr } from './lang';
 import { Pt, pt } from './geom';
-import { Entity, InsertS, LINE_GAP, Shape, TextS, metrics, line, styled } from './entities';
-import { STANDARD, TextStyle } from './style';
-import type { BlockDef } from './blocks';
-import { G, askPt, isPt } from './ask';
-import { freeName } from './clip';
+import { Color, Entity, InsertS, LINE_GAP, Shape, TextS, bbox, metrics, line, poly, styled } from './entities';
+import { TextStyle } from './style';
+import { BlockDef, insertMat, makeAtts } from './blocks';
+import { Fld, FldEnv, BAD, evalTpl, fldOf, mapRefs, formula, hasCode, num, refsIn, shiftRefs, toFormula } from './field';
+import { mkHatch } from './hatch';
+import { apply, invert } from './ops';
+import { G, askNum, askPt, isPt } from './ask';
+import type { Doc } from './doc';
 import type { Runner } from './runner';
 
 export type Al = 0 | 1 | 2;
 export interface Col { /** null: rộng theo nội dung. */ w: number | null; al: Al }
-/** rows[0] là hàng tiêu đề cột. */
+/** Bảng đơn giản để nhập nhanh, rows[0] là hàng tiêu đề cột. */
 export interface TableData { title: string; cols: Col[]; rows: string[][]; h: number }
 
-const PAD = 0.6;
-const cellW = (s: string, h: number, st: ReturnType<typeof styled>) => Math.max(0, ...s.split('\n').map(l => metrics.width(l, h, st) * (st.wf ?? 1)));
-export function autoWidth(t: TableData, j: number, st: ReturnType<typeof styled> = {}): number { return Math.ceil((Math.max(t.h * 2, ...t.rows.map(r => cellW(r[j] ?? '', t.h, st))) + 2 * PAD * t.h) * 10) / 10; }
+/** Căn trong ô: 1-3 trên, 4-6 giữa, 7-9 dưới; trái, giữa, phải. */
+export type Al9 = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export interface Edge { off?: boolean; color?: Color; lw?: number }
+export type Side = 't' | 'r' | 'b' | 'l';
+/** Khối trong ô: k là tỷ lệ khi không tự vừa ô. */
+export interface CellBlock { def: BlockDef; k: number; auto?: boolean; vals?: Record<string, string> }
+export interface Cell {
+  s: string; fld?: Fld;
+  /** Chữ gốc có mã định dạng MTEXT, còn đúng khi v bằng s. */
+  mt?: { t: string; v: string };
+  /** Giá trị số đứng sau chữ hiển thị. */
+  num?: { n: number; fmt: string; v: string };
+  /** Các giá trị đặt riêng cho ô, không có thì theo kiểu bảng. bg null: không tô. */
+  al?: Al9; h?: number; color?: Color; bg?: Color | null; st?: TextStyle; rot?: number; bd?: Partial<Record<Side, Edge>>;
+  /** Số hàng, số cột của ô gộp, chỉ có ở ô góc trên bên trái. */
+  span?: [number, number]; blk?: CellBlock;
+}
+/** Kiểu của một loại hàng. bd theo thứ tự: trên, ngang trong, dưới, trái, dọc trong, phải. */
+export interface RowStyle { h: number; al: Al9; color?: Color; bg?: Color | null; st?: TextStyle; bd?: Edge[] }
+export interface TabStyle { name: string; mh: number; mv: number; up?: boolean; noTitle?: boolean; noHead?: boolean; data: RowStyle; title: RowStyle; head: RowStyle }
+export interface Tab { style: TabStyle; mh?: number; mv?: number; up?: boolean; noTitle?: boolean; noHead?: boolean; cols: number[]; rows: number[]; cells: Cell[][] }
+export type RowKind = 'title' | 'head' | 'data';
 
-/** Gốc bảng là góc trên bên trái. */
-export function tableDef(name: string, t: TableData, style: TextStyle = STANDARD): BlockDef {
-  const st = style === STANDARD ? {} : styled(style), h = t.h, ents: Entity[] = [], put = (s: Shape) => ents.push({ ...s, layer: '0', id: ents.length + 1 } as Entity);
-  const xs = [0]; t.cols.forEach((c, j) => xs.push(xs[j] + (c.w ?? autoWidth(t, j, st))));
-  const W = xs[xs.length - 1], ys: number[] = [0];
-  const text = (s: string, x0: number, x1: number, y0: number, y1: number, hh: number, al: Al) => {
-    if (!s.trim()) return;
-    const room = x1 - x0 - PAD * h, w = cellW(s, hh, st), wf = w > room ? Math.max(0.3, Math.floor((room / w) * 100) / 100) : 1;
-    put({ type: 'text', p: pt(al === 0 ? x0 + PAD * h : al === 1 ? (x0 + x1) / 2 : x1 - PAD * h, (y0 + y1) / 2), h: hh, rot: 0, s, ha: al, va: 2, ...st, ...(wf < 1 && { wf: (st.wf ?? 1) * wf }) } as TextS);
-  };
-  if (t.title.trim()) { ys.push(-h * 2.8); text(t.title, 0, W, ys[1], 0, h * 1.4, 1); }
-  const top = ys[ys.length - 1];
-  t.rows.forEach((r, i) => {
-    const y1 = ys[ys.length - 1], n = Math.max(1, ...r.map(s => (s ?? '').split('\n').length)), y0 = y1 - h * (2 + (n - 1) * LINE_GAP);
-    ys.push(y0);
-    t.cols.forEach((c, j) => text(r[j] ?? '', xs[j], xs[j + 1], y0, y1, h, i ? c.al : 1));
+/** Kiểu Standard của AutoCAD hệ mét, co giãn theo cỡ chữ. */
+export const stdStyle = (h = 4.5, name = 'Standard'): TabStyle => ({ name, mh: h / 3, mv: h / 3, data: { h, al: 2 }, title: { h: (h * 4) / 3, al: 5 }, head: { h, al: 5 } });
+export const kindOf = (t: Tab, i: number): RowKind => { const nt = t.noTitle ?? t.style.noTitle, nh = t.noHead ?? t.style.noHead; return !nt && !i ? 'title' : !nh && i === (nt ? 0 : 1) ? 'head' : 'data'; };
+const marg = (t: Tab) => ({ x: t.mh ?? t.style.mh, y: t.mv ?? t.style.mv });
+/** Các ô bị ô gộp khác che, đánh dấu bằng ô che nó. */
+export function covers(t: Tab): Map<string, [number, number]> {
+  const m = new Map<string, [number, number]>();
+  t.cells.forEach((r, i) => r.forEach((c, j) => { if (c.span) for (let a = i; a < Math.min(t.rows.length, i + c.span[0]); a++) for (let b = j; b < Math.min(t.cols.length, j + c.span[1]); b++) if (a !== i || b !== j) m.set(`${a},${b}`, [i, j]); }));
+  return m;
+}
+/** Định dạng MTEXT viết ở đầu ô, áp cho cả ô: font, cỡ chữ, màu, bề rộng. */
+function lead(c: Cell, h: number): { h: number; ff?: string; wf?: number; color?: Color } {
+  const m = c.mt && c.mt.v === c.s ? /^\{?((?:\\[fFHCWQTAcp][^;\\]*;|\\[LOKlok])+)/.exec(c.mt.t) : null, o: ReturnType<typeof lead> = { h };
+  for (const [, k, v] of m?.[1].matchAll(/\\([fFHCW])([^;\\]*);/g) ?? []) { const n = parseFloat(v); if (k === 'f' || k === 'F') o.ff = `\\${k}${v};`; else if (!(n > 0)) continue; else if (k === 'H') o.h = /x$/i.test(v) ? o.h * n : n; else if (k === 'C') o.color = n; else o.wf = n; }
+  return o;
+}
+export const lookOf = (t: Tab, i: number, j: number) => { const c = t.cells[i][j], r = t.style[kindOf(t, i)], f = lead(c, c.h ?? r.h), st = { ...styled(c.st ?? r.st), ...(f.ff && { ff: f.ff }), ...(f.wf && { wf: f.wf }) }; return { h: f.h,  al: c.al ?? r.al, color: f.color ?? c.color ?? r.color ?? 0, bg: c.bg === undefined ? r.bg ?? null : c.bg, st, rot: c.rot ?? 0 }; };
+const wOf = (s: string, h: number, st: ReturnType<typeof styled>) => metrics.width(s, h, st) * (st.wf ?? 1);
+/** Ngắt dòng cho vừa bề rộng; từ dài hơn cả ô thì để nguyên. */
+export function wrap(s: string, h: number, st: ReturnType<typeof styled>, room: number): string[] {
+  return s.split('\n').flatMap(l => {
+    if (wOf(l, h, st) <= room + 1e-6) return [l];
+    const out: string[] = []; let cur = '';
+    for (const w of l.split(' ')) { const n = cur ? `${cur} ${w}` : w; if (cur && wOf(n, h, st) > room + 1e-6) { out.push(cur); cur = w; } else cur = n; }
+    return [...out, cur];
   });
-  const bot = ys[ys.length - 1];
-  for (const y of ys) put(line(pt(0, y), pt(W, y)));
-  xs.forEach((x, j) => put(line(pt(x, j && j < xs.length - 1 ? top : 0), pt(x, bot))));
-  return { name, base: pt(0, 0), ents };
+}
+const sum = (v: number[], a: number, n: number) => { let s = 0; for (let i = a; i < Math.min(v.length, a + n); i++) s += v[i]; return s; };
+const spanOf = (c: Cell): [number, number] => c.span ?? [1, 1];
+const upright = (rot: number) => Math.abs(Math.sin(rot)) < 0.5;
+/** Chiều cao thật của các hàng: không thấp hơn phần chữ cần. */
+export function heights(t: Tab): number[] {
+  const m = marg(t), cov = covers(t), out = [...t.rows];
+  t.cells.forEach((r, i) => r.forEach((c, j) => {
+    if (cov.has(`${i},${j}`) || c.blk) return;
+    const [nr, nc] = spanOf(c), L = lookOf(t, i, j), st = L.st, W = sum(t.cols, j, nc) - 2 * m.x;
+    const need = (upright(L.rot) || !c.s.trim() ? (() => { const n = wrap(c.s, L.h, st, W).length; return L.h * (4 / 3 + (n - 1) * LINE_GAP); })() : Math.max(...c.s.split('\n').map(l => wOf(l, L.h, st)))) + 2 * m.y;
+    const lack = need - sum(out, i, nr); if (lack > 1e-6) out[Math.min(out.length, i + nr) - 1] += lack;
+  }));
+  return out;
+}
+const SI: Record<Side, number> = { t: 0, b: 2, l: 3, r: 5 }, FLIP: Record<Side, Side> = { t: 'b', b: 't', l: 'r', r: 'l' };
+/** Biên của một ô: đặt riêng, rồi của ô kề, rồi theo kiểu. */
+export function edgeOf(t: Tab, i: number, j: number, s: Side): Edge {
+  const own = t.cells[i]?.[j], di = s === 't' ? -1 : s === 'b' ? 1 : 0, dj = s === 'l' ? -1 : s === 'r' ? 1 : 0, by = t.cells[i + di]?.[j + dj], e = own?.bd?.[s] ?? by?.bd?.[FLIP[s]];
+  if (e) return e;
+  const k = own ? i : i + di, row = t.style[kindOf(t, k)], out = s === 'l' ? !j : s === 'r' ? j === t.cols.length - 1 : false;
+  return row.bd?.[(s === 'l' || s === 'r') && !out ? 4 : SI[s]] ?? {};
+}
+/** Màu 256 trong bảng là theo layer, bỏ trống là theo màu của bảng. */
+export const TAB = '*T';
+/** Gốc bảng là góc trên bên trái (kiểu đi lên: góc dưới bên trái). */
+export function tabDef(t: Tab): BlockDef {
+  const ents: Entity[] = [], put = (s: Shape, color: Color = 0) => ents.push({ ...s, layer: '0', ...(color !== 256 && { color }), id: ents.length + 1 } as Entity);
+  const R = heights(t), m = marg(t), cov = covers(t), up = t.up ?? t.style.up, xs = [0], ys = [0];
+  t.cols.forEach((w, j) => xs.push(xs[j] + w)); R.forEach((h, i) => ys.push(ys[i] + (up ? h : -h)));
+  const box = (i: number, j: number) => { const [nr, nc] = spanOf(t.cells[i][j]), a = ys[i], b = ys[Math.min(R.length, i + nr)]; return { x0: xs[j], x1: xs[Math.min(t.cols.length, j + nc)], y0: Math.min(a, b), y1: Math.max(a, b) }; };
+  const each = (f: (c: Cell, i: number, j: number) => void) => t.cells.forEach((r, i) => r.forEach((c, j) => { if (!cov.has(`${i},${j}`)) f(c, i, j); }));
+  each((_, i, j) => { const { bg } = lookOf(t, i, j), b = box(i, j); if (bg !== null) put(mkHatch([poly([pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x1, b.y1), pt(b.x0, b.y1)], true).v], 'SOLID', 1, 0), bg); });
+  // Đường kẻ: nối các đoạn liền nhau cùng cách vẽ, bỏ đoạn nằm trong ô gộp
+  const root = (i: number, j: number) => (cov.get(`${i},${j}`) ?? [i, j]).join();
+  const run = (n: number, edge: (k: number) => Edge | null, draw: (a: number, b: number, c: Color) => void) => { let a = 0, c: Color | null = null; for (let k = 0; k <= n; k++) { const e = k < n ? edge(k) : null, x = e && !e.off ? e.color ?? 0 : null; if (x === c) continue; if (c !== null) draw(a, k, c); a = k; c = x; } };
+  for (let i = 0; i <= R.length; i++) run(t.cols.length, j => (i && i < R.length && root(i - 1, j) === root(i, j) ? null : i < R.length ? edgeOf(t, i, j, 't') : edgeOf(t, i - 1, j, 'b')), (a, b, c) => put(line(pt(xs[a], ys[i]), pt(xs[b], ys[i])), c));
+  for (let j = 0; j <= t.cols.length; j++) run(R.length, i => (j && j < t.cols.length && root(i, j - 1) === root(i, j) ? null : j < t.cols.length ? edgeOf(t, i, j, 'l') : edgeOf(t, i, j - 1, 'r')), (a, b, c) => put(line(pt(xs[j], ys[a]), pt(xs[j], ys[b])), c));
+  each((c, i, j) => {
+    const L = lookOf(t, i, j), b = box(i, j), ha = ((L.al - 1) % 3) as Al, row = Math.floor((L.al - 1) / 3), W = b.x1 - b.x0 - 2 * m.x, H = b.y1 - b.y0 - 2 * m.y;
+    const x = ha === 0 ? b.x0 + m.x : ha === 1 ? (b.x0 + b.x1) / 2 : b.x1 - m.x, y = row === 0 ? b.y1 - m.y : row === 1 ? (b.y0 + b.y1) / 2 : b.y0 + m.y;
+    if (c.blk) {
+      const { def } = c.blk, one = bbox({ type: 'insert', def, p: pt(0, 0), sx: 1, sy: 1, rot: 0 }), w = one.x1 - one.x0, h = one.y1 - one.y0, k = c.blk.auto ? Math.min(w > 0 ? W / w : Infinity, h > 0 ? H / h : Infinity) : c.blk.k, z = k > 0 && Number.isFinite(k) ? k : 1;
+      const ins: InsertS = { type: 'insert', def, p: pt(x - z * (one.x0 + (w * ha) / 2), y - z * (one.y0 + (h * (2 - row)) / 2)), sx: z, sy: z, rot: 0 }, att = makeAtts(ins, (tag, v) => c.blk!.vals?.[tag] ?? v);
+      put({ ...ins, ...(att && { att }) }); return;
+    }
+    if (!c.s.trim()) return;
+    const st = L.st, flat = upright(L.rot), s = flat ? wrap(c.s, L.h, st, W).join('\n') : c.s;
+    put({ type: 'text', h: L.h, rot: L.rot, s, ...st, ...(flat ? { p: pt(x, y), ha, va: ([3, 2, 1] as const)[row] } : { p: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), ha: 1, va: 2 }) } as TextS, L.color);
+  });
+  return { name: TAB, base: pt(0, 0), ents, tab: t };
+}
+export const tabIns = (t: Tab, p: Pt, rot = 0): InsertS => ({ type: 'insert', def: tabDef(t), p, sx: 1, sy: 1, rot });
+export const isTab = (e: Shape | undefined): e is InsertS & { def: BlockDef & { tab: Tab } } => e?.type === 'insert' && !!e.def.tab;
+/** Co giãn mọi kích thước của bảng. */
+export function scaleTab(t: Tab, k: number): Tab {
+  if (Math.abs(k - 1) < 1e-12) return t;
+  const r = (s: RowStyle) => ({ ...s, h: s.h * k }), st = t.style;
+  return { ...t, style: { ...st, mh: st.mh * k, mv: st.mv * k, data: r(st.data), title: r(st.title), head: r(st.head) }, ...(t.mh !== undefined && { mh: t.mh * k }), ...(t.mv !== undefined && { mv: t.mv * k }), cols: t.cols.map(w => w * k), rows: t.rows.map(h => h * k), cells: t.cells.map(l => l.map(c => ({ ...c, ...(c.h !== undefined && { h: c.h * k }), ...(c.blk && { blk: { ...c.blk, k: c.blk.k * k } }) }))) };
+}
+/** Thay nội dung bảng, giữ chỗ đặt. */
+export const withTab = <T extends InsertS>(e: T, t: Tab): T => ({ ...e, def: tabDef(t) });
+
+// ---------- Sửa ô, hàng, cột ----------
+export const emptyCell = (): Cell => ({ s: '' });
+export const setCell = (t: Tab, i: number, j: number, c: Partial<Cell>): Tab => ({ ...t, cells: t.cells.map((r, a) => (a === i ? r.map((x, b) => (b === j ? { ...x, ...c } : x)) : r)) });
+/** Thêm (n > 0) trước vị trí at hoặc xóa (n < 0) từ at. Ô gộp và công thức đi theo. */
+export function resize(t: Tab, row: boolean, at: number, n: number): Tab {
+  const size = row ? t.rows : t.cols, cells = t.cells.map(r => r.map(c => ({ ...c })));
+  if (n < 0 && size.length + n < 1) return t;
+  const k = row ? 0 : 1, end = at - n;
+  cells.forEach((r, i) => r.forEach((c, j) => {
+    if (c.fld) { const f = fldOf(c), x = f && shiftRefs(f.t, row, at, n); if (f && x !== f.t) c.fld = { ...f, t: x! }; }
+    if (!c.span) return;
+    const p = row ? i : j, q = p + c.span[k], sp: [number, number] = [...c.span];
+    if (n > 0) { if (at > p && at < q) sp[k] += n; } else {
+      const lost = Math.max(0, Math.min(q, end) - Math.max(p, at));
+      sp[k] -= lost;
+      if (p >= at && p < end && sp[k] > 0) { const d = row ? cells[end]?.[j] : cells[i]?.[end]; if (d) Object.assign(d, c, { span: sp }); delete c.span; return; } // hàng giữ ô gốc bị xóa: chuyển nội dung sang hàng kế
+    }
+    if (sp[0] * sp[1] > 1) c.span = sp; else delete c.span;
+  }));
+  const near = Math.min(Math.max(0, at - 1), size.length - 1), put = <T>(v: T[], mk: (i: number) => T) => (n > 0 ? [...v.slice(0, at), ...Array.from({ length: n }, (_, i) => mk(i)), ...v.slice(at)] : [...v.slice(0, at), ...v.slice(end)]);
+  const like = (c?: Cell): Cell => { if (!c) return emptyCell(); const { al, h, color, bg, st } = c; return { s: '', ...(al && { al }), ...(h && { h }), ...(color !== undefined && { color }), ...(bg !== undefined && { bg }), ...(st && { st }) }; };
+  return row ? { ...t, rows: put(t.rows, () => t.rows[near]), cells: put(cells, () => t.cells[near].map(c => (kindOf(t, near) === 'data' ? like(c) : emptyCell()))) } : { ...t, cols: put(t.cols, () => t.cols[near]), cells: cells.map((r, i) => put(r, () => like(t.cells[i][near]))) };
+}
+/** Bỏ gộp mọi ô chạm vào vùng. */
+export function unmerge(t: Tab, a: [number, number], b: [number, number]): Tab {
+  return { ...t, cells: t.cells.map((r, i) => r.map((c, j) => { if (!c.span || i > b[0] || j > b[1] || i + c.span[0] <= a[0] || j + c.span[1] <= a[1]) return c; const { span, ...o } = c; return o; })) };
+}
+/** Vùng chọn nới ra cho trọn các ô gộp. */
+export function whole(t: Tab, a: [number, number], b: [number, number]): [[number, number], [number, number]] {
+  let r: [[number, number], [number, number]] = [[Math.min(a[0], b[0]), Math.min(a[1], b[1])], [Math.max(a[0], b[0]), Math.max(a[1], b[1])]];
+  for (let go = true; go;) { go = false; t.cells.forEach((l, i) => l.forEach((c, j) => { if (!c.span) return; const p = i + c.span[0] - 1, q = j + c.span[1] - 1; if (i > r[1][0] || j > r[1][1] || p < r[0][0] || q < r[0][1]) return; const n: typeof r = [[Math.min(r[0][0], i), Math.min(r[0][1], j)], [Math.max(r[1][0], p), Math.max(r[1][1], q)]]; if (n.join() !== r.join()) { r = n; go = true; } })); }
+  return r;
+}
+/** Gộp vùng; giữ nội dung ô đầu, như AutoCAD. */
+export function merge(t: Tab, a: [number, number], b: [number, number]): Tab {
+  const [p, q] = whole(t, a, b), u = unmerge(t, p, q), n: [number, number] = [q[0] - p[0] + 1, q[1] - p[1] + 1];
+  if (n[0] * n[1] < 2) return u;
+  return { ...u, cells: u.cells.map((r, i) => r.map((c, j) => (i < p[0] || i > q[0] || j < p[1] || j > q[1] ? c : i === p[0] && j === p[1] ? { ...c, span: n } : emptyCell()))) };
 }
 
-/** Đọc lại nội dung bảng từ khối BANG_n; null nếu không phải bảng hoặc hình đã bị sửa khác lưới. */
-export function tableOf(e: Shape | undefined): TableData | null {
+// ---------- Công thức và trường trong ô ----------
+/** Tính lại mọi ô có trường; công thức vòng tròn hoặc sai cho ####. */
+export function calcTab(t: Tab, env: FldEnv, auto = false): Tab {
+  if (!t.cells.some(r => r.some(c => c.fld))) return t;
+  const done = new Map<Cell, Cell>(), busy = new Set<Cell>(), cov = covers(t);
+  const go = (c: Cell): Cell => {
+    const f = fldOf(c), old = done.get(c);
+    if (old || !f || (auto && /\\AcVar\s+Date\b/i.test(f.t))) return old ?? c;
+    if (busy.has(c)) return { ...c, s: BAD };
+    busy.add(c);
+    const v = evalTpl(f.t, { ...env, cell: (i, j) => { const x = t.cells[i]?.[j]; if (!x) return null; if (cov.has(`${i},${j}`)) return { n: null, s: '' }; const n = go(x); if (n.s === BAD && n.fld) return { n: NaN, s: n.s }; return { n: n.num && n.num.v === n.s ? n.num.n : num(n.s), s: n.s }; } });
+    busy.delete(c);
+    const r = v === null || v === c.s ? c : { ...c, s: v, fld: { ...f, v } };
+    done.set(c, r); return r;
+  };
+  const cells = t.cells.map(r => { const n = r.map(go); return n.some((c, j) => c !== r[j]) ? n : r; });
+  return cells.some((r, i) => r !== t.cells[i]) ? { ...t, cells } : t;
+}
+/** Mọi trường còn hiệu lực trong một đối tượng. */
+export function fieldsOf(e: Shape): Fld[] {
+  const one = (t?: { s: string; fld?: Fld }) => (t && fldOf(t) ? [t.fld!] : []);
+  return e.type === 'text' ? one(e) : e.type === 'leader' ? one(e.text) : e.type === 'insert' ? [...(e.att ?? []).flatMap(one), ...(e.def.tab?.cells.flat().flatMap(one) ?? [])] : [];
+}
+/** Đổi mã của mọi trường trong e, chữ đang hiện giữ nguyên. g trả undefined: bỏ trường. */
+export function mapFld<T extends Shape>(e: T, g: (f: Fld) => Fld | undefined): T {
+  const txt = <X extends { s: string; fld?: Fld }>(t: X): X => { if (!t.fld) return t; const n = g(t.fld); if (n === t.fld) return t; const { fld, ...o } = t; return (n ? { ...o, fld: n } : o) as X; };
+  if (e.type === 'text') return txt(e) as Shape as T;
+  if (e.type === 'leader') { const t = e.text && txt(e.text); return t === e.text ? e : { ...e, text: t }; }
+  if (e.type !== 'insert') return e;
+  let n: InsertS = e;
+  const att = e.att?.map(txt), t = e.def.tab, cells = t?.cells.map(r => r.map(txt));
+  if (att?.some((a, i) => a !== e.att![i])) n = { ...n, att };
+  if (t && cells!.some((r, i) => r.some((c, j) => c !== t.cells[i][j]))) n = { ...n, def: { ...e.def, tab: { ...t, cells: cells! } } };
+  return n as T;
+}
+/** Đối tượng sang bản vẽ khác: trường trỏ theo id mới; đối tượng không đi cùng thì trường thành chữ thường. */
+export const moveRefs = <T extends Shape>(e: T, ids: Map<number, number>) => mapFld(e, f => { const r = refsIn(f.t); return !r.length ? f : r.every(i => ids.has(i)) ? { ...f, t: mapRefs(f.t, i => String(ids.get(+i))) } : undefined; });
+/** Tính lại trường. auto: gọi ngầm khi mở, lưu, in; ngày giờ chỉ đổi khi dùng lệnh UPDATEFIELD, như AutoCAD. */
+export function updateFields(d: Doc, auto = false, es: Entity[] = d.every()): { found: number; changed: number } {
+  const env = d.env(); let found = 0, changed = 0;
+  const one = <T extends { s: string; fld?: Fld }>(t: T): T => { const f = fldOf(t); if (!f || (auto && /\\AcVar\s+Date\b/i.test(f.t))) return t; const v = evalTpl(f.t, env); return v === null || v === t.s ? t : { ...t, s: v, fld: { ...f, v } }; };
+  d.run(() => {
+    for (const e of es) {
+      const k = fieldsOf(e).length; if (!k) continue; found += k;
+      let n: Entity = e;
+      if (e.type === 'text') n = one(e); else if (e.type === 'leader' && e.text) { const t = one(e.text); if (t !== e.text) n = { ...e, text: t }; } else if (e.type === 'insert') {
+        const att = e.att?.map(one); if (att?.some((a, i) => a !== e.att![i])) n = { ...e, att };
+        if (e.def.tab) { const t = calcTab(e.def.tab, env, auto); if (t !== e.def.tab) n = withTab(n as typeof e, t); }
+      }
+      if (n !== e) { d.replace(e.id, n); changed++; }
+    }
+  });
+  return { found, changed };
+}
+/** Ô chứa điểm q của bản vẽ. */
+export function cellAt(e: InsertS & { def: { tab: Tab } }, q: Pt): [number, number] | null {
+  const m = invert(insertMat(e)); if (!m) return null;
+  const p = apply(m, q), t = e.def.tab, R = heights(t), up = t.up ?? t.style.up; let x = 0, y = 0, i = -1, j = -1;
+  t.cols.forEach((w, k) => { if (p.x >= x && p.x < x + w) j = k; x += w; }); R.forEach((h, k) => { const v = up ? p.y : -p.y; if (v >= y && v < y + h) i = k; y += h; });
+  return i < 0 || j < 0 ? null : covers(t).get(`${i},${j}`) ?? [i, j];
+}
+/** Điểm nắm: góc đặt bảng, mép phải từng cột, mép dưới bảng. */
+export function tabGrips(e: InsertS): Pt[] {
+  const t = e.def.tab!, m = insertMat(e), up = t.up ?? t.style.up, R = heights(t); let x = 0;
+  return [e.p, ...t.cols.map(w => apply(m, pt((x += w), 0))), apply(m, pt(0, (up ? 1 : -1) * sum(R, 0, R.length)))];
+}
+export function moveTabGrip(e: InsertS, i: number, p: Pt): InsertS {
+  const t = e.def.tab!, inv = invert(insertMat(e)); if (!inv) return e;
+  const q = apply(inv, p), min = marg(t).x * 2 + 1e-6;
+  if (i <= t.cols.length) { const x0 = sum(t.cols, 0, i - 1), w = Math.max(min, q.x - x0); return withTab(e, { ...t, cols: t.cols.map((v, k) => (k === i - 1 ? w : v)) }); }
+  const R = heights(t), H = sum(R, 0, R.length), k = Math.abs(q.y) / H; // kéo mép dưới: các hàng giãn đều
+  return withTab(e, { ...t, rows: R.map(h => h * k) });
+}
+
+// ---------- Bảng nhập nhanh ----------
+const PAD = 0.6;
+const cellW = (s: string, h: number, st: ReturnType<typeof styled>) => Math.max(0, ...s.split('\n').map(l => wOf(l, h, st)));
+export function autoWidth(t: TableData, j: number, st: ReturnType<typeof styled> = {}): number { return Math.ceil((Math.max(t.h * 2, ...t.rows.map(r => cellW(r[j] ?? '', t.h, st))) + 2 * PAD * t.h) * 10) / 10; }
+export function fromData(d: TableData, st?: TextStyle, base?: TabStyle): Tab {
+  const s = styled(st), h = d.h, style: TabStyle = base ?? { name: 'VICAD', mh: PAD * h, mv: h / 3, data: { h, al: 4, ...(st && { st }) }, title: { h: 1.4 * h, al: 5, ...(st && { st }) }, head: { h, al: 5, ...(st && { st }) } }, titled = !!d.title.trim();
+  const cols = d.cols.map((c, j) => c.w ?? autoWidth(d, j, s)), row = (r: string[], i: number): Cell[] => d.cols.map((c, j) => ({ s: r[j] ?? '', ...(i && c.al ? { al: (4 + c.al) as Al9 } : {}) }));
+  return { style, ...(titled ? {} : { noTitle: true }), cols, rows: [...(titled ? [2.8 * h] : []), ...d.rows.map(() => 2 * h)], cells: [...(titled ? [d.cols.map((_, j): Cell => (j ? emptyCell() : { s: d.title, ...(d.cols.length > 1 && { span: [1, d.cols.length] as [number, number] }) }))] : []), ...d.rows.map(row)] };
+}
+export function toData(t: Tab): TableData {
+  const titled = kindOf(t, 0) === 'title', body = titled ? t.cells.slice(1) : t.cells, h = t.style.data.h, st = styled(t.style.data.st), al = (j: number) => ((((body[1] ?? body[0])?.[j]?.al ?? t.style.data.al) - 1) % 3) as Al;
+  const d: TableData = { title: titled ? t.cells[0][0].s : '', h, rows: body.map(r => r.map(c => c.s)), cols: t.cols.map((w, j) => ({ w, al: body.length > 1 ? al(j) : 0 })) };
+  d.cols.forEach((c, j) => { if (Math.abs(c.w! - autoWidth(d, j, st)) < 1e-6) c.w = null; });
+  return d;
+}
+export function tableDef(name: string, t: TableData, style?: TextStyle): BlockDef { return { ...tabDef(fromData(t, style)), name }; }
+export const tableOf = (e: Shape | undefined): TableData | null => (isTab(e) ? toData(e.def.tab) : oldTable(e));
+/** Nội dung bảng để sửa, kể cả bảng đời trước. */
+export const tabOf = (e: Shape | undefined): Tab | null => { if (isTab(e)) return e.def.tab; const o = oldTable(e); return o && fromData(o); };
+
+/** Bảng của VICAD đời trước, lưu thành khối BANG_n: đọc lại từ hình; null nếu không phải bảng hoặc hình đã bị sửa khác lưới. */
+function oldTable(e: Shape | undefined): TableData | null {
   if (e?.type !== 'insert' || !/^BANG_\d+$/i.test(e.def.name)) return null;
   const xs: { x: number; top: number }[] = [], ys: number[] = [], ts: TextS[] = [], b = e.def.base, eq = (p: number, q: number) => Math.abs(p - q) < 1e-6;
   for (const c of e.def.ents) {
@@ -69,17 +291,66 @@ export function tableOf(e: Shape | undefined): TableData | null {
   return data;
 }
 
-export function* tableCmd(h: Runner, t: TableData, edit?: number): G<void> {
-  const d = h.doc, old = edit === undefined ? undefined : (d.get(edit) as (Entity & InsertS) | undefined);
+/** Đặt bảng mới, hoặc thay nội dung bảng edit. */
+export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number): G<void> {
+  const d = h.doc, old = edit === undefined ? undefined : d.get(edit), t = calcTab('cells' in data ? data : fromData(data, d.textStyle.name === 'Standard' ? undefined : d.textStyle), d.env()), n = t.rows.length - (kindOf(t, 0) === 'title' ? 1 : 0);
   if (old?.type === 'insert') {
-    // Bản sao của bảng dùng chung khối: chỉ đổi đúng bảng đang sửa
-    const alone = d.blockCount(old.def.name) === 1, def = tableDef(alone ? old.def.name : freeName(d, 'BANG'), t, d.textStyle);
-    d.defineBlock(def);
-    if (!alone) d.replace(old.id, { ...old, def: d.block(def.name)! });
-    h.log(tr`Đã cập nhật bảng ${t.rows.length} hàng, ${t.cols.length} cột.`);
+    d.replace(old.id, withTab(old, t)); if (!old.def.tab && !d.blockCount(old.def.name)) d.removeBlock(old.def.name);
+    h.log(tr`Đã cập nhật bảng ${n} hàng, ${t.cols.length} cột.`);
     return;
   }
-  const def = tableDef(freeName(d, 'BANG'), t, d.textStyle), mk = (p: Pt): InsertS => ({ type: 'insert', def, p, sx: 1, sy: 1, rot: 0 });
-  const p = yield* askPt(tr('Góc trên bên trái của bảng'), { preview: q => [mk(q)] });
-  if (isPt(p)) d.add(mk(p));
+  const one = tabIns(t, pt(0, 0)), p = yield* askPt(t.up ?? t.style.up ? tr('Góc dưới bên trái của bảng') : tr('Góc trên bên trái của bảng'), { preview: q => [{ ...one, p: q }] });
+  if (isPt(p)) d.add({ ...one, p });
+}
+/** Chữ mới cho ô, giữ định dạng viết ở đầu ô; bắt đầu bằng = là công thức. */
+export function typed(c: Cell, s: string): Cell {
+  if (s === (c.fld && fldOf(c) ? toFormula(c.fld.t) ?? c.s : c.s)) return c;
+  const { fld, num: _, mt, blk, ...o } = c, keep = blk && !s.trim() ? { blk } : {};
+  if (/^\s*=\s*\S/.test(s)) { const t = formula(s); return { ...o, s: BAD, fld: { t, v: BAD } }; }
+  const p = mt && mt.v === c.s ? /^\{?((?:\\[fFHCWQTAcp][^;\\]*;|\\[LOKlok])+)/.exec(mt.t)?.[1] : undefined;
+  return { ...o, ...keep, s, ...(p && s && { mt: { t: `{${p}${s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P')}}`, v: s } }) };
+}
+/** Các kiểu bảng dùng được: của bản vẽ và của những bảng đang có. */
+export function stylesIn(d: Doc): TabStyle[] {
+  const out = [...d.tabStyles], has = (n: string) => out.some(s => s.name.toLowerCase() === n.toLowerCase());
+  for (const e of d.every()) if (isTab(e) && !has(e.def.tab.style.name)) out.push(e.def.tab.style);
+  return out;
+}
+/** Bảng trống theo kiểu đã cho, như lệnh TABLE của AutoCAD. */
+export function blank(style: TabStyle, cols: number, rows: number, w: number): Tab {
+  const t: Tab = { style, cols: Array(cols).fill(w), rows: [], cells: [] }, n = rows + (style.noTitle ? 0 : 1) + (style.noHead ? 0 : 1);
+  for (let i = 0; i < n; i++) { t.rows.push((style[kindOf(t, i)].h * 4) / 3 + 2 * style.mv); t.cells.push(Array.from({ length: cols }, emptyCell)); }
+  if (!style.noTitle && cols > 1) t.cells[0][0].span = [1, cols];
+  return t;
+}
+/** Đặt chữ có trường: chọn điểm, chiều cao như lệnh FIELD của AutoCAD; edit: thay chữ đang có. */
+export function* fieldCmd(h: Runner, t: string, s: string, edit?: number): G<void> {
+  const d = h.doc, fld = hasCode(t) ? { t, v: s } : undefined, old = edit === undefined ? undefined : d.get(edit);
+  if (old?.type === 'text') { const { fld: _, ...o } = old; d.replace(old.id, { ...o, s, ...(fld && { fld }) }); return; }
+  for (;;) {
+    const one = (p: Pt): Shape => ({ type: 'text', p, h: h.mem.textH, rot: 0, s, ha: 0, va: 0, ...(fld && { fld }) });
+    const p = yield* askPt(tr`Điểm đặt chữ (cao ${h.mem.textH})`, { opts: { H: tr('Chiều cao') }, preview: q => [one(q)] });
+    if (!p) return;
+    if (isPt(p)) { d.add(one(p)); return; }
+    if ('opt' in p) h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0))!;
+  }
+}
+/** Đổi kiểu bảng: mọi bảng dùng kiểu trùng tên được dựng lại, như AutoCAD. */
+export function restyleTabs(d: Doc, s: TabStyle, was = s.name) {
+  let n = 0;
+  for (const e of d.every()) if (isTab(e) && e.def.tab.style.name === was && d.isEditable(e)) { d.replace(e.id, withTab(e, { ...e.def.tab, style: s })); n++; }
+  return n;
+}
+/** Tách văn bản chép từ Excel; ô có xuống dòng được Excel bọc trong dấu nháy. */
+export function tsv(s: string): string[][] {
+  const rows: string[][] = [['']];
+  let q = false;
+  s = s.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  for (let i = 0; i < s.length; i++) {
+    const r = rows[rows.length - 1], ch = s[i];
+    if (q) { if (ch === '"') { if (s[i + 1] === '"') { r[r.length - 1] += '"'; i++; } else q = false; } else r[r.length - 1] += ch; }
+    else if (ch === '"' && !r[r.length - 1]) q = true;
+    else if (ch === '\t') r.push(''); else if (ch === '\n') rows.push(['']); else r[r.length - 1] += ch;
+  }
+  return rows;
 }

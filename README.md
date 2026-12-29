@@ -85,7 +85,7 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 ## Giới hạn hiện tại
 
-- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng AutoCAD thành khối `BANG_ACAD_n`; xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
+- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - Layout, khung nhìn, tỷ lệ, biên cắt và layer ẩn theo khung được đọc và ghi trong DXF/DWG. Khung nhìn 3D bị bỏ qua và có báo; khung nhìn có hình xoay chỉ xem và in được.
 - DWG: đọc và ghi đều cần AutoCAD hoặc ODA File Converter (miễn phí) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Chỉ có ở bản desktop. Khi ghi bằng AutoCAD, số đối tượng được đếm lại trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
@@ -94,7 +94,8 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 - Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
 - Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
 - Gạch mặt cắt không tự cập nhật khi sửa đường biên. Dùng HE để đổi mẫu, tỷ lệ, góc.
-- Bảng TB được ghi vào DXF thành khối `BANG_n`; AutoCAD mở được nhưng không coi là đối tượng TABLE. Bảng TABLE có sẵn của AutoCAD chưa sửa được bằng TB.
+- Bảng (TB) là đối tượng TABLE như AutoCAD: gộp ô, kiểu bảng (TS), căn 9 vị trí, màu, viền, công thức `=Sum(C3:C5)*2`, trường trong ô. Sửa trong hộp thoại (nhấn đúp vào bảng), kéo điểm nắm để đổi bề rộng cột. Bảng bị lật hoặc co giãn lệch được ghi thành khối. Bảng `BANG_n` của bản cũ vẫn sửa được và được đổi thành TABLE.
+- Trường (FIELD): ngày, tên file, tên layout, người dùng, thuộc tính đối tượng (diện tích, chiều dài, bán kính...), công thức. Tự tính lại khi mở, lưu, in và RE; riêng ngày giờ chỉ đổi khi dùng UPDATEFIELD. Trường loại khác (Sheet Set, LISP, thông tin in) giữ chữ đang có và ghi lại nguyên vẹn.
 - FILLET/CHAMFER chỉ áp dụng cho đoạn thẳng và cạnh thẳng của đa tuyến; OFFSET chưa hỗ trợ elip.
 
 ## Đóng góp

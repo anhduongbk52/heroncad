@@ -1,0 +1,77 @@
+/** Hộp thoại trường (FIELD): ghép chữ thường với trường, xem trước, chọn đối tượng trên bản vẽ. */
+import { tr } from '../core/lang';
+import { FldEnv, HOST, evalTpl, isNumeric, pieces, propsFor, refsIn, split, toFormula } from '../core/field';
+import type { Runner } from '../core/runner';
+import { el } from './dom';
+
+/** Tạm cất các hộp thoại, chọn một đối tượng trên bản vẽ rồi mở lại; nhấn Esc cũng mở lại. */
+export function pickObject(h: Runner, hide: HTMLDialogElement[], done: (id: number) => void) {
+  const closers = hide.map(d => d.onclose);
+  hide.forEach(d => { d.onclose = null; d.close(); });
+  const back = () => hide.forEach((d, i) => { d.showModal(); d.onclose = closers[i]; });
+  h.exec({ name: 'FIELD', label: tr('Trường...'), aliases: [], group: '' }, (function* () {
+    let id: number | undefined;
+    try { const a = yield { kind: 'pick' as const, msg: tr('Chọn đối tượng cho trường') }; if (a && 'id' in a) id = a.id; } finally { queueMicrotask(() => { back(); if (id !== undefined) done(id); }); }
+  })());
+}
+const DATES = ['dd/MM/yyyy', 'd/M/yyyy', 'M/d/yyyy', 'yyyy-MM-dd', 'd MMMM yyyy', 'MMMM yyyy', 'yyyy', 'HH:mm', 'dd/MM/yyyy HH:mm'];
+const PROP: Record<string, string> = { Area: tr('Diện tích'), Length: tr('Chiều dài'), Circumference: tr('Chu vi'), Radius: tr('Bán kính'), Diameter: tr('Đường kính'), Center: tr('Tâm'), StartPoint: tr('Điểm đầu'), EndPoint: tr('Điểm cuối'), Angle: tr('Góc'), TotalAngle: tr('Góc mở'), InsertionPoint: tr('Điểm chèn'), Rotation: tr('Góc xoay'), Height: tr('Chiều cao'), TextString: tr('Nội dung chữ'), Name: tr('Tên khối'), Measurement: tr('Giá trị đo'), NumberOfVertices: tr('Số đỉnh'), Layer: tr('Layer'), Linetype: tr('Kiểu nét') };
+type Cat = 'date' | 'file' | 'object' | 'tab' | 'login' | 'expr';
+
+export interface FieldOpts { /** Mẫu đang sửa. */ t?: string; /** Đặt vào ô bảng, công thức tính được theo ô. */ env?: FldEnv; host?: HTMLDialogElement; cell?: boolean }
+export function fieldDialog(h: Runner, o: FieldOpts, done: (t: string, v: string) => void) {
+  if (document.querySelector('dialog.field')) return;
+  const env = () => o.env ?? h.doc.env();
+  let cat: Cat = 'date', id = refsIn(o.t ?? '')[0] ?? ([...h.sel].length === 1 && !o.cell ? [...h.sel][0] : 0);
+  const sel = (opts: [string, string][], v: string, label: string, on = () => side()) => { const s = el('select', { ariaLabel: label, onchange: on }, ...opts.map(([k, l]) => el('option', { value: k }, l))); s.value = v; return s; };
+  const text = el('textarea', { value: o.t ?? '', rows: 3, spellcheck: false, ariaLabel: tr('Nội dung'), oninput: () => show() });
+  const cats = sel([['date', tr('Ngày giờ')], ['file', tr('Tên file')], ['object', tr('Đối tượng')], ['tab', tr('Tên layout')], ['login', tr('Tên người dùng')], ['expr', tr('Công thức')]], cat, tr('Loại trường'), () => { cat = cats.value as Cat; draw(); });
+  const box = el('div', { className: 'field-opts' }), demo = el('output', {}), out = el('output', {}), msg = el('p', { className: 'hint' });
+  const custom = el('input', { value: DATES[0], ariaLabel: tr('Mẫu ngày'), oninput: () => side() });
+  const dates = sel(DATES.map(f => [f, evalTpl(`%<\\AcVar Date \\f "${f}">%`, { ...env(), now: HOST.now() }) ?? f]), DATES[0], tr('Dạng ngày'), () => { custom.value = dates.value; side(); });
+  const part = sel([['2', tr('Chỉ tên')], ['6', tr('Tên và đuôi file')], ['7', tr('Cả đường dẫn')], ['1', tr('Chỉ thư mục')]], '2', tr('Phần hiển thị'));
+  const kase = sel([['0', tr('Giữ nguyên')], ['1', tr('CHỮ HOA')], ['2', tr('chữ thường')], ['3', tr('Hoa đầu câu')], ['4', tr('Hoa Đầu Từ')]], '0', tr('Kiểu chữ hoa'));
+  const prop = el('select', { ariaLabel: tr('Thuộc tính'), onchange: () => draw() });
+  const prec = sel([...Array(9).keys()].map(n => [String(n), n ? '0.' + '0'.repeat(n) : '0']), '2', tr('Số lẻ'));
+  const factor = el('input', { value: '1', className: 'num', ariaLabel: tr('Hệ số nhân'), oninput: () => side() }), pre = el('input', { className: 'num', ariaLabel: tr('Tiền tố'), oninput: () => side() }), suf = el('input', { className: 'num', ariaLabel: tr('Hậu tố'), oninput: () => side() });
+  const zeros = el('input', { type: 'checkbox', checked: true, onchange: () => side() });
+  const expr = el('input', { value: '', placeholder: o.cell ? 'Sum(C3:C5)*1.1' : '2*(100+50)', ariaLabel: tr('Công thức'), oninput: () => side() });
+  const lab = (l: string, ...k: HTMLElement[]) => el('label', {}, l, ...k);
+  const nums = () => [lab(tr('Số lẻ'), prec), lab(tr('Hệ số nhân'), factor), lab(tr('Tiền tố'), pre), lab(tr('Hậu tố'), suf), el('label', { className: 'check' }, zeros, tr('Bỏ số 0 ở cuối'))];
+  const clean = (s: string) => s.replace(/["\],%\\]/g, '');
+  const numF = () => { const k = parseFloat(factor.value.replace(',', '.')); return `%lu2%pr${prec.value}${zeros.checked ? '%zs8' : ''}${k && k !== 1 ? `%ct8[${k}]` : ''}${pre.value || suf.value ? `%ps[${clean(pre.value)},${clean(suf.value)}]` : ''}`; };
+  const obj = () => (id ? env().get(id) : undefined);
+  /** Mã của trường đang chọn, rỗng khi chưa đủ. */
+  const code = (): string => {
+    const tc = +kase.value ? `%tc${kase.value}` : '', q = (b: string, f: string) => `%<\\${b}${f && ` \\f "${f}"`}>%`;
+    if (cat === 'date') return q('AcVar Date', clean(custom.value));
+    if (cat === 'file') return q('AcVar Filename', `${tc}%fn${part.value}`);
+    if (cat === 'tab') return q('AcVar ctab', tc); if (cat === 'login') return q('AcVar Login', tc);
+    if (cat === 'expr') return expr.value.trim() ? q(`AcExpr (${expr.value.replace(/^\s*=/, '').trim()})`, numF()) : '';
+    const e = obj(); return e && prop.value ? q(`AcObjProp Object(%<\\_ObjId ${id}>%).${prop.value}`, isNumeric(e, prop.value) ? numF() : /Point|Center/.test(prop.value) ? `%lu2%pt3%pr${prec.value}` : /Angle|Rotation/.test(prop.value) ? `%au0%pr${prec.value}` : tc) : '';
+  };
+  const val = (t: string) => evalTpl(t, env());
+  function side() { const c = code(); demo.value = c ? val(c) ?? tr('(chưa có giá trị, lưu bản vẽ trước)') : '---'; add.disabled = !c; show(); }
+  function show() { const t = text.value || code(); out.value = t ? val(t) ?? '---' : ''; ok.disabled = !t; }
+  function draw() {
+    const e = obj(), was = prop.value, ps = e ? propsFor(e) : [];
+    prop.replaceChildren(...ps.map(p => el('option', { value: p }, PROP[p] ?? p))); prop.value = ps.includes(was) ? was : ps[0] ?? '';
+    const pick = el('button', { type: 'button', onclick: () => pickObject(h, o.host ? [o.host, d] : [d], x => { id = x; draw(); }) }, e ? tr('Chọn đối tượng khác...') : tr('Chọn đối tượng...'));
+    box.replaceChildren(...(cat === 'date' ? [lab(tr('Dạng ngày'), dates), lab(tr('Mẫu ngày'), custom)] : cat === 'file' ? [lab(tr('Phần hiển thị'), part), lab(tr('Kiểu chữ hoa'), kase)] : cat === 'tab' || cat === 'login' ? [lab(tr('Kiểu chữ hoa'), kase)]
+      : cat === 'expr' ? [lab(tr('Công thức'), expr), ...nums()] : [pick, ...(e ? [lab(tr('Thuộc tính'), prop), ...(isNumeric(e, prop.value) ? nums() : /Point|Center|Angle|Rotation/.test(prop.value) ? [lab(tr('Số lẻ'), prec)] : [lab(tr('Kiểu chữ hoa'), kase)])] : [el('p', { className: 'hint' }, tr('Trường lấy diện tích, chiều dài, bán kính... và đổi theo đối tượng.'))])]));
+    side();
+  }
+  const add = el('button', { type: 'button', onclick: () => { text.setRangeText(code(), text.selectionStart, text.selectionEnd, 'end'); text.focus(); show(); } }, tr('Chèn vào nội dung'));
+  const ok = el('button', { type: 'button', className: 'main', onclick: () => { const t = (text.value || code()).trim(); if (!t) return; d.close(); done(t, val(t) ?? '----'); } }, o.t !== undefined || o.cell ? tr('Cập nhật') : tr('Chọn vị trí...'));
+  const d = el('dialog', { className: 'field' }, el('h2', {}, o.t !== undefined ? tr('Sửa trường') : tr('Trường')),
+    el('div', { className: 'field-body' }, el('div', { className: 'field-opts' }, lab(tr('Loại trường'), cats), box), el('div', { className: 'field-opts' }, lab(tr('Giá trị'), demo), add)),
+    el('label', { className: 'field-text' }, tr('Nội dung'), text), el('p', { className: 'hint' }, tr('Để trống nếu chỉ cần một trường. Có thể gõ chữ thường xen giữa các trường.')), el('label', { className: 'field-out' }, tr('Kết quả'), out), msg,
+    el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), ok));
+  d.onclose = () => { d.remove(); };
+  // Sửa một trường đơn: hiện lại đúng loại đang dùng
+  const p = pieces(o.t ?? ''), c = p.length === 1 && p[0].code ? split(p[0].s) : null;
+  if (c?.ev === 'AcObjProp') cat = 'object'; else if (c?.ev === 'AcExpr') { cat = 'expr'; expr.value = toFormula(o.t!)?.slice(1) ?? ''; } else if (c && /^filename$/i.test(c.body)) cat = 'file'; else if (c && /^ctab$/i.test(c.body)) cat = 'tab'; else if (!o.t && id && !o.cell) cat = 'object';
+  cats.value = cat; document.body.append(d); draw();
+  if (c?.ev === 'AcObjProp') { prop.value = /\.(\w+)$/.exec(c.body)?.[1] ?? prop.value; draw(); }
+  d.showModal(); cats.focus();
+}

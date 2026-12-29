@@ -6,6 +6,8 @@ import { STANDARD, TextStyle } from './style';
 import { BlockDef, makeAtts, same, uses } from './blocks';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox } from './geom';
+import { TabStyle, stdStyle } from './table';
+import { FldEnv, HOST } from './field';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
 export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean }
@@ -44,6 +46,12 @@ export class Doc {
   /** Kiểu chữ của bản vẽ, kể cả kiểu chưa dùng; textStyle là kiểu hiện hành cho chữ mới. */
   styles: TextStyle[] = [STANDARD];
   textStyle = STANDARD;
+  /** Kiểu bảng của bản vẽ và kiểu hiện hành. */
+  tabStyles: TabStyle[] = [stdStyle()];
+  tabStyle = 'Standard';
+  /** Đường dẫn file, cho trường Filename. */
+  path = '';
+  env(): FldEnv { return { get: id => this.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model' }; }
   /** Màu/kiểu nét hiện hành; undefined = ByLayer. */
   color?: Color;
   ltype?: string;
@@ -137,7 +145,8 @@ export class Doc {
   back(n: number) { const t = this.tx; while (t && t.log.length > n) { const [id, e] = t.log.pop()!; t.ents.get(id)![1] = e; this.write(id, e); } }
   /** Đang đọc file: chưa có gì để hoàn tác nên không ghi lại từng bước. settle() kết thúc việc này. */
   loading = false;
-  private run<T>(f: () => T): T {
+  /** Gộp các thay đổi trong f thành một bước hoàn tác. */
+  run<T>(f: () => T): T {
     if (this.loading) return f();
     const own = !this.tx;
     this.begin();
@@ -267,6 +276,10 @@ export class Doc {
   }
   /** Đưa định nghĩa khối (dán từ bản vẽ khác) vào tài liệu; trùng tên thì dùng bản đang có. */
   private adopt(d: BlockDef): BlockDef {
+    if (d.tab) { // bảng mang nội dung riêng, chỉ các khối nằm trong ô mới vào danh sách
+      const ents = d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; });
+      return ents.some((e, i) => e !== d.ents[i] && (e.type !== 'insert' || e.def !== (d.ents[i] as InsertS).def)) ? { ...d, ents } : d;
+    }
     const own = this.block(d.name);
     if (own) return own;
     const def = { ...d, ents: d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; }) };
@@ -281,7 +294,7 @@ export class Doc {
       this.mapDefs(d => (same(d.name, def.name) ? def : null));
     });
     // Khối con chưa có trong bản vẽ (thường là khối ẩn danh) phải được ghi nhận, nếu không khi lưu sẽ mất hình
-    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { for (const e of d.ents) if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
+    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { for (const e of d.ents) if (e.type === 'insert' && e.def.tab) walk(e.def); else if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
     walk(def);
     const extra = [...inner.values()].filter(d => !this.block(d.name));
     if (extra.length) this.setState({ blocks: [...this.blocks, ...extra] });
@@ -289,10 +302,10 @@ export class Doc {
   }
   /** Thay định nghĩa theo f (null = giữ, chỉ cập nhật khối con) rồi nối lại mọi tham chiếu. */
   private mapDefs(f: (d: BlockDef) => BlockDef | null) {
-    const memo = new Map<string, BlockDef>();
-    const relink = <T extends InsertS>(e: T, d: BlockDef): T => { const n = { ...e, def: d }; return { ...n, att: makeAtts(n, (t, v) => e.att?.find(a => a.tag === t)?.s ?? v) ?? e.att }; };
+    const memo = new Map<string | BlockDef, BlockDef>();
+    const relink = <T extends InsertS>(e: T, d: BlockDef): T => { const n = { ...e, def: d }; return { ...n, att: makeAtts(n, (t, v) => e.att?.find(a => a.tag === t)?.s ?? v)?.map(a => { const o = e.att?.find(x => x.tag === a.tag); return o?.fld ? { ...a, fld: o.fld } : a; }) ?? e.att }; };
     const go = (d: BlockDef): BlockDef => {
-      const k = d.name.toLowerCase(), hit = memo.get(k);
+      const k = d.tab ? d : d.name.toLowerCase(), hit = memo.get(k);
       if (hit) return hit;
       const base = f(d) ?? d, ents = base.ents.map(e => { if (e.type !== 'insert') return e; const n = go(e.def); return n === e.def ? e : relink(e, n); });
       const r = ents.some((e, i) => e !== base.ents[i]) ? { ...base, ents } : base;
@@ -304,7 +317,7 @@ export class Doc {
   }
   blockCount(name: string) {
     const of = this.every();
-    if (this.uses?.of !== of) { const n = new Map<string, number>(); for (const e of of) if (e.type === 'insert') { const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); } this.uses = { of, n }; }
+    if (this.uses?.of !== of) { const n = new Map<string, number>(); const see = (e: Entity) => { if (e.type !== 'insert') return; if (e.def.tab) return e.def.ents.forEach(see); const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); }; of.forEach(see); this.uses = { of, n }; }
     return this.uses!.n.get(name.toLowerCase()) ?? 0;
   }
   removeBlock(name: string): string | null {

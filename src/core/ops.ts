@@ -12,6 +12,7 @@ import { FAR, uTol, xline, edges, Shape, PolyS, Vtx, EllipseS, ArcS, LineS, prim
 
 import { flipW, scaleW, wid, widAt } from './width';
 import { hatchSegs } from './hatch';
+import { moveTabGrip, tabGrips } from './table';
 
 export class OpError extends Error {}
 
@@ -26,6 +27,12 @@ const about = (o: Pt, m: Mat) => compose(translate(o), compose(m, translate(mul(
 export const rotation = (o: Pt, t: number) => about(o, { a: Math.cos(t), b: Math.sin(t), c: -Math.sin(t), d: Math.cos(t), e: 0, f: 0 });
 export const scaling = (o: Pt, sx: number, sy = sx) => about(o, { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 });
 export const mirroring = (p: Pt, q: Pt) => { const t = 2 * ang(sub(q, p)); return about(p, { a: Math.cos(t), b: Math.sin(t), c: Math.sin(t), d: -Math.cos(t), e: 0, f: 0 }); };
+/** Phép biến đổi ngược; null nếu suy biến. */
+export function invert(m: Mat): Mat | null {
+  const D = m.a * m.d - m.b * m.c; if (!(Math.abs(D) > 1e-300)) return null;
+  const a = m.d / D, b = -m.b / D, c = -m.c / D, d = m.a / D;
+  return { a, b, c, d, e: -(a * m.e + c * m.f), f: -(b * m.e + d * m.f) };
+}
 export const apply = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f);
 const applyV = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y, m.b * p.x + m.d * p.y);
 
@@ -394,6 +401,7 @@ export function grips(e: Shape): Pt[] {
     case 'leader': return leadGrips(e);
     case 'viewport': return vpGrips(e);
     case 'spline': return e.fit ?? e.c;
+    case 'insert': return e.def.tab ? tabGrips(e) : [e.p];
     default: return [e.p];
   }
 }
@@ -419,7 +427,7 @@ export function moveGrip(e: Shape, i: number, p: Pt): Shape {
     case 'leader': return moveLeadGrip(e, i, p);
     case 'viewport': return moveVpGrip(e, i, p);
     case 'spline': return movePoint(e, i, p);
-    case 'insert': return transform(e, translate(sub(p, e.p)));
+    case 'insert': return i && e.def.tab ? moveTabGrip(e, i, p) : transform(e, translate(sub(p, e.p)));
     case 'dim': return { ...e, [['p1', 'p2', 'p3', 'p4'][i]]: p };
     default: return { ...e, p };
   }

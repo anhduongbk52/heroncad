@@ -14,7 +14,7 @@ import { quickDims } from '../src/core/commands3';
 import { mkHatch } from '../src/core/hatch';
 import { boundsOf, transform, translate } from '../src/core/ops';
 import { readDxf, writeDxf } from '../src/core/dxf';
-import { tsv } from '../src/ui/table';
+import { tsv } from '../src/core/table';
 
 const run = (d = new Doc()) => { const h = new Runner(d), errs: string[] = []; h.register(COMMANDS); h.log = (s, e) => { if (e) errs.push(s); };
   const go = (...s: string[]) => s.forEach(x => { const m = /^p:(-?\d+):(.+),(.+)$/.exec(x); if (m) h.pick(+m[1], pt(+m[2], +m[3])); else if (x.startsWith('sel:')) { x.slice(4).split(',').forEach(i => h.sel.add(+i)); h.submit(''); } else h.submit(x); });

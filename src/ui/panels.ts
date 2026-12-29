@@ -48,7 +48,7 @@ export function pickColor(anchor: HTMLElement, byLayer: boolean, set: (c: Color 
   const custom = el('input', { type: 'color', className: 'wide', title: tr('Màu khác'), onchange: () => done(custom.value) });
   const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 250, ...[0, 2, 4, 6].flatMap(k => Array.from({ length: 24 }, (_, i) => 10 + i * 10 + k))];
   const p = el('div', { className: 'pop palette' }, byLayer && el('button', { className: 'wide', onclick: () => done(undefined) }, tr('Theo layer')), ...nums.map(cell), custom);
-  document.body.append(p); openPal = p;
+  (anchor.closest('dialog') ?? document.body).append(p); openPal = p; // hộp thoại nằm trên mọi thứ khác của trang
   const a = anchor.getBoundingClientRect(), b = p.getBoundingClientRect();
   p.style.left = Math.max(4, Math.min(a.left, innerWidth - b.width - 4)) + 'px';
   p.style.top = Math.min(a.bottom + 2, innerHeight - b.height - 4) + 'px';

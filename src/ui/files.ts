@@ -37,22 +37,22 @@ export async function pickFiles(): Promise<Picked[]> {
 }
 export interface SaveOpts { /** Rỗng nghĩa là hỏi nơi lưu. */ target?: Target; backup?: boolean; /** Đời DWG và số đối tượng để kiểm tra sau khi đổi. */ ver: string; count: number; converting?: (name: string) => void | Promise<void> }
 /** Trả về null nếu người dùng hủy. */
-export async function saveFile(text: () => string, name: string, o: SaveOpts): Promise<{ name: string; path?: string; handle?: FileHandle; by?: string } | null> {
+export async function saveFile(text: (path: string) => string, name: string, o: SaveOpts): Promise<{ name: string; path?: string; handle?: FileHandle; by?: string } | null> {
   if (w.desktop) {
     const to = o.target?.path ? { path: o.target.path, name } : await w.desktop.savePath(name);
     if (!to) return null;
     if (isDwg(to.path)) await o.converting?.(to.name);
-    return w.desktop.save({ path: to.path, text: text(), backup: !!o.backup, ver: o.ver, count: o.count });
+    return w.desktop.save({ path: to.path, text: text(to.path), backup: !!o.backup, ver: o.ver, count: o.count });
   }
   name = name.replace(/\.dwg$/i, '.dxf'); // trình duyệt không đổi được sang DWG
   if (w.showSaveFilePicker) {
     try {
       const h = o.target?.handle ?? (await w.showSaveFilePicker({ types, suggestedName: name }));
-      const s = await h.createWritable(); await s.write(text()); await s.close();
+      const s = await h.createWritable(); await s.write(text(name)); await s.close();
       return { name: h.name, handle: h };
     } catch (e) { if (aborted(e)) return null; throw e; }
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text()], { type: 'application/dxf' })); a.download = name; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text(name)], { type: 'application/dxf' })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   return { name };
 }

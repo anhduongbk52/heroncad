@@ -1,0 +1,227 @@
+/** Trường (FIELD) và biểu thức: mã viết như AutoCAD, %<\AcVar Date \f "d/M/yyyy">%. Tham chiếu đối tượng dùng id trong bản vẽ: %<\_ObjId 12>%. */
+import { locale } from './lang';
+import { TAU, Pt } from './geom';
+import { Entity, Shape, area, curveLen, dimValue } from './entities';
+
+/** t: mẫu có mã trường, v: chữ hiện ra ở lần tính gần nhất. Chữ bị sửa tay khác v thì trường không còn hiệu lực, như AutoCAD. raw: dữ liệu riêng của trường lạ, giữ để ghi lại. */
+export interface Fld { t: string; v: string; raw?: Record<string, [number, string][]> }
+export const fldOf = (e: { s: string; fld?: Fld }): Fld | undefined => (e.fld && e.fld.v === e.s ? e.fld : undefined);
+export interface FldEnv { get: (id: number) => Entity | undefined; file: string; user: string; now: Date; tab: string; /** Giá trị ô của bảng đang tính. */ cell?: (r: number, c: number) => { n: number | null; s: string } | null }
+/** Máy đang chạy: tên người dùng, số lẻ mặc định, đồng hồ. */
+export const HOST = { user: '', prec: 4, now: () => new Date() };
+/** Kết quả khi biểu thức sai hoặc đối tượng không còn. */
+export const BAD = '####';
+
+/** Tách mẫu thành chữ thường và mã trường ở lớp ngoài cùng. */
+export function pieces(t: string): { s: string; code: boolean }[] {
+  const out: { s: string; code: boolean }[] = [];
+  let i = 0;
+  while (i < t.length) {
+    const a = t.indexOf('%<', i);
+    if (a < 0) break;
+    let d = 1, j = a + 2;
+    while (j < t.length && d) { if (t.startsWith('%<', j)) { d++; j += 2; } else if (t.startsWith('>%', j)) { d--; j += 2; } else j++; }
+    if (d) break;
+    if (a > i) out.push({ s: t.slice(i, a), code: false });
+    out.push({ s: t.slice(a + 2, j - 2), code: true }); i = j;
+  }
+  if (i < t.length) out.push({ s: t.slice(i), code: false });
+  return out;
+}
+export const hasCode = (t: string) => pieces(t).some(p => p.code);
+/** Mã gồm tên bộ tính, thân và định dạng. */
+export function split(code: string): { ev: string; body: string; fmt: string } | null {
+  const m = /^\s*\\(\w+)(?:\.[\d.]+)?\s*([\s\S]*?)(?:\s*\\f\s+"([^"]*)"\s*)?$/.exec(code);
+  return m && { ev: m[1], body: m[2].trim(), fmt: m[3] ?? '' };
+}
+
+// ---------- Định dạng ----------
+const cased = (s: string, k: number) => (k === 1 ? s.toLocaleUpperCase(locale) : k === 2 ? s.toLocaleLowerCase(locale) : k === 3 ? s.slice(0, 1).toLocaleUpperCase(locale) + s.slice(1).toLocaleLowerCase(locale) : k === 4 ? s.toLocaleLowerCase(locale).replace(/(^|[\s_.-])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase(locale)) : s);
+const flag = (f: string, k: string) => { const m = new RegExp(`%${k}(\\d+)`).exec(f); return m ? +m[1] : null; };
+/** Số theo mã định dạng của AutoCAD; null nếu kiểu số không hỗ trợ (feet, phân số). */
+export function fmtNum(v: number, f: string): string | null {
+  if (!Number.isFinite(v)) return BAD;
+  const lu = flag(f, 'lu'), ct = flag(f, 'ct'), pr = flag(f, 'pr'), k = /%ct8\[([-\d.eE]+)\]/.exec(f);
+  if ((lu !== null && ![1, 2, 6].includes(lu)) || (ct !== null && !k)) return null;
+  if (k) v *= +k[1];
+  let s = lu === 1 ? v.toExponential(pr ?? HOST.prec).toUpperCase().replace(/E([+-])(\d)$/, 'E$10$2') : v.toFixed(Math.min(15, pr ?? HOST.prec));
+  if ((flag(f, 'zs') ?? 0) & 8) s = s.replace(/(\.\d*?)0+(?=E|$)/, '$1').replace(/\.(?=E|$)/, '');
+  if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
+  const ds = flag(f, 'ds'), th = flag(f, 'th'), [int, rest = ''] = s.split('.');
+  s = (th ? int.replace(/\B(?=(\d{3})+$)/g, String.fromCharCode(th)) : int) + (rest && (ds ? String.fromCharCode(ds) : '.') + rest);
+  const p = /%ps\[([^,\]]*),([^\]]*)\]/.exec(f);
+  return p ? p[1] + s + p[2] : s;
+}
+export function fmtDate(d: Date, f: string): string {
+  if (!f || /%#?[a-zA-Z]/.test(f)) return /%#?[Xx]/.test(f) && !/%#?x/.test(f) ? d.toLocaleTimeString(locale) : /%#?c/.test(f) ? d.toLocaleString(locale) : d.toLocaleDateString(locale);
+  const z = (n: number, k: number) => String(n).padStart(k, '0'), nm = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, o).format(d), h12 = d.getHours() % 12 || 12;
+  return f.replace(/d{1,4}|M{1,4}|y{1,4}|H{1,2}|h{1,2}|m{1,2}|s{1,2}|t{1,2}|'([^']*)'/g, (m, q) => {
+    switch (m) {
+      case 'd': case 'dd': return z(d.getDate(), m.length);
+      case 'ddd': return nm({ weekday: 'short' }); case 'dddd': return nm({ weekday: 'long' });
+      case 'M': case 'MM': return z(d.getMonth() + 1, m.length);
+      case 'MMM': return nm({ month: 'short' }); case 'MMMM': return nm({ month: 'long' });
+      case 'y': case 'yy': return z(d.getFullYear() % 100, m.length); case 'yyy': case 'yyyy': return String(d.getFullYear());
+      case 'H': case 'HH': return z(d.getHours(), m.length); case 'h': case 'hh': return z(h12, m.length);
+      case 'm': case 'mm': return z(d.getMinutes(), m.length); case 's': case 'ss': return z(d.getSeconds(), m.length);
+      case 't': case 'tt': return (d.getHours() < 12 ? 'AM' : 'PM').slice(0, m.length);
+      default: return q ?? m;
+    }
+  });
+}
+function fileName(path: string, f: string) {
+  const k = flag(f, 'fn') ?? 7, m = /^(.*[\\/])?(.*?)(\.[^.\\/]*)?$/.exec(path)!;
+  return (k & 1 ? m[1] ?? '' : '') + (k & 2 ? m[2] : '') + (k & 4 ? m[3] ?? '' : '');
+}
+
+// ---------- Thuộc tính của đối tượng ----------
+type Val = { n: number; ang?: boolean } | { s: string } | { p: Pt };
+const N = (n: number | null | undefined): Val | null => (n === null || n === undefined ? null : { n });
+/** Các thuộc tính đọc được, tên như AutoCAD. */
+export function propOf(e: Shape & { layer?: string; ltype?: string }, name: string): Val | null {
+  const len = () => { const l = curveLen(e); return l > 0 ? N(l) : null; };
+  switch (name.toLowerCase()) {
+    case 'layer': return { s: e.layer ?? '0' };
+    case 'linetype': return { s: e.ltype ?? 'ByLayer' };
+    case 'area': return N(area(e));
+    case 'length': case 'arclength': case 'perimeter': case 'circumference': return len();
+    case 'radius': return e.type === 'circle' || e.type === 'arc' ? N(e.r) : null;
+    case 'diameter': return e.type === 'circle' ? N(2 * e.r) : null;
+    case 'center': return e.type === 'circle' || e.type === 'arc' || e.type === 'ellipse' ? { p: e.c } : null;
+    case 'startpoint': return e.type === 'line' ? { p: e.a } : null;
+    case 'endpoint': return e.type === 'line' ? { p: e.b } : null;
+    case 'angle': return e.type === 'line' ? { n: (Math.atan2(e.b.y - e.a.y, e.b.x - e.a.x) + TAU) % TAU, ang: true } : null;
+    case 'totalangle': return e.type === 'arc' ? { n: (e.a1 - e.a0 + TAU) % TAU, ang: true } : null;
+    case 'insertionpoint': case 'position': return e.type === 'insert' || e.type === 'text' ? { p: e.p } : null;
+    case 'rotation': return e.type === 'insert' || e.type === 'text' ? { n: e.rot, ang: true } : null;
+    case 'height': return e.type === 'text' ? N(e.h) : null;
+    case 'textstring': case 'contents': return e.type === 'text' ? { s: e.s } : null;
+    case 'name': case 'effectivename': return e.type === 'insert' ? { s: e.def.name } : null;
+    case 'measurement': return e.type === 'dim' ? N(dimValue(e)) : null;
+    case 'numberofvertices': return e.type === 'poly' ? N(e.v.length) : null;
+    default: return null;
+  }
+}
+/** Thuộc tính hợp với một đối tượng, để chọn trong hộp thoại. */
+export const PROPS = ['Area', 'Length', 'Circumference', 'Radius', 'Diameter', 'Center', 'StartPoint', 'EndPoint', 'Angle', 'TotalAngle', 'InsertionPoint', 'Rotation', 'Height', 'TextString', 'Name', 'Measurement', 'NumberOfVertices', 'Layer', 'Linetype'];
+export const propsFor = (e: Shape) => PROPS.filter(p => propOf(e, p) && !(p === 'Length' && e.type === 'circle') && !(p === 'Circumference' && e.type !== 'circle'));
+export const isNumeric = (e: Shape, p: string) => { const v = propOf(e, p); return !!v && 'n' in v && !v.ang; };
+function show(v: Val, f: string): string | null {
+  if ('s' in v) return cased(v.s, flag(f, 'tc') ?? 0);
+  if ('p' in v) { const k = flag(f, 'pt') ?? 7, o = [v.p.x, v.p.y, 0].filter((_, i) => k & (1 << i)).map(x => fmtNum(x, f.replace(/%p[st]\S*/g, '') || '%lu2%pr4')); return o.includes(null) ? null : o.join(','); }
+  if (v.ang) { const a = flag(f, 'au') ?? 0; return a === 0 || a === 5 ? fmtNum((v.n * 360) / TAU, f.replace(/%au\d+/, '')) : a === 3 ? fmtNum(v.n, f.replace(/%au\d+/, '')) : null; }
+  return fmtNum(v.n, f);
+}
+
+// ---------- Biểu thức ----------
+export const colName = (c: number): string => (c < 26 ? '' : colName(Math.floor(c / 26) - 1)) + String.fromCharCode(65 + (c % 26));
+export const colOf = (s: string) => [...s.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+class Unknown extends Error {}
+/** Tính biểu thức: + - * / ^, ngoặc, ô A1, Sum/Average/Count trên vùng A1:B3, và trường lồng bên trong. Trả null khi có phần không hỗ trợ. */
+export function calc(src: string, env: FldEnv): number | null {
+  const T: string[] = [], nested: string[] = [];
+  let t = pieces(src).map(p => (p.code ? `{${nested.push(p.s) - 1}}` : p.s)).join('');
+  while ((t = t.trimStart())) { const m = /^(\{\d+\}|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/^():,;])/.exec(t); if (!m) return NaN; T.push(m[0]); t = t.slice(m[0].length); }
+  let i = 0;
+  const cell = (s: string) => { const m = /^([A-Za-z]{1,3})(\d+)$/.exec(s); return m ? { c: colOf(m[1]), r: +m[2] - 1 } : null; };
+  const at = (r: number, c: number) => { if (!env.cell) throw new Unknown(); const v = env.cell(r, c); if (!v) throw new RangeError(); return v; };
+  const FN: Record<string, (v: number[]) => number> = { sum: v => v.reduce((a, b) => a + b, 0), average: v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN), count: v => v.length };
+  const M: Record<string, (x: number) => number> = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, round: Math.round, trunc: Math.trunc };
+  const sum = (): number => { let v = term(); while (T[i] === '+' || T[i] === '-') v = T[i++] === '+' ? v + term() : v - term(); return v; };
+  const term = (): number => { let v = unary(); while (T[i] === '*' || T[i] === '/') v = T[i++] === '*' ? v * unary() : v / unary(); return v; };
+  const unary = (): number => (T[i] === '-' ? (i++, -unary()) : T[i] === '+' ? (i++, unary()) : pow());
+  const pow = (): number => { const v = atom(); return T[i] === '^' ? (i++, v ** unary()) : v; };
+  const eat = (c: string) => { if (T[i++] !== c) throw new RangeError(); };
+  const atom = (): number => {
+    const k = T[i++];
+    if (k === undefined) throw new RangeError();
+    if (k === '(') { const v = sum(); eat(')'); return v; }
+    if (/^[\d.]/.test(k)) return parseFloat(k);
+    if (k[0] === '{') { const s = evalCode(nested[+k.slice(1, -1)], env, true); if (s === null) throw new Unknown(); return typeof s === 'number' ? s : num(s) ?? NaN; }
+    const f = k.toLowerCase();
+    if (T[i] === '(') {
+      i++;
+      if (FN[f]) {
+        const v: number[] = [];
+        for (;;) {
+          const a = cell(T[i] ?? '');
+          if (a && T[i + 1] === ':') {
+            const b = cell(T[i + 2] ?? ''); if (!b) throw new RangeError(); i += 3;
+            for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++) for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) { const x = at(r, c); if (f === 'count' ? x.s.trim() : x.n !== null) v.push(x.n ?? 0); }
+          } else if (a && /^[,;)]$/.test(T[i + 1] ?? '')) { i++; const x = at(a.r, a.c); if (f === 'count' ? x.s.trim() : x.n !== null) v.push(x.n ?? 0); } else v.push(sum());
+          if (T[i] === ',' || T[i] === ';') { i++; continue; }
+          eat(')'); return FN[f](v);
+        }
+      }
+      if (!M[f]) throw new Unknown();
+      const v = sum(); eat(')'); return M[f](v);
+    }
+    const c = cell(k);
+    if (!c) { if (f === 'pi') return Math.PI; throw new Unknown(); }
+    const v = at(c.r, c.c); if (v.n === null && v.s.trim()) throw new RangeError();
+    return v.n ?? 0;
+  };
+  try { const v = sum(); return i < T.length ? NaN : v; } catch (e) { return e instanceof Unknown ? null : NaN; }
+}
+/** Số viết trong chữ, hiểu cả dấu phẩy thập phân và dấu tách nghìn. */
+export function num(s: string): number | null {
+  let t = s.replace(/[\s\u00a0]/g, '');
+  if (!/^[-+]?[\d.,]*\d[\d.,]*(?:[eE][+-]?\d+)?$/.test(t)) return null;
+  const c = t.lastIndexOf(','), d = t.lastIndexOf('.');
+  if (c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+  else if (c >= 0) t = t.split(',').length > 2 ? t.replace(/,/g, '') : t.replace(',', '.');
+  else if (t.split('.').length > 2) t = t.replace(/\./g, '');
+  const v = Number(t); return Number.isFinite(v) ? v : null;
+}
+
+/** Giá trị một mã; null: không hỗ trợ, giữ chữ đang có. exact: trả số chưa làm tròn, dùng trong biểu thức. */
+function evalCode(code: string, env: FldEnv, exact = false): string | number | null {
+  const c = split(code);
+  if (!c) return null;
+  if (c.ev === 'AcVar') switch (c.body.toLowerCase()) {
+    case 'date': return fmtDate(env.now, c.fmt);
+    case 'filename': return env.file ? cased(fileName(env.file, c.fmt), flag(c.fmt, 'tc') ?? 0) : null;
+    case 'login': return env.user ? cased(env.user, flag(c.fmt, 'tc') ?? 0) : null;
+    case 'ctab': return cased(env.tab, flag(c.fmt, 'tc') ?? 0);
+    default: return null;
+  }
+  if (c.ev === 'AcObjProp') {
+    const m = /^Object\(%<\\_ObjId (-?\d+)>%(?:,\s*\d+)?\)\.(\w+)$/.exec(c.body);
+    if (!m) return null;
+    const e = env.get(+m[1]);
+    if (!e) return +m[1] > 0 ? BAD : null;
+    const v = propOf(e, m[2]);
+    return v && (exact && 'n' in v ? v.n : show(v, c.fmt));
+  }
+  if (c.ev === 'AcExpr') { const v = calc(c.body, env); return v === null ? null : exact ? v : fmtNum(v, c.fmt); }
+  return null;
+}
+/** Chữ của cả mẫu; null nếu có mã không tính được. */
+export function evalTpl(t: string, env: FldEnv): string | null {
+  let s = '';
+  for (const p of pieces(t)) { const v = p.code ? evalCode(p.s, env) : p.s; if (v === null) return null; s += v; }
+  return s;
+}
+/** Id các đối tượng mà mẫu trỏ tới. */
+export const refsIn = (t: string) => [...t.matchAll(/%<\\_ObjId (-?\d+)>%/g)].map(m => +m[1]);
+export const mapRefs = (t: string, f: (id: string) => string) => t.replace(/%<\\_ObjId (#?-?\w+)>%/g, (_, id) => `%<\\_ObjId ${f(id)}>%`);
+/** Công thức gõ trong ô, =A1+B2, đổi qua lại với mã trường. */
+export const formula = (s: string, fmt = '%lu2%pr4%zs8') => `%<\\AcExpr (${s.replace(/^\s*=/, '').trim()}) \\f "${fmt}">%`;
+export function toFormula(t: string): string | null {
+  const p = pieces(t), c = p.length === 1 && p[0].code ? split(p[0].s) : null;
+  if (c?.ev !== 'AcExpr') return null;
+  const m = /^\(([\s\S]*)\)$/.exec(c.body); let d = 0;
+  return '=' + (m && [...m[1]].every(k => (d += k === '(' ? 1 : k === ')' ? -1 : 0) >= 0) ? m[1] : c.body);
+}
+/** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. */
+export const shiftRefs = (t: string, row: boolean, at: number, n: number) => pieces(t).map(p => {
+  if (!p.code) return p.s;
+  const c = split(p.s); if (c?.ev !== 'AcExpr') return `%<${p.s}>%`;
+  const mv = (k: number) => (k < at ? k : n < 0 && k < at - n ? null : k + n);
+  const body = c.body.replace(/\b([A-Za-z]{1,3})(\d+)(?::([A-Za-z]{1,3})(\d+))?\b(?!\s*\()/g, (m, c1, r1, c2, r2) => {
+    const one = (cc: string, rr: string, end: boolean): string | null => { let r = +rr - 1, k = colOf(cc); const v = mv(row ? r : k); if (v === null) { if (!c2) return null; const e = end ? at - 1 : at; if (row) r = e; else k = e; } else if (row) r = v; else k = v; return r < 0 || k < 0 ? null : colName(k) + (r + 1); };
+    const a = one(c1, r1, false), b = c2 && one(c2, r2, true);
+    return a === null || b === null ? BAD.replace(/#/g, '?') : c2 ? `${a}:${b}` : a;
+  });
+  return `%<\\AcExpr ${body}${c.fmt && ` \\f "${c.fmt}"`}>%`;
+}).join('');

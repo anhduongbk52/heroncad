@@ -6,20 +6,27 @@ import { BlockDef, makeAtts, uses } from './blocks';
 import { Doc, Layer } from './doc';
 import { readDxf, writeDxf } from './dxf';
 import { askPt, isPt, moved } from './ask';
+import { fieldsOf, moveRefs } from './table';
 import * as O from './ops';
 import type { Cmd, Runner } from './runner';
 
-export interface Clip { es: Entity[]; base: Pt; layers: Layer[]; ltypes: Record<string, number[]> }
-export const makeClip = (d: Doc, es: Entity[], base: Pt): Clip => ({ es, base, layers: d.layers, ltypes: d.ltypes });
+export interface Clip { es: Entity[]; base: Pt; layers: Layer[]; ltypes: Record<string, number[]>; /** Bản vẽ nguồn. */ from?: Doc }
+export const makeClip = (d: Doc, es: Entity[], base: Pt): Clip => ({ es, base, layers: d.layers, ltypes: d.ltypes, from: d });
 
 /** Bản vẽ mới chỉ gồm các đối tượng đã cho. */
 export function extract(d: Doc, es: Entity[]): Doc {
   const n = new Doc();
-  Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = [...d.styles];
+  Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = [...d.styles]; n.tabStyles = [...d.tabStyles]; n.tabStyle = d.tabStyle;
   for (const l of d.layers) if (l.name === '0') n.updateLayer('0', l); else n.addLayer(l);
-  for (const e of es) if (e.type !== 'viewport') n.add(e as Shape, { layer: e.layer, color: e.color, ltype: e.ltype });
+  copyAll(n, es.filter(e => e.type !== 'viewport'));
   n.textStyle = d.textStyle;
   return n;
+}
+/** Thêm es vào d, trường trỏ tới đối tượng cùng đi được nối theo id mới. */
+function copyAll(d: Doc, es: Entity[], f: (e: Shape) => Shape = e => e): number[] {
+  const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype }); ids.set(e.id, id); return id; });
+  for (const id of out) { const e = d.get(id)!, n = fieldsOf(e).length ? moveRefs(e, ids) : e; if (n !== e) d.replace(id, n); }
+  return out;
 }
 export const pack = (d: Doc, es: Entity[], base: Pt, key: string) => JSON.stringify({ key, base, dxf: writeDxf(extract(d, es)) });
 export function unpack(s: string): { key: string; clip: Clip } | null {
@@ -29,7 +36,7 @@ export function unpack(s: string): { key: string; clip: Clip } | null {
 /** Tên khối chưa dùng, dạng TIENTO_1. */
 export function freeName(d: Doc, prefix: string): string { let i = 1; while (d.block(`${prefix}_${i}`)) i++; return `${prefix}_${i}`; }
 /** Khối do VICAD sinh ra (bảng, dung sai): mỗi khối là nội dung riêng, trùng tên không có nghĩa là giống nhau. */
-export const generated = (b: BlockDef) => !!b.tol || /^BANG_\d+$/i.test(b.name);
+export const generated = (b: BlockDef) => !!b.tol || !!b.tab || /^BANG_\d+$/i.test(b.name);
 
 /** Chuẩn bị bản vẽ đích để nhận c; trả về đối tượng đã sửa tên layer, khối cho hợp. */
 export function bring(d: Doc, c: Clip): Entity[] {
@@ -41,7 +48,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
   const name = (n: string) => (d.layers.find(l => l.name === n) ?? d.layers.find(l => l.name.toLowerCase() === n.toLowerCase()))?.name ?? d.current;
   return c.es.filter(e => e.type !== 'viewport' || d.space).map(e => {
     const n = { ...e, layer: name(e.layer) } as Entity;
-    if (n.type !== 'insert' || !generated(n.def)) return n;
+    if (n.type !== 'insert' || n.def.tab || !generated(n.def)) return n;
     const own = d.block(n.def.name);
     if (own && own !== n.def) { if (!renamed.has(n.def)) { const r = { ...n.def, name: freeName(d, n.def.name.replace(/_\d+$/, '')) }; d.defineBlock(r); renamed.set(n.def, r); } n.def = renamed.get(n.def)!; }
     return n;
@@ -49,7 +56,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const put = (es: Entity[], v: Pt) => { h.sel = new Set(es.map(e => h.doc.add(O.transform(e as Shape, O.translate(v)), { layer: e.layer, color: e.color, ltype: e.ltype }))); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); h.sel = new Set(c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype })) : copyAll(h.doc, es, T)); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
@@ -57,7 +64,7 @@ export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
   if (mode === 'at') return put(es, sub(a, c.base));
   let name = '';
   do name = 'A$C' + Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0'); while (h.doc.block(name));
-  const def: BlockDef = { name, base: c.base, ents: es.map((e, i) => ({ ...e, id: i + 1 })) }, ins: InsertS = { type: 'insert', def, p: a, sx: 1, sy: 1, rot: 0 };
+  const def: BlockDef = { name, base: c.base, ents: es.map((e, i) => ({ ...(c.from === h.doc ? e : moveRefs(e, new Map())), id: i + 1 })) }, ins: InsertS = { type: 'insert', def, p: a, sx: 1, sy: 1, rot: 0 };
   h.sel = new Set([h.doc.add({ ...ins, att: makeAtts(ins, (_, v) => v) })]);
   h.log(tr`Đã dán thành khối ${name}.`);
 }

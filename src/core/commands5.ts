@@ -5,7 +5,7 @@ import { DimS, Entity, PolyS, Shape, TextS, Vtx, area, curveLen, edges, isClosed
 import * as O from './ops';
 import { G, askNum, askOpt, askPt, circle, isPt, num, others, rect, select, strip, swap } from './ask';
 import { atLength, isPick, pickOne, round } from './commands2';
-import { tableCmd } from './table';
+import { fieldsOf, tableCmd, updateFields } from './table';
 import { generated } from './clip';
 import { flatten, inside, mkHatch } from './hatch';
 import { buildRegions } from './region';
@@ -224,7 +224,15 @@ function* cBlockList(h: Runner): Cmd {
 }
 
 const D = tr('Vẽ'), M = tr('Hiệu chỉnh'), T = tr('Công cụ'), K = tr('Kích thước');
+function* cUpdateField(h: Runner): Cmd {
+  const es = h.sel.size ? [...h.sel].map(i => h.doc.get(i)!).filter(Boolean) : yield* select(h, tr('Chọn đối tượng có trường, gõ ALL để chọn hết'));
+  if (!es.length) return;
+  if (!es.some(e => fieldsOf(e).length)) return h.log(tr('Không có trường nào trong các đối tượng đã chọn.'), true);
+  const r = updateFields(h.doc, false, es);
+  h.log(tr`Đã tính lại ${r.found} trường, ${r.changed} đối tượng thay đổi.`);
+}
 export const MORE5: Command[] = [
+  { name: 'UPDATEFIELD', aliases: [], label: tr('Cập nhật trường'), group: T, run: cUpdateField },
   { name: 'NUMBER', aliases: ['DANHSO', 'COUNTER', 'BALLOON'], label: tr('Đánh số chi tiết'), group: K, run: cNumber },
   { name: 'BREAKLINE', aliases: ['CATLIA'], label: tr('Ký hiệu cắt lìa'), group: D, run: cBreakLine },
   { name: 'TEXTALONG', aliases: ['ARCTEXT', 'CHUTHEODUONG'], label: tr('Chữ theo đường'), group: D, run: cTextAlong },
