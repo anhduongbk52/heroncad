@@ -675,10 +675,10 @@ function* cStretch(h: Runner): Cmd {
   const s = o, t = yield* askPt(o === h.last && same(o, pt(0, 0)) ? tr('Độ dời x,y') : tr('Điểm đến'), { base: o, preview: q => es.slice(0, 400).map(e => O.stretch(e, box, sub(q, s))) });
   if (isPt(t)) es.forEach(e => h.doc.replace(e.id, O.stretch(e, box, sub(t, s))));
 }
-function* cArray(h: Runner): Cmd {
+function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO'): Cmd {
   const es = yield* select(h);
   if (!es.length) return;
-  const kind = yield* askOpt(tr('Kiểu mảng'), { R: tr('Chữ nhật'), PA: tr('Theo đường'), PO: tr('Tròn') }, 'R');
+  const kind = want ?? (yield* askOpt(tr('Kiểu mảng'), { R: tr('Chữ nhật'), PA: tr('Theo đường'), PO: tr('Tròn') }, 'R'));
   const whole = (v: number) => Number.isInteger(v) && v >= 1 && v <= 10000, ms: O.Mat[] = [];
   if (kind === 'R') {
     const r = yield* askNum(tr('Số hàng'), 1, whole), c = yield* askNum(tr('Số cột'), 1, whole);
@@ -926,7 +926,10 @@ export const COMMANDS: Command[] = [
   { name: 'OFFSET', aliases: ['O'], label: tr('Song song'), group: M, run: cOffset },
   { name: 'FILLET', aliases: ['F'], label: tr('Bo góc'), group: M, run: h => cornerCmd(h, true) },
   { name: 'CHAMFER', aliases: ['CHA'], label: tr('Vát góc'), group: M, run: h => cornerCmd(h, false) },
-  { name: 'ARRAY', aliases: ['AR'], label: tr('Mảng'), group: M, run: cArray },
+  { name: 'ARRAY', aliases: ['AR'], label: tr('Mảng'), group: M, run: h => cArray(h) },
+  { name: 'ARRAYRECT', aliases: [], label: tr('Mảng chữ nhật'), group: M, run: h => cArray(h, 'R') },
+  { name: 'ARRAYPATH', aliases: [], label: tr('Mảng theo đường'), group: M, run: h => cArray(h, 'PA') },
+  { name: 'ARRAYPOLAR', aliases: [], label: tr('Mảng tròn'), group: M, run: h => cArray(h, 'PO') },
   { name: 'BREAK', aliases: ['BR'], label: tr('Ngắt'), group: M, run: cBreak },
   { name: 'JOIN', aliases: ['J'], label: tr('Nối'), group: M, run: cJoin },
   { name: 'EXPLODE', aliases: ['X'], label: tr('Phân rã'), group: M, run: cExplode },

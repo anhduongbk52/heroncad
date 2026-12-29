@@ -1,7 +1,7 @@
 /** Khung nhìn và vẽ bản vẽ lên canvas. */
 import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
-import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, prims, textBox } from '../core/entities';
+import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
 import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
@@ -253,6 +253,7 @@ export class View {
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
     const seen = (n: string) => (on ? on.get(n) ?? true : isOn(layers.get(n) ?? doc.layers[0]) && !(k0 ? undefined : doc.port?.frz)?.includes(n));
     const g = doc.slots(k0).length > HEAVY ? theGpu(View.gpu) : null;
+    const pen = (v: number) => (o.lw && v > 0 ? Math.max(1, v * 0.0378) : 1);
     let key = '', open = false;
     const flush = () => { if (open) { c.stroke(); open = false; } };
     c.lineCap = 'butt'; c.lineJoin = 'round';
@@ -277,14 +278,14 @@ export class View {
       this.strokes(g, c, s, l => {
         if (!seen(l.layer) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
         const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : (l.ltype === 'BYBLOCK' ? undefined : l.ltype) ?? y.ltype;
-        return { rgb: rgb(tone(l)), w: (o.lw && y.lw > 0 ? Math.max(1, y.lw * 0.0378) : 1) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
+        return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? y.lw) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
       });
       for (const e of near) if (e.type !== 'hatch') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
     } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     for (const e of items) {
       const l = layers.get(e.layer) ?? doc.layers[0];
-      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = o.lw && l.lw > 0 ? Math.max(1, l.lw * 0.0378) : 1, k = `${col}|${lt}|${lw}`;
+      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = pen(ownLw(e) ?? l.lw), k = `${col}|${lt}|${lw}`;
       if (k !== key) {
         flush(); key = k;
         c.strokeStyle = c.fillStyle = tone(e);

@@ -1,6 +1,6 @@
 /** Tùy chọn giao diện, nhớ giữa các lần mở. */
 const KEY = 'vicad.ui';
-export const prefs = { theme: 'dark' as 'dark' | 'light', side: true, tools: false, ribbon: true, sideW: 272, chat: false, chatW: 340, layerH: 270, minLayers: false, minInspector: false, minBlocks: false };
+export const prefs = { theme: 'dark' as 'dark' | 'light', side: true, tools: false, ribbon: true, /** Mức thu gọn khi Ribbon không mở đầy đủ: còn nút của từng nhóm, hoặc chỉ còn tên tab. */ ribMin: 'tabs' as 'buttons' | 'tabs', sideW: 272, chat: false, chatW: 340, layerH: 270, minLayers: false, minInspector: false, minBlocks: false, /** Dòng lệnh luôn hiện; tắt thì chỉ hiện khi đang dùng. */ cmd: true, /** Lịch sử lệnh đang mở. */ hist: false };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* dùng mặc định */ }
 /** Các bảng trong cột bên phải và khóa thu gọn của chúng. */
 const PANES = { layers: 'minLayers', inspector: 'minInspector', blocks: 'minBlocks' } as const;
@@ -22,7 +22,9 @@ export function syncRail() {
 export function applyPrefs() {
   const b = document.body, r = document.documentElement;
   r.dataset.theme = prefs.theme;
-  b.classList.toggle('no-side', !prefs.side); b.classList.toggle('no-tools', !prefs.tools); b.classList.toggle('no-ribbon', !prefs.ribbon); b.classList.toggle('no-chat', !prefs.chat);
+  b.classList.toggle('no-side', !prefs.side); b.classList.toggle('no-tools', !prefs.tools); b.classList.toggle('no-ribbon', !prefs.ribbon && prefs.ribMin === 'tabs'); b.classList.toggle('rib-buttons', !prefs.ribbon && prefs.ribMin === 'buttons'); if (prefs.ribbon || prefs.ribMin !== 'tabs') b.classList.remove('rib-peek'); b.classList.toggle('no-chat', !prefs.chat); b.classList.toggle('no-cmd', !prefs.cmd);
+  const log = document.getElementById('log')!; if (log.classList.contains('open') !== prefs.hist) { log.classList.toggle('open', prefs.hist); log.scrollTop = log.scrollHeight; }
+  document.querySelectorAll<HTMLElement>('[data-cmd=COMMANDLINE]').forEach(x => { x.ariaPressed = String(prefs.cmd); }); document.querySelectorAll<HTMLElement>('[data-cmd=TEXTSCR]').forEach(x => { x.ariaPressed = String(prefs.hist); });
   document.getElementById('layers')!.classList.toggle('min', prefs.minLayers); document.getElementById('inspector')!.classList.toggle('min', prefs.minInspector); document.getElementById('blocks')!.classList.toggle('min', prefs.minBlocks);
   r.style.setProperty('--side', prefs.sideW + 'px'); r.style.setProperty('--chat', prefs.chatW + 'px'); r.style.setProperty('--layers', prefs.layerH + 'px');
   syncRail();

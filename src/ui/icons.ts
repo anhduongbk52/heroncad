@@ -58,6 +58,7 @@ const ICONS: Record<string, string> = {
   AUTOTRIM: p('M6 3v18M18 3v18', 'dim') + p('M6 12h12M8.500 9.500 6 12l2.500 2.500M15.500 9.500 18 12l-2.500 2.500'), BREAKGAP: p('M2 12h6M16 12h6') + p('M8 8v8M16 8v8', 'dim'), BOUNDINGBOX: p('M3 5h18v14H3z') + p('M7 16l4-8 3 5 3-3', 'dim'),
   DISTOBJ: '<circle class="dim" cx="5" cy="12" r="3.500"/><circle class="dim" cx="19" cy="12" r="3.500"/>' + p('M9 12h6M10.500 10.500 9 12l1.500 1.500M13.500 10.500 15 12l-1.500 1.500'), MASSPROP: p('M5 4h14v4h-5v8h5v4H5v-4h5V8H5z') + p('M12 2v20M2 12h20', 'dim'),
   BLOCKLIST: p('M3 4h5v5H3zM3 14h5v5H3z') + p('M11 6.500h10M11 16.500h10', 'dim'),
+  up: p('M4 5h16v14H4z', 'dim') + p('M7 9h7M7 12h10M7 15h5'), COMMANDLINE: p('M3 6h18v12H3z') + p('M6 10l2.500 2L6 14M11 14.500h5'), TEXTSCR: p('M4 4h16v16H4z') + p('M7 8h7M7 12h10M7 16h5', 'dim'),
   chevron: p('M7 10l5 5 5-5'),
   HATCH: p('M4 4h16v16H4z') + p('M4 10l6-6M4 16 16 4M5 20 20 5M11 20l9-9M17 20l3-3', 'dim'), INSERT: p('M9 3H3v6h6zM21 11h-9v10h9z') + p('M12 6h5v3M15 7l2 2 2-2'),
   BLOCK: p('M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9'), ATTDEF: p('M3 6h18v12H3z', 'dash') + p('M8.500 15.500 12 8l3.500 7.500M9.700 13h4.600'),
@@ -95,6 +96,12 @@ const ICONS: Record<string, string> = {
   sun: '<circle cx="12" cy="12" r="4"/>' + p('M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800'), snow: p('M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500'),
   check: p('m5 12.500 4.500 4.500L19 7'), noPlot: p('M7 9V4h10v5M5 9h14v8H5zM8 14h8v6H8z', 'dim') + p('M4 20 20 4'),
   LAYFRZ: p('M12 4 21 9l-9 5-9-5z', 'dim') + p('M12 11v11M7.200 13.800l9.600 5.500M16.800 13.800l-9.600 5.500'), LAYTHW: p('M12 4 21 9l-9 5-9-5z', 'dim') + '<circle cx="12" cy="17" r="2.500"/>' + p('M12 12v1.500M12 20.500V22M7 17h1.500M15.500 17H17'),
+  REGEN: p('M19 8a8 8 0 1 0 1 6M20 4v5h-5'), WBLOCK: p('M4 4h10v10H4z') + p('M13 21h8M17 12v9M14 18l3 3 3-3'), PROPERTIES: p('M4 3h16v18H4z') + p('M4 8h16M10 8v13', 'dim') + p('M12.500 12h5M12.500 16h5'),
+  TABLESTYLE: p('M3 4h18v9H3zM3 8.500h18M9 8.500V13', 'dim') + p('M10 21l1-4 6-6 3 3-6 6z'), FIELD: p('M3 5h18v14H3z', 'dash') + p('M7 9h6M7 12h10M7 15h4'), UPDATEFIELD: p('M3 4h18v9H3z', 'dash') + p('M7 8h9') + p('M17 15a4 4 0 1 0 1 3M18 13v3h-3'),
+  LAYCUR: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M22 19h-8M17 16l-3 3 3 3'), CIRCLE2P: '<circle cx="12" cy="12" r="8"/>' + p('M4 12h16', 'dim') + d(4, 12) + d(20, 12), CIRCLE3P: '<circle cx="12" cy="12" r="8"/>' + d(12, 4) + d(5, 16) + d(19, 16),
+  CIRCLETTR: '<circle cx="13" cy="12" r="6"/>' + p('M3 6h18M3 21 12 3', 'dim') + d(13, 6), ARCC: p('M4 18A14 14 0 0 1 20 8') + p('M14 20 4 18M14 20l6-12', 'dim') + d(14, 20), ELLIPSEARC: p('M21 12a9 5.500 0 1 0-9 5.500') + p('M12 12h9M12 12v5.500', 'dim') + d(12, 12),
+  ARRAYRECT: p('M4 14h6v6H4z') + p('M14 14h6v6h-6zM4 4h6v6H4zM14 4h6v6h-6z', 'dim'), ARRAYPATH: p('M3 19C7 7 15 17 21 5', 'dash') + p('M2 16h5v5H2zM10 10h5v5h-5zM17 3h5v5h-5z'), ARRAYPOLAR: '<circle class="dash" cx="12" cy="12" r="7.500"/>' + p('M10 2h4v4h-4zM17 14h4v4h-4zM3 14h4v4H3z') + d(12, 12),
+  pin: p('M9 3h6l-1 7 3 3H7l3-3zM12 13v8'), launch: p('M8 6H6v12h12v-2M11 6h7v7M18 6l-8 8'),
   plus: p('M12 5v14M5 12h14'), trash: p('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'),
 };
 export const icon = (n: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] ?? ''}</svg>`;

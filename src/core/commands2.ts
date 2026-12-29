@@ -420,12 +420,12 @@ function* cAlign(h: Runner): Cmd {
   }
   es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
 }
-const MATCH: Record<string, string> = { L: 'Layer', C: tr('Màu'), T: tr('Kiểu nét'), X: tr('Chữ'), D: tr('Kích thước'), H: tr('Gạch mặt cắt'), P: tr('Bề rộng đa tuyến') };
+const MATCH: Record<string, string> = { L: 'Layer', C: tr('Màu'), T: tr('Kiểu nét'), W: tr('Bề dày nét'), X: tr('Chữ'), D: tr('Kích thước'), H: tr('Gạch mặt cắt'), P: tr('Bề rộng đa tuyến') };
 /** Phần thuộc tính MATCHPROP được chép, giữ trong suốt phiên làm việc. */
 const matchOn = new Set(Object.keys(MATCH));
 function matchTo(h: Runner, s: Entity, es: Entity[]) {
   const all = strip(s);
-  h.doc.setProps(es.map(e => e.id), { ...(matchOn.has('L') && { layer: all.layer }), ...(matchOn.has('C') && { color: all.color }), ...(matchOn.has('T') && { ltype: all.ltype }) });
+  h.doc.setProps(es.map(e => e.id), { ...(matchOn.has('L') && { layer: all.layer }), ...(matchOn.has('C') && { color: all.color }), ...(matchOn.has('T') && { ltype: all.ltype }), ...(matchOn.has('W') && { lw: all.lw }) });
   for (const { id } of es) {
     const e = h.doc.get(id)!;
     if (e.type === 'text' && s.type === 'text' && matchOn.has('X')) { const { st, wf, ob, ff, ...g } = e; h.doc.replace(id, { ...g, h: s.h, ...(s.st && { st: s.st }), ...(s.wf && { wf: s.wf }), ...(s.ob && { ob: s.ob }), ...(s.ff && { ff: s.ff }) } as TextS); }
@@ -506,7 +506,7 @@ function* cPedit(h: Runner): Cmd {
 /** Khóa nhận dạng hình trùng nhau, không phân biệt chiều vẽ của đoạn thẳng. */
 function key(e: Entity): string {
   const { id, ...g } = e, f = (p: Pt) => `${p.x.toFixed(5)},${p.y.toFixed(5)}`;
-  if (e.type === 'line') { const [p, q] = [f(e.a), f(e.b)].sort(); return `line ${p} ${q} ${e.layer} ${e.color} ${e.ltype}`; }
+  if (e.type === 'line') { const [p, q] = [f(e.a), f(e.b)].sort(); return `line ${p} ${q} ${e.layer} ${e.color} ${e.ltype} ${e.lw}`; }
   return JSON.stringify(g, (k, v) => (k === 'def' ? v.name : typeof v === 'number' ? Number(v.toFixed(5)) + 0 : v));
 }
 function* cOverkill(h: Runner): Cmd {
@@ -539,7 +539,7 @@ export function describe(e: Entity, d: Doc): string {
   else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'viewport') more.push(tr`tỷ lệ ${scaleText(e.k * (d.layouts.find(l => l.id === e.sp)?.u ?? 1))}`, tr`khổ ${num(e.w)} × ${num(e.h)}`, ...(e.lock ? [tr('khóa tỷ lệ')] : []), ...(e.off ? [tr('đang tắt')] : [])); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
   if (L) more.push(tr`dài ${num(L)}`);
   if (S) more.push(tr`diện tích ${num(S)}`);
-  return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype}` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
+  return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype}` : ''}${e.lw !== undefined && e.lw >= 0 ? tr`, dày ${(e.lw / 100).toFixed(2)} mm` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
 }
 function* cList(h: Runner): Cmd { const es = yield* select(h); es.slice(0, 50).forEach(e => h.log(describe(e, h.doc))); if (es.length > 50) h.log(tr`... và ${es.length - 50} đối tượng khác.`); }
 function* cId(h: Runner): Cmd { const p = yield* askPt(tr('Điểm cần xem tọa độ')); if (isPt(p)) h.log(`X = ${num(p.x)}, Y = ${num(p.y)}`); }
@@ -645,6 +645,7 @@ export const MORE: Command[] = [
   { name: 'LAYFRZ', aliases: [], label: tr('Đóng băng layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần đóng băng, Enter để kết thúc'), (h, n) => { if (n === h.doc.current) throw new O.OpError(tr('Không đóng băng được layer hiện hành.')); h.doc.updateLayer(n, { frozen: true }); return tr`Đã đóng băng layer ${n}. Gõ LAYTHW để hiện lại.`; }) },
   { name: 'LAYTHW', aliases: [], label: tr('Rã băng mọi layer'), group: L, run: function* (h) { h.doc.layers.forEach(l => { if (l.frozen) h.doc.updateLayer(l.name, { frozen: undefined }); }); } },
   { name: 'LAYMCUR', aliases: [], label: tr('Theo đối tượng'), group: L, run: layPick(tr('Chọn đối tượng để lấy layer của nó làm hiện hành'), (h, n) => { h.doc.setCurrent(n); return tr`Layer hiện hành: ${n}.`; }, true) },
+  { name: 'LAYCUR', aliases: [], label: tr('Đưa về layer hiện hành'), group: L, run: function* (h) { const es = yield* select(h); if (!es.length) return; h.doc.setProps(es.map(e => e.id), { layer: h.doc.current }); h.log(tr`Đã chuyển ${es.length} đối tượng sang layer ${h.doc.current}.`); } },
   { name: 'LAYLCK', aliases: [], label: tr('Khóa layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần khóa'), (h, n) => { h.doc.updateLayer(n, { locked: true }); return tr`Đã khóa layer ${n}.`; }, true) },
   { name: 'LAYULK', aliases: [], label: tr('Mở khóa layer'), group: L, run: cLayUnlock },
   { name: 'PAN', aliases: ['P'], label: tr('Kéo khung nhìn'), group: tr('Xem'), run: cPan },

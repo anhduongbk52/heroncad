@@ -7,7 +7,7 @@ import { tr } from '../core/lang';
 import { evenWidth, setWidth } from '../core/width';
 import { TAU, ang, norm, pt, sub, polar, len, unit, mul } from '../core/geom';
 import { Color, Entity, Shape, TYPE_NAMES, area, curveLen, dimValue } from '../core/entities';
-import { isOn, mkLayer } from '../core/doc';
+import { LWEIGHTS, isOn, mkLayer } from '../core/doc';
 import { STANDARD, faceOf } from '../core/style';
 import { DimS, TextS, styled } from '../core/entities';
 import type { Doc } from '../core/doc';
@@ -40,8 +40,16 @@ export function ltypeSelect(h: Runner, value: string | undefined, byLayer: boole
   return s;
 }
 
+/** Chọn bề dày nét của đối tượng; NaN là mỗi đối tượng một khác. */
+function lwSelect(value: number | undefined, set: (v: number | undefined) => void) {
+  const mixed = Number.isNaN(value), s = el('select', { onchange: () => set(s.value ? +s.value : undefined) }, mixed && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...[undefined, ...(value === -2 ? [-2] : []), -3, ...LWEIGHTS].map(v => el('option', { value: String(v ?? '') }, lwName(v))));
+  s.value = mixed ? '?' : String(value ?? '');
+  return s;
+}
+
 let openPal: HTMLElement | null = null;
 document.addEventListener('pointerdown', e => { if (openPal && !openPal.contains(e.target as Node)) { openPal.remove(); openPal = null; } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && openPal) { openPal.remove(); openPal = null; e.preventDefault(); e.stopPropagation(); } }, true); // Esc chỉ đóng bảng, không bỏ phần đang chọn
 /** Bảng màu ACI bật lên cạnh nút. */
 export function pickColor(anchor: HTMLElement, byLayer: boolean, set: (c: Color | undefined) => void) {
   openPal?.remove();
@@ -55,8 +63,16 @@ export function pickColor(anchor: HTMLElement, byLayer: boolean, set: (c: Color 
   p.style.left = Math.max(4, Math.min(a.left, innerWidth - b.width - 4)) + 'px';
   p.style.top = Math.min(a.bottom + 2, innerHeight - b.height - 4) + 'px';
 }
+/** Bảng tự do bật lên cạnh nút; trả về hàm đóng. */
+export function popBox(anchor: HTMLElement, cls: string, ...kids: (HTMLElement | null)[]) {
+  openPal?.remove();
+  const p = el('div', { className: `pop ${cls}` }, ...kids), a = anchor.getBoundingClientRect(); document.body.append(p); openPal = p;
+  const b = p.getBoundingClientRect(); p.style.left = `${Math.max(4, Math.min(a.left, innerWidth - b.width - 4))}px`; p.style.top = `${a.bottom + 2}px`;
+  return () => { p.remove(); if (openPal === p) openPal = null; };
+}
+export const lwName = (v: number | undefined) => (v === undefined ? tr('Theo layer') : v === -2 ? tr('Theo khối') : v < 0 ? tr('Mặc định') : `${(v / 100).toFixed(2)} mm`);
 /** Danh sách chọn bật lên cạnh nút. */
-export function popList(anchor: HTMLElement, items: [string, string][], value: string, set: (v: string) => void) {
+export function popList(anchor: HTMLElement, items: [string, string | HTMLElement][], value: string, set: (v: string) => void) {
   openPal?.remove(); const back = () => { openPal?.remove(); openPal = null; anchor.focus(); };
   const p = el('div', { className: 'pop list', onkeydown: e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); back(); } const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0; if (d) { e.preventDefault(); const all = [...p.children] as HTMLElement[]; all[(all.indexOf(document.activeElement as HTMLElement) + d + all.length) % all.length].focus(); } } },
     ...items.map(([k, l]) => el('button', { type: 'button', ariaCurrent: k === value ? 'true' : null, onclick: () => { back(); if (k !== value) set(k); } }, l)));
@@ -143,7 +159,7 @@ export function renderInspector(h: Runner, changed: () => void) {
   const lay = el('select', { onchange: () => set({ layer: lay.value }) }, !all(e => e.layer) && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...h.doc.layers.map(l => el('option', { value: l.name }, l.name)));
   lay.value = all(e => e.layer) ? es[0].layer : '?';
   const col = colorButton(all(e => e.color) ? es[0].color : undefined, tr('Màu đối tượng'), true, c => set({ color: c })); col.style.cssText = 'justify-self:start;padding:4px 6px';
-  const rows = [row('Layer', lay), row(tr('Màu'), col), row(tr('Kiểu nét'), ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype)))];
+  const rows = [row('Layer', lay), row(tr('Màu'), col), row(tr('Kiểu nét'), ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype))), row(tr('Bề dày nét'), lwSelect(all(e => e.lw) ? es[0].lw : NaN, v => set({ lw: v })))];
   if (one) for (const [label, v, put, options] of fields(one, h.doc)) {
     const s = typeof v === 'number' ? show(v) : v;
     if (!put) { rows.push(row(label, el('output', {}, s))); continue; }

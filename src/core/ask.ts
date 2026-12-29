@@ -34,7 +34,7 @@ export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
 export const rect = (a: Pt, b: Pt) => poly([a, pt(b.x, a.y), b, pt(a.x, b.y)], true);
 export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length > 400 ? [{ type: 'ghost', es, m }] : es.map(e => O.transform(e as Shape, m)));
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
-export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype });
+export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */
 export function swap(h: Runner, e: Entity, parts: Shape[]) {
   if (!parts.length) return h.doc.remove(e.id);

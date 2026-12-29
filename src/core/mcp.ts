@@ -8,7 +8,7 @@ import { tr } from './lang';
 import { evenWidth, isWide, wid } from './width';
 import { Pt, pt, unit } from './geom';
 import { Color, DimS, Entity, InsertS, Props, Shape, TextS, Vtx, area, bbox, curveLen, inWindow, line } from './entities';
-import { Doc, isOn, mkLayer } from './doc';
+import { Doc, isOn, mkLayer, nearLw } from './doc';
 import { dressed, styleOf } from './dimgeo';
 import { Runner } from './runner';
 import { COMMANDS } from './commands';
@@ -49,7 +49,7 @@ function colorOf(v: unknown): Color | undefined {
 const HA = ['left', 'center', 'right'] as const, VA = ['baseline', 'bottom', 'middle', 'top'] as const;
 const vs = (v: Vtx[]) => v.map(p => (p.b ? [...P(p), r6(p.b)] : P(p)));
 export function toJson(e: Entity, d?: Doc): J {
-  const o: J = { id: e.id, type: e.type === 'poly' ? 'polyline' : e.type, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }) };
+  const o: J = { id: e.id, type: e.type === 'poly' ? 'polyline' : e.type, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }) };
   switch (e.type) {
     case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(curveLen(e)) };
     case 'circle': return { ...o, center: P(e.c), radius: r6(e.r) };
@@ -139,7 +139,8 @@ function propsOf(o: J, d: Doc, made: Set<string>, base?: Props): Props {
   const l = d.layer(layer);
   if (l.locked || !isOn(l)) bad(tr`Layer "${layer}" đang ${l.locked ? tr('khóa') : tr('ẩn')}.`);
   const color = o.color !== undefined ? colorOf(o.color) : base?.color, lt = o.ltype === undefined ? base?.ltype : o.ltype === null || o.ltype === 'bylayer' ? undefined : (LTYPES(d).find(k => k.toUpperCase() === strOf(o, 'ltype').toUpperCase()) ?? bad(tr`Không có kiểu nét "${o.ltype}". Đang có: ${LTYPES(d).join(', ')}.`));
-  return { layer, ...(color !== undefined && { color }), ...(lt !== undefined && { ltype: lt }) };
+  const lw = o.lineweight === undefined ? base?.lw : o.lineweight === null || o.lineweight === 'bylayer' ? undefined : nearLw(numOf(o, 'lineweight') * 100);
+  return { layer, ...(color !== undefined && { color }), ...(lt !== undefined && { ltype: lt }), ...(lw !== undefined && { lw }) };
 }
 
 function draw(c: Ctx, a: J) {
@@ -161,7 +162,7 @@ function update(c: Ctx, a: J) {
   const d = c.doc, l = Array.isArray(a.changes) && a.changes.length ? (a.changes as J[]) : bad(tr('"changes" phải là danh sách, mỗi phần tử có "id" và các trường cần đổi.')), { h } = runner(c), made = new Set<string>();
   once(d, () => l.forEach((o, i) => {
     try {
-      const [id] = idsOf({ ids: [o?.id] }, d), e = d.get(id)!, old = toJson(e), { id: _, layer, color, ltype, ...geo } = o, keys = Object.keys(geo).filter(k => k !== 'type');
+      const [id] = idsOf({ ids: [o?.id] }, d), e = d.get(id)!, old = toJson(e), { id: _, layer, color, ltype, lineweight, ...geo } = o, keys = Object.keys(geo).filter(k => k !== 'type');
       if (geo.type !== undefined && geo.type !== old.type) bad(tr('Không đổi được loại đối tượng. Hãy xóa rồi vẽ lại.'));
       const unknown = keys.filter(k => !(k in old) && !['text', 'scaleY', 'attributes'].includes(k) && !(e.type === 'poly' && k === 'width'));
       if (unknown.length) bad(tr`Trường không dùng được cho ${old.type}: ${unknown.join(', ')}.`);
@@ -177,7 +178,7 @@ function update(c: Ctx, a: J) {
         else s = fromJson({ ...old, ...geo, ...(e.type === 'insert' && has(geo, 'attributes') && { attributes: { ...(old.attributes as J), ...(geo.attributes as J) } }) }, d, h);
         d.replace(id, s!);
       }
-      if (layer !== undefined || color !== undefined || ltype !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype }); }
+      if (layer !== undefined || color !== undefined || ltype !== undefined || lineweight !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }), ...(lineweight !== undefined && { lineweight }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw }); }
     } catch (e) { bad(tr`changes[${i}]: ${(e as Error).message} Chưa đổi đối tượng nào.`); }
   }));
   return { changed: l.length, ...(made.size && { newLayers: [...made] }) };
@@ -239,7 +240,7 @@ function layer(c: Ctx, a: J) {
     const p: Partial<typeof l> = {};
     if (has(a, 'color')) p.color = colorOf(a.color) ?? bad(tr('Màu của layer không thể là bylayer.'));
     if (has(a, 'ltype')) p.ltype = LTYPES(d).find(k => k.toUpperCase() === strOf(a, 'ltype').toUpperCase()) ?? bad(tr`Không có kiểu nét "${a.ltype}". Đang có: ${LTYPES(d).join(', ')}.`);
-    if (has(a, 'lineweight')) { const v = numOf(a, 'lineweight'); p.lw = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211].reduce((b, x) => (Math.abs(x - v * 100) < Math.abs(b - v * 100) ? x : b)); }
+    if (has(a, 'lineweight')) { const v = numOf(a, 'lineweight'); p.lw = nearLw(v * 100); }
     if (has(a, 'visible')) p.visible = a.visible === true;
     if (has(a, 'frozen')) p.frozen = a.frozen === true || undefined;
     if (has(a, 'locked')) p.locked = a.locked === true;

@@ -47,7 +47,7 @@ function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number,
   const layers = new Map(doc.layers.map(l => [l.name, l]));
   const draw = (e: Entity): string => {
     const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(doc.colorOf(e));
-    const col = mono || css === '#ffffff' ? '#000000' : css, lw = l.lw > 0 ? l.lw / 100 : LW; // trắng thành đen trên giấy
+    const col = mono || css === '#ffffff' ? '#000000' : css, wt = doc.lwOf(e), lw = wt > 0 ? wt / 100 : LW; // trắng thành đen trên giấy
     const pat = (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk));
     const dash = pat.reduce((x, y) => x + y, 0) >= 0.8 ? ` stroke-dasharray="${pat.map(n).join(' ')}"` : '';
     const path = (d: string, extra = '') => `<path d="${d}" stroke="${col}" stroke-width="${n(lw)}"${extra}/>`;

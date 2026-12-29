@@ -15,17 +15,20 @@ npm test       # tests
 
 ## Basics
 
-- Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels, right-click works like Enter.
+- Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels. Right-click works like Enter, or opens the shortcut menu when objects are selected.
+- The command line takes one row. Messages appear over the bottom of the drawing and fade after a few seconds; F2 opens the full history. Ctrl+9 hides the command line, which then shows only while you type or run a command.
 - Coordinates: `x,y` absolute, `@dx,dy` relative, `@length<angle` polar. Or point the cursor in a direction and type a distance.
 - One-time object snap while a point is requested: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - Several scales on one sheet: click the Layout1 tab below the drawing area, type MV to add a viewport, pick its scale in the status bar, then lock it. Double-click inside a viewport to edit the model, outside it to return to paper. Plotting uses the layout's paper size, one sheet or all sheets in one PDF.
 - Wheel to zoom, hold the middle button to pan, double-click it to zoom to extents.
 - Drag left to right to select objects fully inside the window, right to left to also select objects it touches. Hold Shift to deselect.
 - While drawing, type numbers into the boxes beside the cursor; Tab locks a box and moves to the next (length/angle, width/height, X/Y). F12 turns this off.
-- The View tab switches between light and dark and shows the left toolbar. Double-click a tab name to hide the ribbon.
+- The View tab switches between light and dark and shows the left toolbar. The arrow after the tab names (Ctrl+F1) minimizes the ribbon to panel buttons, then to tabs only; with tabs only, click a tab to open it over the drawing. Double-click a tab name to switch between minimized and full.
 - `LA`, `ST` and `D` open the layer, text style and dimension style managers, laid out and named as in AutoCAD: freeze and lock layers, edit several at once, child styles, overrides and compare. Editing a style updates every object that uses it. Styles and layers are written as standard DXF/DWG records.
+- The Home tab follows AutoCAD's panels: Draw, Modify, Annotation, Layers, Block, Properties, Utilities, Clipboard, View. An arrow on a button lists its variants, an arrow on a panel title opens the less used commands (pin it to keep it open), and panels fold into one button when the window is narrow.
+- Select objects, then use the Layers and Properties panels on the Home tab, or right-click, to change their layer, color, lineweight or linetype. With nothing selected, the same boxes on the ribbon set the values for new objects.
 - The tabs on the right edge show or hide the Layers, Properties, Blocks and AI panels; when all are closed the drawing gets the full width. Ctrl+1 toggles Properties.
-- `MA` copies layer, color, linetype, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
+- `MA` copies layer, color, linetype, lineweight, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
 - The cursor changes with the current step: crosshair only for points, pickbox only for selecting objects, plus a symbol for the command (brush for `MA`, erase mark for `E`...).
 - With object snap or polar tracking, the crosshair stays with the mouse; the snap marker and preview show the point that will be used. Only grid snap (F9) makes the crosshair jump.
 - Each drawing is a tab below the ribbon: Ctrl+N new, Ctrl+O open one or more files, Ctrl+Tab next tab, Ctrl+F4 close. An unfinished command is kept while you visit another tab.
@@ -47,7 +50,7 @@ npm test       # tests
 | Calculate and count | MASSPROP (area, centroid, moments of inertia), SUMLENGTH (total length by layer), DISTOBJ (shortest distance), BLOCKLIST (count blocks into a table) |
 | Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (Dimension Style Manager), MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance) |
 | Centers | DCE (center mark, per DIMCEN), CM (hole center lines), CL (center line between two edges) |
-| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYMRG (merge), LAYDEL (delete with its objects) |
+| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYCUR (move objects to the current layer), LAYMRG (merge), LAYDEL (delete with its objects) |
 | Layouts | LAYOUT (LO) create, copy, rename, delete; MVIEW (MV) rectangular, polygonal, from object, 2/3/4 viewports, lock, on/off; VPSCALE scale; VPLAYER hide layers per viewport; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM accepts `1/50XP` |
 | Title block | TITLEBLOCK: border and title block, A4 to A0; select the frame and run it again, or double-click the frame, to edit. Plotting takes paper size and scale from the frame |
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |

@@ -16,9 +16,11 @@ function inherit(c: Props, by: Props): Props {
   if (c.color === 0) { if (by.color) p.color = by.color; else p.cl = by.cl ?? by.layer; } else if (c.color !== undefined) p.color = c.color;
   const lt = c.ltype === 'BYBLOCK' ? by.ltype : c.ltype;
   if (lt !== undefined) p.ltype = lt;
+  const lw = c.lw === -2 ? by.lw : c.lw;
+  if (lw !== undefined) p.lw = lw;
   return p;
 }
-const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, cl, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
+const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
 
 const LIMIT = 200000;
 const cache = new WeakMap<InsertS, Entity[]>();
@@ -36,7 +38,7 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
     }
   };
   const atts = (ins: InsertS, m: Mat | null, by: Props) => { for (const a of ins.att ?? []) if (!a.hid) { const { tag, ...t } = a; out!.push(dress(m ? transform(t as TextS, m) : (t as TextS), inherit(a, by), 0)); } };
-  const by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype };
+  const by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw };
   walk(e, insertMat(e), by, 0);
   atts(e, null, by);
   cache.set(e, out);
@@ -44,7 +46,7 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
 }
 /** Phân rã một cấp. */
 export function explodeInsert(e: InsertS & Partial<Props>): Entity[] {
-  const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype }, out: Entity[] = [];
+  const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw }, out: Entity[] = [];
   for (const c of e.def.ents) {
     if (c.type === 'text' && c.tag) continue;
     const p = inherit(c, by);

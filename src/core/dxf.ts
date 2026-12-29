@@ -10,7 +10,7 @@ import { Layout, ViewportS, mkLayout, paperName } from './vport';
 import { Arm, LeadS, NO_TIP, landEnd } from './leader';
 import { tolDef } from './tol';
 import { HatchLine, PATTERNS, mkHatch } from './hatch';
-import { Doc, Layer, mkLayer, printable, LTYPES } from './doc';
+import { Doc, Layer, mkLayer, nearLw, printable, LTYPES } from './doc';
 import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentName, textH, tipName } from './dimstyle';
 import { styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
@@ -268,7 +268,7 @@ export function readDxf(text: string): ImportResult {
   const noField = () => note(converted, tr('Trường (FIELD) → chữ thường'));
 
   let count = 0;
-  type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; depth: number; sink?: Entity[] };
+  type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; lw?: number; depth: number; sink?: Entity[] };
   const emit = (r: Rec, s: Shape, ctx: Ctx) => {
     if (++count > MAX) throw new Error(tr`Bản vẽ vượt quá ${MAX.toLocaleString(locale)} đối tượng.`);
     if (N(r, 230, 1) < 0 && !['viewport', 'line', 'ellipse', 'point', 'dim', 'spline', 'xline', 'leader'].includes(s.type)) s = O.transform(s, O.scaling(pt(0, 0), -1, 1));
@@ -290,10 +290,13 @@ export function readDxf(text: string): ImportResult {
     if (color === 0 && !(ctx.sink && !ctx.m)) color = ctx.color;
     if (ltype === 'BYBLOCK' && !(ctx.sink && !ctx.m)) ltype = ctx.ltype;
     if (ltype === 'BYLAYER') ltype = undefined;
+    let lw: number | undefined = N(r, 370, -1);
+    if (lw === -2 && !(ctx.sink && !ctx.m)) lw = ctx.lw;
+    if (lw !== undefined && lw !== -2 && lw !== -3) lw = lw < 0 ? undefined : nearLw(lw);
     let known = layerAt.get(layer);
     if (!known) { known = doc.layers.find(l => l.name.toLowerCase() === layer.toLowerCase())?.name; if (!known) { known = layer; doc.addLayer(mkLayer(layer)); } layerAt.set(layer, known); }
     layer = known;
-    return { layer, color, ltype };
+    return { layer, color, ltype, ...(lw !== undefined && { lw }) };
   };
   const textOf = (r: Rec): TextS => {
     const h72 = N(r, 72), v = N(r, r.type === 'ATTRIB' || r.type === 'ATTDEF' ? 74 : 73), fit = h72 === 3 || h72 === 5, just = !fit && (h72 || v);
@@ -385,7 +388,7 @@ export function readDxf(text: string): ImportResult {
     const b = blocks.get(name.trim().toUpperCase());
     if (!b || ctx.depth > 16) return note(skipped, r.type + tr(' (thiếu block)'));
     const p = propsOf(r, ctx), full = O.compose(m, O.translate(mul(b.base, -1)));
-    const c: Ctx = { m: ctx.m ? O.compose(ctx.m, full) : full, layer: p.layer, color: p.color, ltype: p.ltype, depth: ctx.depth + 1, sink: ctx.sink };
+    const c: Ctx = { m: ctx.m ? O.compose(ctx.m, full) : full, layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw, depth: ctx.depth + 1, sink: ctx.sink };
     for (const x of b.recs) if (x.type !== 'ATTDEF') conv(x, c);
   };
   const defs = new Map<string, BlockDef | null>();
@@ -723,6 +726,7 @@ export function writeDxf(doc: Doc): string {
     w(8, nameOf(e.layer));
     if (e.ltype) w(6, e.ltype === 'BYBLOCK' ? 'ByBlock' : nameOf(e.ltype));
     if (e.color !== undefined) { w(62, nearestAci(e.color)); if (typeof e.color === 'string') w(420, parseInt(e.color.slice(1), 16)); }
+    if (e.lw !== undefined) w(370, e.lw);
   };
   const attrib = (type: 'ATTRIB' | 'ATTDEF', a: TextS & { tag: string }, p: Props, owner: string) => {
     const id = hOf(p); w(0, type); common(p, owner, id, undefined, xt.attach(a, id)); w(100, 'AcDbText'); xy(10, a.p); w(40, f(a.h), 1, esc(a.s), 50, f(a.rot * R), 41, f(a.wf ?? 1), 51, f(a.ob ?? 0), 7, styleN(a), 72, a.ha);
@@ -934,7 +938,7 @@ export function writeDxf(doc: Doc): string {
   block('*Model_Space', MS);
   if (plain) block('*Paper_Space', PS); else pages.forEach((p, i) => block(p.block, p.rec, i ? () => putSheet(p) : undefined));
   for (const d of dims) {
-    const { name, rec } = blk.get(d)!, g = dimGeo(d), tint = (i: number): Props => ({ layer: '0', ...(g.clr[i] !== 256 && { color: g.clr[i] }), ltype: 'ByBlock' }), pd = tint(0);
+    const { name, rec } = blk.get(d)!, g = dimGeo(d), tint = (i: number): Props => ({ layer: '0', ...(g.clr[i] !== 256 && { color: g.clr[i] }), ltype: 'ByBlock', lw: -2 }), pd = tint(0);
     block(name, rec, () => {
       g.segs.forEach(([a, c], i) => put(line(a, c), i < g.ne ? tint(1) : pd, rec));
       g.deco.forEach(([a, c]) => put(line(a, c), pd, rec)); g.arcs.forEach(a => put(arcShape(a), pd, rec));
@@ -944,7 +948,7 @@ export function writeDxf(doc: Doc): string {
   }
   for (const { name, rec, def } of tabs.values()) block(name, rec, () => def.ents.forEach(e => put(e, e, rec)), def.base);
   for (const [b, rec] of recs) block(b.name, rec, () => b.ents.forEach(e => put(e, e, rec)), b.base, b.ents.some(e => e.type === 'text' && e.tag));
-  for (const { name, rec, r, k } of tipDefs) block(name, rec, () => { if (k) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK' }, t = TICK(k); t.deco.forEach(([a, b]) => put(line(a, b), p, rec)); t.tris.forEach(v => { w(0, 'SOLID'); common(p, rec); w(100, 'AcDbTrace'); xy(10, v[0]); xy(11, v[1]); xy(12, v[2]); xy(13, v[2]); }); return; } if (r) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK' }; put({ type: 'poly', closed: true, v: [-r / 2, r / 2].map(x => ({ x, y: 0, b: 1, w0: r, w1: r })) }, p, rec); if (r === 0.5) put(line(pt(-0.5, 0), pt(-1, 0)), p, rec); } });
+  for (const { name, rec, r, k } of tipDefs) block(name, rec, () => { if (k) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }, t = TICK(k); t.deco.forEach(([a, b]) => put(line(a, b), p, rec)); t.tris.forEach(v => { w(0, 'SOLID'); common(p, rec); w(100, 'AcDbTrace'); xy(10, v[0]); xy(11, v[1]); xy(12, v[2]); xy(13, v[2]); }); return; } if (r) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }; put({ type: 'poly', closed: true, v: [-r / 2, r / 2].map(x => ({ x, y: 0, b: 1, w0: r, w1: r })) }, p, rec); if (r === 0.5) put(line(pt(-0.5, 0), pt(-1, 0)), p, rec); } });
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
   for (const e of ents) put(e, e, MS);
   if (pages.length) putSheet(pages[0]);

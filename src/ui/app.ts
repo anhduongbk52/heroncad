@@ -29,6 +29,7 @@ import { layoutBar, pageSetup } from './layout';
 import { enterVp, isVp } from '../core/commands7';
 import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
 import { inBox } from '../core/geom';
+import { propRows, propsBar as ribbonProps } from './propsbar';
 import { buildRibbon } from './ribbon';
 import { UserCmds } from './usercmd';
 import { Chat } from './chat';
@@ -45,7 +46,7 @@ import { $, ask, el } from './dom';
 import { icon } from './icons';
 import { startMcp } from './mcp';
 import { plotDialog, setPlotWindow } from './plot';
-import { colorButton, ltypeSelect, renderBlocks, renderInspector, renderLayers } from './panels';
+import { renderBlocks, renderInspector, renderLayers } from './panels';
 
 Object.assign(NEW, { dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
 const h = new Runner(new Doc()), view = new View();
@@ -266,7 +267,7 @@ function endBox(withShift: boolean) {
 }
 over.addEventListener('contextmenu', e => {
   e.preventDefault();
-  if (!e.shiftKey && !e.ctrlKey) { if (h.active || cfg.rclick === 'enter') submit(''); else quickMenu(local(e)); return; }
+  if (!e.shiftKey && !e.ctrlKey) { if (h.active || (cfg.rclick === 'enter' && !h.sel.size)) submit(''); else quickMenu(local(e)); return; }
   // Shift + chuột phải: chọn kiểu bắt cho riêng điểm kế tiếp
   if (h.req?.kind !== 'point') { h.log(tr('Kiểu bắt một lần chỉ dùng khi lệnh đang hỏi điểm.'), true); return; }
   osnapMenu(onceBox, { once: m => { h.snapOnce = m; input.focus(); track(); draw(); }, changed: () => {}, open: openOsnap, close: closeMenus });
@@ -276,7 +277,7 @@ function placeMenu(p: Pt) { onceBox.hidden = false; onceBox.style.left = Math.ma
 /** Menu chuột phải khi không có lệnh. */
 function quickMenu(p: Pt) {
   const last = h.lastCmd && h.find(h.lastCmd), item = (n: string, l?: string) => { const c = h.find(n)!; return el('button', { type: 'button', onclick: () => go(c) }, l ?? c.label, el('kbd', {}, c.key || c.aliases[0] || '')); };
-  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr')] : []),
+  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr')] : []),
     ...['CUTCLIP', 'COPYCLIP', 'COPYBASE', 'PASTECLIP'].map(n => item(n)), el('hr'), ...['ZOOMEXTENTS', 'ZOOM', 'PAN', 'QSELECT'].map(n => item(n)), el('hr'), item('OPTIONS'));
   placeMenu(p);
 }
@@ -313,7 +314,10 @@ function matches(): Command[] {
   const all = [...h.commands.values()], exact = h.find(w);
   return [...new Set([...(exact ? [exact] : []), ...all.filter(c => c.aliases.some(a => a.startsWith(w)) || c.name.startsWith(w))])].slice(0, 8);
 }
+/** Dòng lệnh đang ẩn vẫn hiện ra khi có lệnh chạy hoặc đang gõ. */
+const cmdBusy = () => document.body.classList.toggle('cmd-busy', !!h.active || input.value !== '');
 function suggest() {
+  cmdBusy();
   const ms = matches(), box = $('suggest'); pick = Math.min(pick, Math.max(0, ms.length - 1));
   box.className = 'pop'; box.hidden = !ms.length;
   box.replaceChildren(...ms.map((c, i) => el('button', { className: i === pick ? 'pick' : '', tabIndex: -1, onpointerdown: e => { e.preventDefault(); submit(c.name); } }, c.label, el('kbd', {}, `${c.name}${c.aliases[0] ? ` (${c.aliases[0]})` : ''}`))));
@@ -342,7 +346,7 @@ input.addEventListener('input', () => {
 });
 let lastReq: unknown;
 function prompt() {
-  const r = h.req, p = $('prompt');
+  const r = h.req, p = $('prompt'); cmdBusy();
   if (!r) { p.replaceChildren(tr('Lệnh:')); lastReq = null; return; }
   const def = 'def' in r && r.def !== undefined && r.kind !== 'text' ? ` <${('opts' in r && r.opts?.[r.def]) || r.def}>` : '';
   p.replaceChildren(r.msg, ...('opts' in r && r.opts ? Object.entries(r.opts).map(([k, l]) => el('button', { onclick: () => submit(k) }, `${l} (${k})`)) : []), def + ':');
@@ -358,6 +362,8 @@ window.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
   const toggle = ({ F3: 'osnap', F7: 'grid', F8: 'ortho', F9: 'gsnap', F10: 'polar', F12: 'dyn' } as Record<string, keyof typeof set>)[e.key];
   if (toggle) { e.preventDefault(); flip(toggle); return; }
+  if (e.key === 'F2' && !foreign) { e.preventDefault(); history(!prefs.hist); return; } // không qua h.start để dùng được giữa lệnh
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && k === '9') { e.preventDefault(); cmdLine(!prefs.cmd); return; }
   if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom) boxFrom = downAt = null; else h.cancel(); draw(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); stepTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.altKey) {
@@ -717,10 +723,19 @@ h.register([
   act('QUIT', tr('Thoát'), '', () => window.close(), ['EXIT'], tr('Tệp')),
   act('MYCOMMANDS', tr('Lệnh của tôi...'), '', () => user.manage(n => h.start(n)), ['MYCMD'], tr('Công cụ')),
   act('AICHAT', tr('Trợ lý AI'), 'Ctrl+Shift+A', () => { prefs.chat = !prefs.chat; ui(); if (prefs.chat) void chat?.open(); else input.focus(); }, ['AI', 'CHAT'], tr('Xem')),
+  act('COMMANDLINE', tr('Dòng lệnh'), 'Ctrl+9', () => cmdLine(!prefs.cmd), [], tr('Xem')),
+  act('COMMANDLINEHIDE', tr('Ẩn dòng lệnh'), '', () => cmdLine(false), [], tr('Xem')),
+  act('TEXTSCR', tr('Lịch sử lệnh'), 'F2', () => history(!prefs.hist), ['GRAPHSCR'], tr('Xem')),
+  act('RIBBONMIN', tr('Thu gọn Ribbon'), 'Ctrl+F1', () => ribbonMode(), [], tr('Xem')),
+  act('RIBBON', tr('Mở đầy đủ Ribbon'), '', () => ribbonMode('full'), [], tr('Xem')),
+  act('RIBBONCLOSE', tr('Thu gọn Ribbon, chỉ còn tên tab'), '', () => ribbonMode('tabs'), [], tr('Xem')),
   act('TOOLBAR', tr('Thanh công cụ trái'), '', () => { prefs.tools = !prefs.tools; ui(); }, [], tr('Xem')),
 ]);
 
 // ---------- Menu, công cụ, trạng thái ----------
+function history(on: boolean) { if (!on) for (const d of $('log').children) d.classList.add('old'); prefs.hist = on; applyPrefs(); }
+function cmdLine(on: boolean) { prefs.cmd = on; ui(); input.focus(); if (!on) log(tr('Dòng lệnh chỉ hiện khi đang gõ hoặc đang chạy lệnh. Ctrl+9 để hiện lại luôn.')); }
+$('line').append(...([['TEXTSCR', 'up', tr('Lịch sử lệnh'), 'F2'], ['COMMANDLINE', 'chevron', tr('Ẩn dòng lệnh'), 'Ctrl+9']] as const).map(([n, i, l, k]) => { const b = el('button', { type: 'button', className: 'cmd-btn', title: `${l} (${k})`, ariaLabel: l, html: icon(i), onclick: () => { if (n === 'TEXTSCR') history(!prefs.hist); else cmdLine(!prefs.cmd); input.focus(); } }); b.dataset.cmd = n; return b; }));
 const closeMenus = () => { modeBox.hidden = onceBox.hidden = true; };
 const openOsnap = () => osnapDialog(() => { set.osnap = osnap.on; status(); track(); draw(); input.focus(); });
 const openOptions = (tab?: number) => optionsDialog({
@@ -740,14 +755,20 @@ const openOptions = (tab?: number) => optionsDialog({
 });
 function osnapDialogThen(done: () => void) { osnapDialog(() => { set.osnap = osnap.on; status(); done(); }); }
 const by = (g: string) => [...h.commands.values()].filter(c => c.group === g);
-const go = (c: Command) => { closeMenus(); input.value = ''; h.start(c.name); };
+const go = (c: Command, arg?: string) => { closeMenus(); input.value = ''; h.start(c.name); if (arg && h.req) h.submit(arg); };
 const paintTheme = () => { view.theme = h.doc.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
 function ui() {
   View.gpu = cfg.gpu; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
+  rb.min.title = rb.min.ariaLabel = `${prefs.ribbon ? tr('Thu gọn Ribbon, chỉ còn nút nhóm') : prefs.ribMin === 'buttons' ? tr('Thu gọn Ribbon, chỉ còn tên tab') : tr('Mở đầy đủ Ribbon')} (Ctrl+F1)`; rb.min.className = prefs.ribbon ? 'up' : prefs.ribMin; rb.fit();
   for (const [n, on] of [['TOOLBAR', prefs.tools], ['AICHAT', prefs.chat]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
   draw(true);
 }
-const rb = buildRibbon(n => h.find(n)!, go, () => { prefs.ribbon = !prefs.ribbon; ui(); });
+/** Như nút của AutoCAD: đầy đủ, chỉ còn nút nhóm, chỉ còn tên tab, rồi quay lại. */
+function ribbonMode(m?: 'full' | 'tabs') {
+  const next = m ?? (prefs.ribbon ? 'buttons' : prefs.ribMin === 'buttons' ? 'tabs' : 'full');
+  prefs.ribbon = next === 'full'; if (next !== 'full') prefs.ribMin = next; ui();
+}
+const rb = buildRibbon(n => h.find(n)!, go, () => { prefs.ribbon = !prefs.ribbon; ui(); }, () => ribbonMode());
 /** Chạy mã của một lệnh đã cài. Cửa sổ được che trong lúc chạy để bản vẽ không bị đổi giữa chừng. */
 async function launch(c: UserCmd, a: Args) {
   const doc = h.doc, s = new Script(doc, h.mem);
@@ -761,11 +782,10 @@ async function launch(c: UserCmd, a: Args) {
 }
 const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
 chat = new Chat($('chat'), () => ({ drawing: file.name, selected: host ? [] : [...h.sel] }), () => input.focus(), () => { prefs.chat = false; ui(); input.focus(); });
-$('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
+$('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, rb.min, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
 $('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
   const b = el('button', { type: 'button', title: tr`Hiện hoặc ẩn: ${l}`, onclick: () => { b.blur(); if (p === 'chat') go(h.find('AICHAT')!); else { setPane(p, !paneOn(p)); ui(); } } }, l); b.dataset.pane = p; return b;
 }));
-rb.list.addEventListener('click', () => { if (!prefs.ribbon) { prefs.ribbon = true; ui(); } });
 splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
 document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#modes, #once, #mode-btn')) closeMenus(); });
 for (const g of [tr('Vẽ'), tr('Hiệu chỉnh'), tr('Kích thước'), tr('Công cụ')]) $('tools').append(el('div', {}, el('h2', {}, g),
@@ -785,7 +805,7 @@ function status() { document.querySelectorAll<HTMLElement>('#status [data-k]').f
 
 // ---------- Đồng bộ giao diện ----------
 const insertBlock = (name: string) => { h.cancel(true); const c = h.find('INSERT')!; h.lastCmd = 'INSERT'; h.exec(c, insertCmd(h, name)); };
-let seen = { v: -1, doc: null as Doc | null, sel: [] as number[], spot: '' };
+let seen = { v: -1, doc: null as Doc | null, sel: [] as number[], spot: '', now: '' };
 function refresh() {
   chosenOf.v = -1; // phần chọn có thể đổi mà số lượng vẫn thế
   if (view.sync(h.doc) && !h.doc.tab) extents();
@@ -793,10 +813,12 @@ function refresh() {
   const spot = `${h.doc.tab}|${h.doc.vp}`; if (spot !== seen.spot) baseDirty = true;
   const v = h.doc.version, sel = [...h.sel], sameSel = sel.length === seen.sel.length && sel.every((x, i) => x === seen.sel[i]);
   if (v !== seen.v || h.doc !== seen.doc) {
-    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); propsBar(); layers.update(); baseDirty = true;
+    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); layers.update(); baseDirty = true;
   }
   if (v !== seen.v || h.doc !== seen.doc || !sameSel) renderInspector(h, refresh);
-  seen = { v, doc: h.doc, sel, spot };
+  // Ô màu, nét hiện hành không tính vào số phiên bản của bản vẽ nên phải so riêng
+  const now = `${!!h.active}|${h.doc.color}|${h.doc.lw}|${h.doc.ltype}|${h.doc.textStyle.name}|${h.doc.dimStyle}`; if (v !== seen.v || h.doc !== seen.doc || !sameSel || now !== seen.now) propsBar();
+  seen = { now, v, doc: h.doc, sel, spot };
   document.querySelectorAll<HTMLElement>('[data-cmd]').forEach(b => b.classList.toggle('on', b.dataset.cmd === h.active?.cmd.name));
   document.querySelectorAll<HTMLButtonElement>('[data-cmd=UNDO]').forEach(b => { b.disabled = !h.doc.canUndo; }); document.querySelectorAll<HTMLButtonElement>('[data-cmd=REDO]').forEach(b => { b.disabled = !h.doc.canRedo; });
   const dirty = h.doc.dirty || !!host?.doc.dirty;
@@ -811,12 +833,8 @@ const lay = layoutBar(h, {
   menu: (items, x) => { onceBox.replaceChildren(...items.map(i => (i ? el('button', { type: 'button', onclick: () => { closeMenus(); i[1](); } }, i[0]) : el('hr')))); placeMenu(pt(x - over.getBoundingClientRect().left, view.h)); },
 });
 $('stage').after(lay.bar); $('coords').after(lay.box);
-function propsBar() {
-  const { doc } = h, lay = el('select', { onchange: () => { doc.setCurrent(lay.value); refresh(); } }, ...doc.layers.map(l => el('option', { value: l.name }, l.name)));
-  lay.value = doc.current;
-  $('props-bar').replaceChildren(el('label', {}, el('span', {}, 'Layer'), lay), el('label', {}, el('span', {}, tr('Màu')), colorButton(doc.color, tr('Màu vẽ'), true, c => { doc.color = c; propsBar(); })), el('label', {}, el('span', {}, tr('Nét')), ltypeSelect(h, doc.ltype, true, v => { doc.ltype = v; })));
-  styleBar(h, $('style-bar'), refresh);
-}
+let fitted = false;
+function propsBar() { ribbonProps(h, refresh); styleBar(h, $('style-bar'), refresh); if (!fitted) { fitted = true; rb.fit(); } }
 if (prefs.chat) void chat.open().then(() => input.focus());
 startMcp({
   user,

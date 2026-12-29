@@ -16,7 +16,9 @@ import { DimGeo, dimGeo } from './dimgeo';
 import type { DimOver, DimStyle } from './dimstyle';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
-export interface Props { layer: string; color?: Color; ltype?: string; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
+/** Bề dày nét riêng của đối tượng, undefined là theo layer. */
+export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? undefined : e.lw);
+export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
 export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }

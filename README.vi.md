@@ -15,17 +15,20 @@ npm test       # kiểm thử
 
 ## Thao tác
 
-- Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy, chuột phải tương đương Enter.
+- Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy. Chuột phải tương đương Enter, đang chọn đối tượng thì mở menu nhanh.
+- Dòng lệnh chỉ chiếm một hàng. Thông báo hiện đè lên đáy vùng vẽ rồi mờ đi sau vài giây; F2 mở cả lịch sử. Ctrl+9 ẩn dòng lệnh, khi đó nó chỉ hiện lúc đang gõ hoặc đang chạy lệnh.
 - Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách.
 - Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
 - Lăn chuột để phóng to, giữ nút giữa để kéo khung nhìn, nhấp đúp nút giữa để xem toàn bộ.
 - Quét trái sang phải chọn đối tượng nằm trọn trong khung, phải sang trái chọn cả đối tượng chạm khung. Shift để bỏ chọn.
 - Khi vẽ, gõ số vào ô cạnh con trỏ; Tab khóa ô đó và sang ô kế (dài/góc, rộng/cao, X/Y). F12 để tắt.
-- Tab Xem đổi nền sáng/tối, bật thanh công cụ trái. Nhấp đúp vào tên tab để ẩn Ribbon.
+- Tab Xem đổi nền sáng/tối, bật thanh công cụ trái. Mũi tên sau các tên tab (Ctrl+F1) thu gọn Ribbon còn nút nhóm, rồi chỉ còn tên tab; khi đó bấm tên tab thì Ribbon hiện đè lên bản vẽ. Nhấp đúp vào tên tab để chuyển giữa thu gọn và đầy đủ.
 - `LA`, `ST`, `D` mở bảng quản lý layer, kiểu chữ và kiểu kích thước, bố cục và tên gọi theo AutoCAD: đóng băng, khóa layer, sửa nhiều layer một lúc, kiểu con, giá trị đặt riêng, so sánh kiểu. Sửa một kiểu thì mọi đối tượng dùng nó đổi theo. Layer và kiểu được ghi thành bản ghi DXF/DWG chuẩn.
+- Tab Trang chủ xếp nhóm như AutoCAD: Vẽ, Hiệu chỉnh, Chú thích, Layer, Khối, Thuộc tính, Tiện ích, Bảng tạm, Xem. Mũi tên trên nút liệt kê các cách khác, mũi tên ở tên nhóm mở các lệnh ít dùng (ghim để giữ mở); cửa sổ hẹp thì nhóm gập thành một nút.
+- Chọn đối tượng rồi dùng nhóm Layer và Thuộc tính trên tab Trang chủ, hoặc bấm chuột phải, để đổi layer, màu, bề dày nét, kiểu nét. Không chọn gì thì các ô trên Ribbon đặt giá trị cho nét vẽ sắp tới.
 - Dải thẻ ở mép phải hiện hoặc ẩn các bảng Layer, Thuộc tính, Khối và Trợ lý AI; đóng hết thì vùng vẽ rộng ra toàn bộ. Ctrl+1 bật tắt bảng Thuộc tính.
-- `MA` chép layer, màu, kiểu nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
+- `MA` chép layer, màu, kiểu nét, bề dày nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
 - Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
 - Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
 - Mỗi bản vẽ là một thẻ dưới Ribbon: Ctrl+N thêm bản mới, Ctrl+O mở một hoặc nhiều file, Ctrl+Tab chuyển thẻ, Ctrl+F4 đóng. Lệnh đang dở được giữ khi chuyển sang thẻ khác.
@@ -47,7 +50,7 @@ npm test       # kiểm thử
 | Tính và thống kê | MASSPROP (diện tích, trọng tâm, mô men quán tính), TONGDAI (tổng chiều dài theo layer), DOKHE (khoảng cách ngắn nhất), THONGKE (đếm khối ra bảng) |
 | Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (quản lý kiểu kích thước), MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
 | Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
-| Layer | LA (quản lý layer), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
+| Layer | LA (quản lý layer), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYCUR (đưa về layer hiện hành), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
 | Layout | LAYOUT (LO) tạo, chép, đổi tên, xóa; MVIEW (MV) khung nhìn chữ nhật, đa giác, từ đối tượng, 2/3/4 khung, khóa, bật tắt; VPSCALE tỷ lệ; VPLAYER ẩn layer riêng từng khung; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM nhận `1/50XP` |
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |

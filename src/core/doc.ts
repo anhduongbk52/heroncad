@@ -1,6 +1,6 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
 import { tr } from './lang';
-import { DimS, Entity, InsertS, Props, Shape, Color, bbox, styled } from './entities';
+import { DimS, Entity, InsertS, Props, Shape, Color, bbox, ownLw, styled } from './entities';
 import type { Box } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
@@ -16,6 +16,9 @@ export interface Layer { name: string; color: Color; ltype: string; lw: number; 
 export const isOn = (l: Layer) => l.visible && !l.frozen;
 /** AutoCAD bắt buộc layer Defpoints không in. */
 export const printable = (l: Layer) => !l.noPlot && !same(l.name, 'Defpoints');
+/** Các bề dày nét của AutoCAD, 1/100 mm. */
+export const LWEIGHTS = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+export const nearLw = (v: number) => LWEIGHTS.reduce((b, x) => (Math.abs(x - v) < Math.abs(b - v) ? x : b));
 export const mkLayer = (name: string, color: Color = 7, ltype = 'CONTINUOUS'): Layer => ({ name, color, ltype, lw: -3, visible: true, locked: false });
 
 /** Mẫu nét: dương = nét, âm = khoảng trống (đơn vị bản vẽ, trước LTSCALE). */
@@ -31,7 +34,7 @@ interface Space { list: Entity[] | null; ix: Index | null }
 export type Vp = Entity & ViewportS;
 
 /** Thiết lập hiện hành, không nằm trong hoàn tác. */
-const NOW = ['tab', 'vp', 'color', 'ltype', 'textStyle', 'tabStyle', 'dimStyle', 'dimOver'] as const;
+const NOW = ['tab', 'vp', 'color', 'ltype', 'lw', 'textStyle', 'tabStyle', 'dimStyle', 'dimOver'] as const;
 
 export class Doc {
   private ents = new Map<number, Entity>();
@@ -69,9 +72,10 @@ export class Doc {
   /** Đường dẫn file, cho trường Filename. */
   path = '';
   env(): FldEnv { return { get: id => this.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model' }; }
-  /** Màu/kiểu nét hiện hành; undefined = ByLayer. */
+  /** Màu, kiểu nét, bề dày nét hiện hành; undefined = ByLayer. */
   color?: Color;
   ltype?: string;
+  lw?: number;
   private undos: Tx[] = [];
   private redos: Tx[] = [];
   private tx: Tx | null = null;
@@ -129,6 +133,8 @@ export class Doc {
   near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
   colorOf(e: Props): Color { return e.color || this.layer(e.cl ?? e.layer).color; }
   ltypeOf(e: Props): string { return (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? this.layer(e.layer).ltype; }
+
+  lwOf(e: Props): number { return ownLw(e) ?? this.layer(e.layer).lw; }
 
   begin() { this.tx ??= { log: [], ents: new Map(), state: [this.st, this.st], rev: ++this.revs }; }
   commit() {
@@ -255,9 +261,10 @@ export class Doc {
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
       const id = this.nextId++;
       const props: Props = { layer: p?.layer ?? this.current };
-      const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype;
+      const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw;
       if (color !== undefined) props.color = color;
       if (ltype !== undefined) props.ltype = ltype;
+      if (lw !== undefined) props.lw = lw;
       const e = { ...this.lens(s), ...props, id } as Entity, k = this.space;
       if (k) e.sp = k; else if ('sp' in e) delete e.sp;
       this.put(id, e);
@@ -272,6 +279,7 @@ export class Doc {
     if (o.sp) e.sp = o.sp; else if ('sp' in e) delete e.sp;
     if (o.color !== undefined) e.color = o.color; else delete e.color;
     if (o.ltype !== undefined) e.ltype = o.ltype; else delete e.ltype;
+    if (o.lw !== undefined) e.lw = o.lw; else delete e.lw;
     this.run(() => this.put(id, e));
   }
   setProps(ids: Iterable<number>, p: Partial<Props>) {
@@ -282,6 +290,7 @@ export class Doc {
         const e = { ...o, ...p } as Entity;
         if (e.color === undefined) delete e.color;
         if (e.ltype === undefined) delete e.ltype;
+        if (e.lw === undefined) delete e.lw;
         this.put(id, e);
       }
     });
