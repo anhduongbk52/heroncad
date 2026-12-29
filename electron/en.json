@@ -135,5 +135,13 @@
   "Đóng băng": "Freeze",
   "Không tìm thấy cuộc chat này.": "This chat was not found.",
   "Cuộc chat này đang mở ở cửa sổ khác.": "This chat is open in another window.",
-  "AI chỉ mở, lưu file trên ổ mạng {0} sau khi bạn đã tự mở một file ở đó.": "The AI can use files on the network share {0} only after you have opened a file there yourself."
+  "AI chỉ mở, lưu file trên ổ mạng {0} sau khi bạn đã tự mở một file ở đó.": "The AI can use files on the network share {0} only after you have opened a file there yourself.",
+  "Cho phép": "Allow",
+  "Không đọc": "Do Not Read",
+  "Lần sau không hỏi lại với các thư mục này": "Do not ask again for these folders",
+  "Bản vẽ \"{0}\" cần file nằm ngoài thư mục của nó. Cho phép đọc?": "The drawing \"{0}\" needs files outside its own folder. Allow reading them?",
+  "Có thư mục trên mạng: Windows sẽ gửi thông tin đăng nhập của bạn tới máy đó. Chỉ cho phép nếu bạn biết máy này.": "Some folders are on the network: Windows will send your sign-in details to that computer. Allow only if you know it.",
+  "Chỉ cho phép nếu bạn tin bản vẽ này.": "Allow only if you trust this drawing.",
+  "File tham chiếu chưa được phép đọc.": "The referenced file may not be read yet.",
+  "Ảnh": "Images"
 }

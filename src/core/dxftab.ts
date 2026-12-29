@@ -216,6 +216,7 @@ export class TabOut {
 }
 const WIPE_APP = 'WipeOut|Product Desc:     Object Enabler for WipeOut entity|Company:          Autodesk, Inc.|WEB Address:      www.autodesk.com';
 /** AutoCAD cần lớp khai báo cho WIPEOUT ở mọi đời file. */
+export const IMAGE_CLASSES: (string | number)[] = ([['RASTERVARIABLES', 'AcDbRasterVariables', 0, 0], ['IMAGE', 'AcDbRasterImage', 127, 1], ['IMAGEDEF', 'AcDbRasterImageDef', 0, 0], ['IMAGEDEF_REACTOR', 'AcDbRasterImageDefReactor', 1, 0]] as const).flatMap(([n, c, fl, ent]) => [0, 'CLASS', 1, n, 2, c, 3, 'ISM', 90, fl, 91, 0, 280, 0, 281, ent]);
 export const WIPE_CLASSES: (string | number)[] = [0, 'CLASS', 1, 'WIPEOUT', 2, 'AcDbWipeout', 3, WIPE_APP, 90, 2175, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'WIPEOUTVARIABLES', 2, 'AcDbWipeoutVariables', 3, WIPE_APP, 90, 0, 91, 0, 280, 0, 281, 0];
 export const CLASSES: (string | number)[] = ([['TABLESTYLE', 'AcDbTableStyle', 4095, 0], ['CELLSTYLEMAP', 'AcDbCellStyleMap', 1152, 0], ['ACAD_TABLE', 'AcDbTable', 1025, 1], ['FIELD', 'AcDbField', 1152, 0], ['FIELDLIST', 'AcDbFieldList', 1152, 0]] as const).flatMap(([n, c, p, e]) => [0, 'CLASS', 1, n, 2, c, 3, 'ObjectDBX Classes', 90, p, 91, 0, 280, 0, 281, e]);
 /** Bảng nào ghi được thành ACAD_TABLE: không lật, không co giãn lệch. */

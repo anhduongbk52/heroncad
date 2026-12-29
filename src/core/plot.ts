@@ -1,9 +1,10 @@
 /** Dàn trang in: chuyển bản vẽ thành SVG theo milimét trên giấy. */
-import { Box, Pt, Prim, ang, len, clipSeg, overlap, primAt, pt } from './geom';
+import { Box, Pt, Prim, add, ang, len, clipSeg, overlap, primAt, pt } from './geom';
 import { PolyS, Entity, LINE_GAP, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
 import { bands, evenWidth, isWide, thin } from './width';
 import { Doc, isOn, printable } from './doc';
 import { faceOf } from './style';
+import { imgFilter, imgFrame, pictures } from './image';
 import { hatchSegs } from './hatch';
 import { boundsOf } from './ops';
 import { cssColor } from './color';
@@ -25,6 +26,8 @@ const LW = 0.25; // bề dày mặc định, mm
 const n = (v: number) => String(Number(v.toFixed(4)));
 const xml = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 
+/** Số thứ tự vùng cắt ảnh, để không trùng tên trong trang in. */
+let clips = 0;
 interface Fit { ox: number; oy: number; k: number }
 /** Bộ vẽ một không gian ra SVG. dk: mm trên giấy của một đơn vị mẫu nét; frz: layer ẩn riêng trong khung nhìn. */
 function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number, frz?: string[]) {
@@ -59,6 +62,11 @@ function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number,
       return `<path d="${d}" fill="${col}" fill-rule="evenodd"${e.pattern === 'SOLID' ? '' : ' fill-opacity="0.25"'}/>`;
     }
     if (e.type === 'wipe') { const d = `M${e.v.map(P).join('L')}Z`; return `<path d="${d}" fill="#ffffff"/>` + (doc.wipeFrame === 1 ? path(d, dash) : ''); }
+    if (e.type === 'image') {
+      const f = `M${imgFrame(e).map(P).join('L')}Z`, src = e.def.file && !e.off && e.def.state === 'ok' ? pictures.href(e.def.file) : undefined, edge = doc.imageFrame === 1 ? path(f, dash) : ''; if (!src) return edge;
+      const at = T(add(e.o, e.v)), id = `i${++clips}`, fl = imgFilter(e), m = [e.u.x * k, -e.u.y * k, -e.v.x * k, e.v.y * k, at.x, at.y].map(v => String(Number(v.toFixed(6))));
+      return `<clipPath id="${id}"><path d="${f}"/></clipPath><g clip-path="url(#${id})"${e.fade ? ` opacity="${1 - e.fade / 100}"` : ''}><image width="1" height="1" preserveAspectRatio="none" transform="matrix(${m.join(' ')})" href="${src}"${fl ? ` style="filter:${fl}"` : ''}/></g>${edge}`;
+    }
     if (e.type === 'point') { const q = T(e.p); return path(`M${n(q.x - 1)} ${n(q.y)}h2M${n(q.x)} ${n(q.y - 1)}v2`); }
     if (e.type === 'dim') {
       const g = dimGeo(e), tint = (c: number) => { const x = !c || mono ? col : cssColor(c === 256 ? l.color : c); return x === '#ffffff' ? '#000000' : x; }, [cd, ce, ct] = g.clr.map(tint), stroke = (d: string, c: string) => (d ? `<path d="${d}" stroke="${c}" stroke-width="${n(lw)}"/>` : ''), segs = (v: [Pt, Pt][]) => v.map(([x, y]) => `M${P(x)}L${P(y)}`).join('');
@@ -112,5 +120,5 @@ export function plot(doc: Doc, o: PlotOpts): Plot | null {
 }
 export const plotHtml = (p: Plot | Plot[], title: string) => {
   const ps = Array.isArray(p) ? p : [p];
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${xml(title)}</title><style>${ps.length > 1 ? ps.map((q, i) => `@page p${i}{size:${q.w}mm ${q.h}mm;margin:0}.p${i}{page:p${i};break-after:page}.p${i}:last-child{break-after:auto}`).join('') : `@page{size:${ps[0].w}mm ${ps[0].h}mm;margin:0}`}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${ps.length > 1 ? ps.map((q, i) => `<div class="p${i}">${q.svg}</div>`).join('') : ps[0].svg}</body></html>`;
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${xml(title)}</title><style>${ps.length > 1 ? ps.map((q, i) => `@page p${i}{size:${q.w}mm ${q.h}mm;margin:0}.p${i}{page:p${i};break-after:page}.p${i}:last-child{break-after:auto}`).join('') : `@page{size:${ps[0].w}mm ${ps[0].h}mm;margin:0}`}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${ps.length > 1 ? ps.map((q, i) => `<div class="p${i}">${q.svg}</div>`).join('') : ps[0].svg}</body></html>`;
 };

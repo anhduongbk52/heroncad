@@ -4,6 +4,7 @@ import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, mo
 import { Pt, add, ang, cross, dist, dot, mid, mul, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
 import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly, prims, readable, textBox, textCorners, uTol } from './entities';
 import { isPick, pickOne } from './commands2';
+import { isDep } from './refs';
 import { explodeInsert, makeAtts, badName as badBlock } from './blocks';
 import { VARS, textH, tipName, TIPS, DimOver, DimStyle } from './dimstyle';
 import { applyDim, badName, setDimStyles, setTextStyles } from './dimcmd';
@@ -122,7 +123,7 @@ function* cBreakPoint(h: Runner): Cmd {
 }
 /** Các phần của e còn lại sau khi bỏ mọi thứ nằm cùng phía với q so với đường cắt; null nếu không cắt nhau. */
 export function trimSide(e: Shape, edge: Shape, q: Pt): Shape[] | null {
-  if (e.type === 'wipe') return null;
+  if (e.type === 'wipe' || e.type === 'image') return null;
   const us = O.cutsOf(e, [edge]), n = prims(e).length, side = O.sideOf(edge, q), loop = isClosed(e);
   if (us.length < (loop ? 2 : 1)) return null;
   const at = (u: number) => { const v = ((u % n) + n) % n, i = Math.min(n - 1, Math.floor(v)); return primAt(prims(e)[i], v - i); }, cuts = loop ? [...us, us[0] + n] : [0, ...us, n], out: Shape[] = [];
@@ -138,7 +139,7 @@ function* cExtrim(h: Runner): Cmd {
   for (const e of h.doc.near(bbox(a.e), 1e-6)) { if (e.id === a.e.id || !h.doc.isEditable(e) || !prims(e).length || e.type === 'viewport') continue; const r = trimSide(e, a.e, q); if (r) { swap(h, e, r); n++; } }
   h.log(tr`Đã cắt ${n} đối tượng.`);
 }
-const DRAW: Partial<Record<Shape['type'], string>> = { line: 'LINE', circle: 'CIRCLE', arc: 'ARC', ellipse: 'ELLIPSE', poly: 'PLINE', spline: 'SPLINE', xline: 'XLINE', point: 'POINT', text: 'TEXT', hatch: 'HATCH', insert: 'INSERT', leader: 'MLEADER', wipe: 'WIPEOUT' };
+const DRAW: Partial<Record<Shape['type'], string>> = { line: 'LINE', circle: 'CIRCLE', arc: 'ARC', ellipse: 'ELLIPSE', poly: 'PLINE', spline: 'SPLINE', xline: 'XLINE', point: 'POINT', text: 'TEXT', hatch: 'HATCH', insert: 'INSERT', leader: 'MLEADER', wipe: 'WIPEOUT', image: 'IMAGEATTACH' };
 const DRAWDIM: Record<DimS['kind'], string> = { linear: 'DIMLINEAR', aligned: 'DIMALIGNED', radius: 'DIMRADIUS', diameter: 'DIMDIAMETER', angular: 'DIMANGULAR', ordinate: 'DIMORDINATE' };
 function* cAddSelected(h: Runner): Cmd {
   const one = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, a = one ? { e: one } : yield* pickOne(h, tr('Chọn đối tượng mẫu'));
@@ -320,7 +321,7 @@ function* cDimUpdate(h: Runner): Cmd { const es = yield* dims(h); h.log(tr`Đã 
 
 // ---------- Khối và tên ----------
 function* cBurst(h: Runner): Cmd {
-  let n = 0; for (const e of yield* select(h, tr('Chọn khối cần phá, Enter để tiếp tục'))) if (e.type === 'insert' && !e.def.tab && !e.def.tol) { swapAll(h, e, explodeInsert(e)); n++; }
+  let n = 0; for (const e of yield* select(h, tr('Chọn khối cần phá, Enter để tiếp tục'))) if (e.type === 'insert' && !e.def.tab && !e.def.tol && !e.def.xref) { swapAll(h, e, explodeInsert(e)); n++; }
   h.log(tr`Đã phá ${n} khối, giá trị thuộc tính thành chữ.`);
 }
 const swapAll = (h: Runner, e: Entity, parts: Entity[]) => { const to = parts.map(p => h.doc.add(p as Shape, strip(p))); h.doc.joinGroups(e.id, to); h.doc.remove(e.id); };
@@ -331,7 +332,7 @@ function* cAttSync(h: Runner): Cmd {
 }
 function* cRename(h: Runner): Cmd {
   const d = h.doc, o = yield* askOpt(tr('Đổi tên loại nào'), { B: tr('Khối'), LA: 'Layer', S: tr('Kiểu chữ'), D: tr('Kiểu kích thước'), LO: 'Layout', G: tr('Nhóm') }, 'B');
-  const all = { B: d.blocks.map(b => b.name), LA: d.layers.map(l => l.name).filter(n => n !== '0'), S: d.styles.map(s => s.name).filter(n => n !== 'Standard'), D: d.dimStyles.map(s => s.name).filter(n => n !== 'Standard' && !/\$\d$/.test(n)), LO: d.layouts.map(l => l.name), G: d.groups.map(g => g.name) }[o]!;
+  const all = { B: d.blocks.filter(b => !b.xref).map(b => b.name), LA: d.layers.map(l => l.name).filter(n => n !== '0' && !isDep(n)), S: d.styles.map(s => s.name).filter(n => n !== 'Standard'), D: d.dimStyles.map(s => s.name).filter(n => n !== 'Standard' && !/\$\d$/.test(n)), LO: d.layouts.map(l => l.name), G: d.groups.map(g => g.name) }[o]!;
   if (!all.length) err(tr('Không có tên nào đổi được.'));
   const a = yield* askText(tr`Tên cũ (${all.slice(0, 40).join(', ')})`); if (!a) return; const old = all.find(n => n.toLowerCase() === a.toLowerCase()) ?? err(tr`Không có tên "${a}".`);
   const n = yield* askText(tr('Tên mới'), old); if (!n || n === old) return;

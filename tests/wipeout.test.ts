@@ -53,7 +53,7 @@ test('in: nền trắng nằm đúng thứ tự, khung chỉ in khi bằng 1', (
 });
 test('lưới card đồ họa: khung có dấu riêng, vùng che nằm trong rest', () => {
   const looks: unknown[] = [], e = { ...tri, id: 1, layer: '0' } as Entity, { mesh } = build([e], 0, 1, l => looks.push(l) - 1);
-  expect(mesh.rest).toEqual([e]); expect(mesh.seg.length).toBe(18); expect(looks).toMatchObject([{ wipe: true }]);
+  expect(mesh.rest).toEqual([e]); expect(mesh.seg.length).toBe(18); expect(looks).toMatchObject([{ wipe: 'wipe' }]);
 });
 test('chép và dán, hoàn tác', () => {
   const h = run(), id = h.doc.add(tri); h.sel = new Set([id]); h.cmd('COPY', '0,0', '20,0', ''); expect(wipes(h.doc)).toHaveLength(2); h.undo(); expect(wipes(h.doc)).toHaveLength(1);

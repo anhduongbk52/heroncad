@@ -25,6 +25,15 @@ import { fieldCmd, updateFields } from '../core/table';
 import { HOST, fldOf } from '../core/field';
 import { tolDialog } from './tol';
 import { filterDialog } from './qselect';
+import { RefIO, RefReport, STATE, findImages, loadRefs, readRef, refName, refsOf, unitScale } from '../core/xref';
+import { recoverDxf } from '../core/recover';
+import { PackList, gather as gatherPack, packDoc, packNote, repath } from '../core/transmit';
+import { transmitDialog } from './transmit';
+import { imgWidth, placeImage, placeRef, tellAudit } from '../core/commands10';
+import { ImgDef, imgKey } from '../core/image';
+import { forget, measure as sizeUp, onPicture } from './images';
+import { baseOf, dirOf, isAbs, relPath, stem } from '../core/refs';
+import { attachDialog, refManager } from './xref';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
 import { DESK, SHEET, View, canvasTheme } from './view';
 import { layoutBar, pageSetup } from './layout';
@@ -43,7 +52,7 @@ import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
 import { drawCursor, lookOf } from './cursor';
 import { Draft, optionsDialog } from './options';
-import { Picked, Target, autosave, clipIn, clipOut, hasDesktop, isDwg, readPath, onSaveAll, pickFiles, saveFile } from './files';
+import { Picked, Target, autosave, clipIn, clipOut, hasDesktop, isDwg, readPath, refFind, refOpen, refPick, refRead, onSaveAll, pickFiles, saveFile } from './files';
 import { $, ask, el } from './dom';
 import { icon } from './icons';
 import { cssColor } from '../core/color';
@@ -207,7 +216,7 @@ function track() {
   let p = q;
   if (r !== dynReq) tracker.clear();
   const ms = snapModes();
-  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? h.doc.visible() : h.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).filter(e => e.type !== 'wipe' || h.doc.wipeFrame); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
+  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? h.doc.visible() : h.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).filter(e => h.doc.framed(e)); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
   if (snap) p = snap.p;
   else if (r?.kind === 'point') {
     const b = r.base, g = cfg.snapStep || view.grid;
@@ -335,6 +344,7 @@ over.addEventListener('dblclick', e => {
   else if (tableOf(x as Shape)) go('TABLE');
   else if (x.type === 'insert' && x.def.tol) go('TOLERANCE');
   else if (x.type === 'hatch') go('HATCHEDIT');
+  else if (x.type === 'insert' && x.def.xref) go('XREF');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
   else if (x.type === 'text' && fldOf(x)) go('FIELD');
   else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
@@ -526,6 +536,97 @@ async function wait(msg: string | null) {
   if (!waiting.open) waiting.showModal();
   await new Promise(r => setTimeout(r, 60));
 }
+// ---------- Bản vẽ tham chiếu ----------
+const hostOf = (d: Doc) => (isAbs(d.path) ? d.path : '');
+const refIO = (again = false): RefIO => ({ find: (host, ps, kind) => refFind(host, ps, kind ?? 'dwg', again), dxf: async f => { await wait(tr`Đang đọc ${baseOf(f)}...`); try { return decodeDxf(await refRead(f)); } catch (e) { throw new Error(errText(e)); } } });
+const failed = (r: RefReport) => r.fails.map(f => `${f.name}: ${f.path} (${f.why ?? STATE[f.state]})`);
+const tellRefs = (r: RefReport) => failed(r).forEach(s => log(tr`Không nạp được bản vẽ tham chiếu ${s}`, true));
+/** Nạp lại xref của bản vẽ đang mở; người dùng tự gọi nên hỏi lại cả thư mục từng bị từ chối. */
+async function reloadRefs(names: string[]) {
+  const doc = h.doc; h.cancel(true);
+  try { const r = await loadRefs(doc, hostOf(doc), refIO(true), names); tellRefs(r); const n = names.length - r.fails.filter(f => names.includes(f.name)).length; if (n) log(tr`Đã nạp lại ${n} bản vẽ tham chiếu.`); }
+  catch (e) { log(errText(e), true); } finally { wait(null); }
+  h.prune(); refresh(); draw(true);
+}
+async function relinkRef(name: string, path: string, home?: string) {
+  h.doc.editRef(name, d => { const { file: _, home: _h, rel: _r, ...x } = d.xref!; return { ...d, xref: { ...x, path, ...(home && { home }), ...(isAbs(path) && !home && { rel: true }) } }; }); await reloadRefs([name]);
+}
+async function attachRef(o: { overlay?: boolean; path?: string } = {}) {
+  if (busy()) return;
+  if (!hasDesktop) { log(tr('Chỉ bản cài trên máy mới đọc được file tham chiếu.'), true); return; }
+  const doc = h.doc, host = hostOf(doc), file = o.path ? (await refFind(host, [o.path], 'dwg', true))[0] : await refPick('dwg').catch(e => { log(errText(e), true); return null; });
+  if (!file) { if (o.path) log(tr`Không tìm thấy hoặc không được đọc ${o.path}.`, true); return; }
+  if (host && file.toLowerCase() === host.toLowerCase()) { log(tr('Bản vẽ không thể tham chiếu chính nó.'), true); return; }
+  const name = refName(doc, file); let res;
+  try { res = await readRef(name, { path: file }, host || file.replace(/[^\\/]*$/, '_'), refIO()); } catch (e) { log(errText(e), true); return; } finally { wait(null); }
+  const { part, report } = res; tellRefs(report); if (part.def.xref!.state !== 'ok') return;
+  const a = o.path ? { overlay: !!o.overlay, path: 'rel' as const, k: unitScale(part.units, doc.units) } : await attachDialog(file, unitScale(part.units, doc.units));
+  if (!a || h.doc !== doc) { input.focus(); return; }
+  const { home: _, rel: _r, ...x } = part.def.xref!, dir = dirOf(host);
+  part.def.xref = { ...x, file, ...(o.overlay || a.overlay ? { overlay: true } : {}), ...(a.path === 'none' ? { path: baseOf(file), ...(dir && { home: dir }) } : a.path === 'rel' ? { path: (dir && relPath(dir, file)) || file, ...(dir ? { home: dir } : { rel: true }) } : { path: file }) };
+  h.sel.clear(); h.exec({ name: 'XATTACH', aliases: [], label: tr('Gắn bản vẽ tham chiếu'), group: '' }, placeRef(h, part, a)); refresh(); draw(true); input.focus();
+}
+const lostImages = (l: ImgDef[]) => l.map(d => `${d.name}: ${d.path}`);
+const tellImages = (l: ImgDef[]) => lostImages(l).forEach(s => log(tr`Không tìm thấy ảnh ${s}`, true));
+async function reloadImages(defs: ImgDef[]) {
+  if (!defs.length) return; const doc = h.doc, ks = new Set(defs.map(imgKey)); h.cancel(true); forget(defs.map(d => d.file)); doc.begin();
+  try { const lost = await findImages(doc, hostOf(doc), refIO(true), d => ks.has(imgKey(d))); tellImages(lost); if (defs.length > lost.length) log(tr`Đã nạp lại ${defs.length - lost.length} ảnh.`); } catch (e) { log(errText(e), true); } finally { doc.commit(); }
+  h.prune(); refresh(); draw(true);
+}
+async function attachImage(path?: string) {
+  if (busy()) return;
+  if (!hasDesktop) { log(tr('Chỉ bản cài trên máy mới đọc được file tham chiếu.'), true); return; }
+  const doc = h.doc, host = hostOf(doc), dir = dirOf(host), file = path ? (await refFind(host, [path], 'img', true))[0] : await refPick('img').catch(e => { log(errText(e), true); return null; });
+  if (!file) { if (path) log(tr`Không tìm thấy hoặc không được đọc ${path}.`, true); return; }
+  const s = await sizeUp(file).catch(() => null); if (!s) { log(tr`Không đọc được ảnh ${baseOf(file)}.`, true); return; }
+  const w = imgWidth(h, s.w, s.dpi), a = path ? { overlay: false, path: 'rel' as const, k: w } : await attachDialog(file, w, true); if (!a || h.doc !== doc) { input.focus(); return; }
+  const old = doc.images().find(d => d.file?.toLowerCase() === file.toLowerCase()), name = ((b, l) => { let n = b; for (let i = 1; l.some(d => d.name.toLowerCase() === n.toLowerCase()); i++) n = `${b}_${i}`; return n; })(stem(file), doc.images());
+  const def: ImgDef = old ?? { name, w: s.w, h: s.h, file, state: 'ok', ...(a.path === 'none' ? { path: baseOf(file), ...(dir && { home: dir }) } : a.path === 'rel' ? { path: (dir && relPath(dir, file)) || file, ...(dir ? { home: dir } : { rel: true }) } : { path: file }) };
+  h.sel.clear(); h.exec({ name: 'IMAGEATTACH', aliases: [], label: tr('Gắn ảnh'), group: '' }, placeImage(h, def, a.k ?? w, a)); refresh(); draw(true); input.focus();
+}
+onPicture(() => draw(true));
+const openRefs = () => refManager(h, {
+  attach: img => void (img ? attachImage() : attachRef()), reload: async (ns, ims) => { if (ns.length) await reloadRefs(ns); await reloadImages(ims); },
+  relink: async it => {
+    if (it.img) { const f = await refPick('img'), s = f && (await sizeUp(f).catch(() => null)); if (!f) return; if (!s) { log(tr`Không đọc được ảnh ${baseOf(f)}.`, true); return; } const dir = dirOf(hostOf(h.doc)), k = imgKey(it.img); h.cancel(true); h.doc.editImages(d => (imgKey(d) === k ? { name: d.name, w: s.w, h: s.h, file: f, state: 'ok', path: (dir && relPath(dir, f)) || f, ...(dir ? { home: dir } : { rel: true }) } : d)); refresh(); draw(true); return; }
+    const n = it.block!.name; const f = await refPick('dwg'); if (!f) return; const dir = dirOf(hostOf(h.doc)); await relinkRef(n, (dir && relPath(dir, f)) || f, dir || undefined); },
+  open: async f => { await refOpen(f); stash(); const same = tabs.find(t => [t.file.src, t.file.target?.path].some(p => p?.toLowerCase() === f.toLowerCase())); if (same) showTab(same); else try { await openFile({ name: baseOf(f), path: f, dwg: isDwg(f), read: () => readPath(f) }); } catch (e) { log(errText(e), true); } },
+}, () => { h.prune(); refresh(); draw(true); }, () => input.focus());
+h.refs = { attachImage: p => setTimeout(() => attachImage(p)), reloadImages: l => setTimeout(() => reloadImages(l)), attach: o => setTimeout(() => attachRef(o)), reload: n => setTimeout(() => reloadRefs(n)), relink: (n, p) => setTimeout(() => relinkRef(n, p, dirOf(hostOf(h.doc)) || undefined)) };
+/** Gom bản vẽ và mọi file nó cần vào một gói ZIP. */
+async function transmit() {
+  if (busy()) return; if (!hasDesktop || !autosave) { log(tr('Chỉ bản cài trên máy mới đọc được file tham chiếu.'), true); return; }
+  const doc = h.doc, host = hostOf(doc), src = file.target?.path ?? file.src ?? file.name; h.cancel(true); let l: PackList, has: boolean[];
+  const raw = new Map<string, ArrayBuffer>(), io = refIO(true), base = stem(baseOf(src)).replace(/[<>:"/\\|?*]/g, '_') || 'Drawing';
+  // Tên bản vẽ chính trong gói phải biết trước vì có thể có file tham chiếu trùng tên
+  try { l = await gatherPack(doc, host, `${base}.dwg`, { ...io, dxf: async f => { if (isDwg(f)) return io.dxf(f); await wait(tr`Đang đọc ${baseOf(f)}...`); const b = await refRead(f); raw.set(f, b); return decodeDxf(b); } }); has = await autosave.fontsFind(l.fonts); }
+  catch (e) { log(errText(e), true); return; } finally { wait(null); }
+  const c = await transmitDialog(base, l, has, isDwg(src)); if (!c || h.doc !== doc) { input.focus(); return; }
+  try {
+    const to = await autosave.savePath(`${base}.zip`); if (!to) return; const name = `${base}.${c.dwg ? 'dwg' : 'dxf'}`; await wait(tr`Đang ghi ${to.name}...`);
+    if (l.items.some(i => i.name.toLowerCase() === name.toLowerCase())) throw new Error(tr`Có file tham chiếu trùng tên với bản vẽ chính (${name}). Hãy đổi tên một trong hai.`);
+    const own = (s: string) => (s === `${base}.dwg` ? name : s), files = l.items.map(i => {
+      const b = raw.get(i.from); if (!b || !i.inner.size) return { name: i.name, from: i.from }; const u = new Uint8Array(b); let s = ''; for (let k = 0; k < u.length; k += 32768) s += String.fromCharCode(...u.subarray(k, k + 32768));
+      const t = isBinary(b) ? null : repath(decodeDxf(b), s, new Map([...i.inner].map(([k, v]) => [k, own(v)]))); if (t === null) { l.warn.push(tr`${i.name}: không sửa được đường dẫn bên trong.`); return { name: i.name, from: i.from }; }
+      const data = new Uint8Array(t.length); for (let k = 0; k < t.length; k++) data[k] = t.charCodeAt(k); return { name: i.name, from: i.from, data };
+    }), got = c.fonts ? l.fonts.filter((_, i) => has[i]) : [], lost = l.fonts.filter((_, i) => !has[i]); for (const m of l.missing) m.by = own(m.by);
+    const r = await autosave.transmit({ to: to.path, main: { name, text: packDoc(doc, l), ver: cfg.dwgVer, count: countDxf(doc) }, files, fonts: got, note: packNote(name, l, { got, lost }) });
+    log(tr`Đã tạo ${r.name}: ${r.files} file, ${(r.size / 1e6).toFixed(1)} MB.`); if (l.missing.length + lost.length) log(tr`Thiếu ${[...l.missing.map(m => baseOf(m.path)), ...lost].join(', ')}.`, true);
+  } catch (e) { log(tr`Không tạo được gói: ${errText(e)}`, true); } finally { wait(null); input.focus(); }
+}
+/** Cứu file hỏng thành một bản vẽ mới chưa lưu; file gốc không bao giờ là nơi lưu mặc định. */
+async function recover(f?: Picked) {
+  if (!f) { try { f = (await pickFiles())[0]; } catch (e) { log(errText(e), true); return; } if (!f) return; }
+  try {
+    await wait(tr`Đang cứu ${f.name}...`); const { data, by } = await f.read(true), r = recoverDxf(decodeDxf(data, true)); let refs: RefReport | null = null, lost: ImgDef[] = [];
+    r.doc.loading = true; try { refs = await loadRefs(r.doc, f.path ?? '', refIO()); lost = await findImages(r.doc, f.path ?? '', refIO()); } finally { r.doc.settle(); }
+    stash(); load(r.doc, { name: f.name, src: f.path, suggest: f.name.replace(/(\.\w+)?$/, tr(' - cứu được') + '.dxf') }); r.doc.markUnsaved();
+    log(tr`Đã cứu ${f.name}: ${r.doc.every().length} đối tượng.`); if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`); tellRefs(refs); tellImages(lost);
+    const n = tellAudit(h, true), list = (t: string, m: Record<string, number>) => (Object.keys(m).length ? [`${t}\n${count(m)}`] : []); r.doc.markUnsaved(); refresh(); draw(true); await wait(null);
+    await ask(tr`Kết quả cứu ${f.name}`, [r.clean && !n && !by ? tr('File không có lỗi nào.') : tr`Giữ được ${r.doc.every().length} đối tượng.`, ...list(tr('Phần hỏng đã bỏ hoặc dựng lại:'), r.lost), ...list(tr('Bỏ qua:'), r.skipped), ...list(tr('Chuyển đổi:'), r.converted), ...(by ? [tr`DWG được đọc nhờ ${by}; chỗ nào nó tự vá thì nó không báo lại, hãy so với bản cũ nếu có.`] : []), ...(n ? [tr`AUDIT đã sửa ${n} lỗi, xem chi tiết ở dòng lệnh.`] : []), tr('File gốc không bị thay đổi. Hãy lưu bản này thành file mới.')].join('\n\n'), [['ok', tr('Đã hiểu')]]);
+  } catch (e) { log(tr`Không cứu được ${f.name}: ${errText(e)}`, true); if (f.dwg) log(tr('DWG hỏng nặng thì ODA File Converter không đọc được. Hãy thử bản .bak cạnh file, hoặc bản DXF nếu có.')); } finally { wait(null); }
+  input.focus();
+}
 async function open() {
   let list;
   try { list = await pickFiles(); } catch (e) { log(tr`Không mở được file: ${errText(e)}`, true); return; }
@@ -535,9 +636,9 @@ async function open() {
     const same = f.path && tabs.find(t => [t.file.src, t.file.target?.path].some(p => p?.toLowerCase() === f.path!.toLowerCase()));
     if (same) { showTab(same); log(tr`${f.name} đang mở sẵn.`); continue; }
     try { const n = await openFile(f); if (n) notes.push(list.length > 1 ? `${f.name}\n${n}` : n); }
-    catch (e) { log(tr`Không mở được ${f.name}: ${errText(e)}`, true); }
+    catch (e) { log(tr`Không mở được ${f.name}: ${errText(e)}`, true); wait(null); if (!f.dwg && (await ask(tr`Không mở được ${f.name}`, tr`${errText(e)}\n\nThử cứu phần còn đọc được? File gốc không bị thay đổi.`, [['', tr('Để sau')], ['yes', tr('Cứu file')]])) === 'yes') await recover(f); }
   }
-  if (notes.length) await ask(tr('Một số nội dung không giữ nguyên'), [...notes, tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')].join('\n\n'), [['ok', tr('Đã hiểu')]]);
+  if (notes.length) await ask(tr('Một số nội dung không giữ nguyên'), [...notes, ...(file.target ? [] : [tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')])].join('\n\n'), [['ok', tr('Đã hiểu')]]);
   input.focus();
 }
 /** Đọc file vào một thẻ; trả về phần nội dung không giữ nguyên được. */
@@ -546,12 +647,15 @@ async function openFile(f: Picked): Promise<string> {
       await wait(f.dwg ? tr`Đang đọc ${f.name}. Bản vẽ lớn có thể mất hơn 10 giây...` : tr`Đang mở ${f.name}...`);
       const { data, by } = await f.read();
       await wait(tr`Đang dựng bản vẽ ${f.name}...`);
-      const r = readDxf(decodeDxf(data)), bin = isBinary(data), lossy = Object.keys(r.skipped).length > 0 || Object.keys(r.converted).length > 0;
+      const r = readDxf(decodeDxf(data)); let refs: RefReport | null = null, lost: ImgDef[] = [];
+      if (refsOf(r.doc).length || r.doc.images().length) { r.doc.loading = true; try { refs = await loadRefs(r.doc, f.path ?? '', refIO()); lost = await findImages(r.doc, f.path ?? '', refIO()); } finally { r.doc.settle(); } }
+      const bin = isBinary(data), lossy = Object.keys(r.skipped).length > 0 || Object.keys(r.converted).length > 0;
       // DWG, hoặc file có phần không giữ được: lần lưu đầu phải chọn nơi lưu để không ghi đè bản gốc
       load(r.doc, { name: f.name, src: f.path, ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
       log(tr`Đã mở ${f.name}: ${r.doc.every().length} đối tượng.${bin ? tr(' Đây là DXF nhị phân; khi lưu, HeronCAD sẽ hỏi nơi lưu mới để giữ nguyên bản gốc.') : ''}`);
+      if (refs) tellRefs(refs); tellImages(lost);
       if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
-      return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : ''].filter(Boolean).join('\n');
+      return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : '', refs?.fails.length ? tr`Không nạp được bản vẽ tham chiếu:\n${failed(refs).join('\n')}` : '', lost.length ? tr`Không tìm thấy ảnh:\n${lostImages(lost).join('\n')}` : ''].filter(Boolean).join('\n');
     } finally { wait(null); }
 }
 const REOPEN = 'vicad.reopen';
@@ -594,7 +698,7 @@ async function autoStep(t: Tab, force = false) {
   try {
     let d = main;
     if (t.host) { d = readDxf(writeDxf(main)).doc; saveBlock(d, t.doc, t.host.name); } // kèm phần khối đang sửa dở
-    const text = writeDxf(d); a.has = true; await autosave.autoWrite({ tab: t.id, name: t.file.name, text });
+    const text = writeDxf(d); a.has = true; await autosave.autoWrite({ tab: t.id, name: t.file.name, text, path: hostOf(main) || undefined });
   } catch (e) { h.log(tr`Không tự lưu được ${t.file.name}: ${errText(e)}`, true); }
 }
 setInterval(async () => { stash(); for (const t of [...tabs]) await autoStep(t); }, 10000);
@@ -608,7 +712,7 @@ async function rescue() {
     if (a === 'drop') await autosave!.autoDrop(r.id);
     if (a !== 'yes') continue;
     try {
-      const d = readDxf(r.text).doc; d.markUnsaved();
+      const d = readDxf(r.text).doc; if (r.path && (refsOf(d).length || d.images().length)) { d.loading = true; try { tellRefs(await loadRefs(d, r.path, refIO())); tellImages(await findImages(d, r.path, refIO())); } finally { wait(null); d.settle(); } } d.markUnsaved();
       load(d, { name: r.name.replace(/( \((?:khôi phục|recovered)\))?(\.\w+)$/i, tr(' (khôi phục)$2')) });
       stash(); const t = cur; await autoStep(t, true); if (t.auto.has) await autosave!.autoDrop(r.id);
       log(tr`Đã khôi phục ${r.name}. Hãy lưu lại.`); refresh();
@@ -652,7 +756,10 @@ function copy() {
 }
 async function paste(mode: PasteMode, name: string) {
   const raw = await clipIn().catch(() => null);
-  if (raw && !(clip && raw.startsWith(`{"key":"${clip.key}"`))) clip = unpack(raw) ?? clip; // cửa sổ khác vừa sao chép
+  if (raw && !(clip && raw.startsWith(`{"key":"${clip.key}"`))) { // cửa sổ khác vừa sao chép
+    const got = unpack(raw), d = got?.clip.from; if (got && d && (refsOf(d).length || d.images().length)) { try { await loadRefs(d, '', refIO()); await findImages(d, '', refIO()); got.clip.es = d.list(); } catch (e) { log(errText(e), true); } finally { wait(null); } }
+    clip = got ?? clip;
+  }
   if (!clip) { h.log(tr('Bộ nhớ tạm trống.'), true); return; }
   h.cancel(true); h.exec(h.find(name)!, pasteCmd(h, clip.clip, mode));
 }
@@ -746,9 +853,15 @@ h.register([
         if (!def) { r.log(tr`Không có khối "${t.text.trim()}".`, true); return; }
       }
     }
+    if (def.xref) { r.log(tr('Đây là bản vẽ tham chiếu: mở file gốc để sửa rồi nạp lại (lệnh XREF).'), true); return; }
     if (def.tol) { r.log(tr('Khung dung sai được sửa bằng lệnh TOL: bấm đúp vào khung.'), true); return; }
     const d = def; setTimeout(() => editBlock(d));
   } },
+  act('ETRANSMIT', tr('Đóng gói bản vẽ...'), '', () => void transmit(), [], tr('Tệp')),
+  act('RECOVER', tr('Cứu file hỏng...'), '', () => { if (!busy()) void recover(); }, [], tr('Tệp')),
+  act('XREF', tr('Bản vẽ tham chiếu...'), '', () => { if (!busy()) openRefs(); }, ['XR', 'EXTERNALREFERENCES', 'ER', 'IMAGE', 'IM'], tr('Chèn')),
+  act('IMAGEATTACH', tr('Gắn ảnh...'), '', () => void attachImage(), ['IAT'], tr('Chèn')),
+  act('XATTACH', tr('Gắn bản vẽ tham chiếu...'), '', () => void attachRef(), ['XA'], tr('Chèn')),
   act('BCLOSE', tr('Đóng phần sửa khối'), '', closeBlock, ['BC'], tr('Vẽ')),
   act('BSAVE', tr('Lưu khối đang sửa'), '', () => { if (host) storeBlock(); else h.log(tr('Không có khối nào đang sửa.'), true); }, ['BS'], tr('Vẽ')),
   act('SELECTALL', tr('Chọn tất cả'), 'Ctrl+A', () => { h.doc.list().forEach(e => { if (h.doc.isEditable(e)) h.sel.add(e.id); }); }, [], tr('Sửa')),

@@ -1,12 +1,16 @@
 /** Mở/lưu file: qua Electron nếu có, ngược lại dùng API của trình duyệt. */
 import { tr } from '../core/lang';
 /** File đã chọn, chưa đọc. by: chương trình đã đổi DWG sang DXF. */
-export interface Picked { name: string; path?: string; handle?: FileHandle; dwg: boolean; read(): Promise<{ data: ArrayBuffer; by?: string }> }
+export interface Picked { name: string; path?: string; handle?: FileHandle; dwg: boolean; /** soft: DWG đổi dở dang cũng nhận. */ read(soft?: boolean): Promise<{ data: ArrayBuffer; by?: string }> }
 interface FileHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(s: string): Promise<void>; close(): Promise<void> }> }
 export interface PlotJob { html: string; w: number; h: number; name: string; mode: 'pdf' | 'print' }
 /** Bản tự lưu còn lại từ lần chạy bị tắt đột ngột. */
-export interface Rescue { id: string; name: string; time: number; text: string }
-interface Desktop { setLang(l: string): void; reload(): void; autoWrite(a: { tab: number; name: string; text: string }): Promise<void>; autoClear(tab: number): Promise<void>; autoFind(skip: string[]): Promise<Rescue | null>; autoDrop(id: string): Promise<void>; clipWrite(s: string): Promise<void>; clipRead(): Promise<string | null>; plot(j: PlotJob): Promise<{ name: string } | null>; open(): Promise<{ path: string; name: string }[]>; read(path: string): Promise<{ data: ArrayBuffer; by?: string }>; onSaveAll(f: () => void): void; savePath(name: string): Promise<{ path: string; name: string } | null>; save(a: { path: string; text: string; backup: boolean; ver: string; count: number }): Promise<{ path: string; name: string; by?: string }> }
+export interface Rescue { id: string; name: string; time: number; text: string; /** File gốc của bản vẽ. */ path?: string }
+/** Loại file được bản vẽ tham chiếu. */
+export type RefKind = 'dwg' | 'img';
+/** Việc đóng gói: files có data là file đã sửa đường dẫn, không thì chép thẳng từ máy. */
+export interface TransmitJob { to: string; main: { name: string; text: string; ver: string; count: number }; files: { name: string; from: string; data?: Uint8Array }[]; fonts: string[]; note: string }
+interface Desktop { fontsFind(l: string[]): Promise<boolean[]>; transmit(a: TransmitJob): Promise<{ name: string; size: number; files: number }>; setLang(l: string): void; reload(): void; refFind(a: { host: string; paths: string[]; kind: RefKind; again?: boolean }): Promise<(string | null)[]>; refRead(file: string): Promise<ArrayBuffer>; refPick(kind: RefKind): Promise<string | null>; refOpen(file: string): Promise<void>; autoWrite(a: { tab: number; name: string; text: string; path?: string }): Promise<void>; autoClear(tab: number): Promise<void>; autoFind(skip: string[]): Promise<Rescue | null>; autoDrop(id: string): Promise<void>; clipWrite(s: string): Promise<void>; clipRead(): Promise<string | null>; plot(j: PlotJob): Promise<{ name: string } | null>; open(): Promise<{ path: string; name: string }[]>; read(path: string, soft?: boolean): Promise<{ data: ArrayBuffer; by?: string }>; onSaveAll(f: () => void): void; savePath(name: string): Promise<{ path: string; name: string } | null>; save(a: { path: string; text: string; backup: boolean; ver: string; count: number }): Promise<{ path: string; name: string; by?: string }> }
 type W = Window & { desktop?: Desktop; showOpenFilePicker?: (o: object) => Promise<FileHandle[]>; showSaveFilePicker?: (o: object) => Promise<FileHandle> };
 const w = window as W;
 const types = [{ description: tr('Bản vẽ DXF'), accept: { 'application/dxf': ['.dxf'] } }];
@@ -15,6 +19,11 @@ export const clipOut = async (s: () => string) => { if (w.desktop) await w.deskt
 export const clipIn = async () => (w.desktop ? w.desktop.clipRead() : null);
 export const hasDesktop = !!w.desktop;
 export const autosave = w.desktop;
+/** Tìm, đọc, chọn file được bản vẽ tham chiếu; chỉ có ở bản desktop. again: hỏi lại cả những thư mục người dùng đã từ chối. */
+export const refFind = async (host: string, paths: string[], kind: RefKind, again = false) => (w.desktop && paths.length ? w.desktop.refFind({ host, paths, kind, again }) : paths.map(() => null));
+export const refRead = (f: string) => w.desktop!.refRead(f);
+export const refPick = async (k: RefKind) => (w.desktop ? w.desktop.refPick(k) : null);
+export const refOpen = (f: string) => w.desktop!.refOpen(f);
 /** Đọc file mà tiến trình chính đã cho phép (yêu cầu mở file từ MCP). */
 export const readPath = (p: string) => w.desktop!.read(p);
 const aborted = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
@@ -24,7 +33,7 @@ export const onSaveAll = (f: () => void) => w.desktop?.onSaveAll(f);
 export const isDwg = (n: string) => /\.dwg$/i.test(n);
 export async function pickFiles(): Promise<Picked[]> {
   const d = w.desktop;
-  if (d) return (await d.open()).map(f => ({ ...f, dwg: isDwg(f.name), read: () => d.read(f.path) }));
+  if (d) return (await d.open()).map(f => ({ ...f, dwg: isDwg(f.name), read: (soft?: boolean) => d.read(f.path, soft) }));
   if (w.showOpenFilePicker) {
     try { return (await w.showOpenFilePicker({ types, multiple: true })).map(h => ({ name: h.name, handle: h, dwg: false, read: async () => ({ data: await (await h.getFile()).arrayBuffer() }) })); }
     catch (e) { if (aborted(e)) return []; throw e; }

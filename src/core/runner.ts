@@ -2,6 +2,7 @@
  * Bộ máy lệnh. Mỗi lệnh là một generator: `yield` một yêu cầu (điểm, chọn, số...) và nhận câu trả lời
  * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
  */
+import type { ImgDef } from './image';
 import { tr } from './lang';
 import { DimOver, DimStyle, textH } from './dimstyle';
 import { Box, Pt, add, dist, mul, pt, polar, sub, unit } from './geom';
@@ -42,7 +43,10 @@ export function parsePoint(s: string, last: Pt): Pt | null {
 }
 export const parseNum = (s: string) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s.trim()) ? +s : null);
 
+/** Nơi đọc được file: gắn, nạp lại, đổi đường dẫn bản vẽ tham chiếu. */
+export interface RefHost { attachImage(path?: string): void; reloadImages(defs: ImgDef[]): void; attach(o: { overlay?: boolean; path?: string }): void; reload(names: string[]): void; relink(name: string, path: string): void }
 export class Runner {
+  refs: RefHost | null = null;
   sel = new Set<number>();
   /** Nhóm đối tượng của lệnh trước, gọi lại bằng P khi được hỏi chọn. */
   prevSel = new Set<number>();
@@ -185,7 +189,7 @@ export class Runner {
   hit(q: Pt, tol: number, editable = true): Entity | null {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
     for (const e of this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
-      if ((editable && !this.doc.isEditable(e)) || (e.type === 'wipe' && !this.doc.wipeFrame)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
+      if ((editable && !this.doc.isEditable(e)) || !this.doc.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
       const d = hitDist(e, q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn
@@ -198,7 +202,7 @@ export class Runner {
     const first = this.hit(q, tol, editable); if (!first) return [];
     const near: { e: Entity; d: number; i: number }[] = [];
     this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).forEach((e, i) => {
-      if (e.id === first.id || (editable && !this.doc.isEditable(e)) || (e.type === 'wipe' && !this.doc.wipeFrame)) return;
+      if (e.id === first.id || (editable && !this.doc.isEditable(e)) || !this.doc.framed(e)) return;
       const d = hitDist(e, q); if (d <= tol) near.push({ e, d: e.type === 'hatch' || (d === 0 && isWide(e) && nearest(e, q)!.d > tol) ? Infinity : d, i });
     });
     const seen = new Set(this.kin(first.id)), out = [first];

@@ -1,4 +1,5 @@
 /** Lệnh nhóm ba: chép nét trong khối, sửa gạch, thứ tự vẽ, layer, kích thước nhanh và tọa độ. */
+import { isDep } from './refs';
 import { tr } from './lang';
 import { Pt, add, dot, mul, polar, pt, sub, unit, same } from './geom';
 import { DimS, Entity, HatchS, Shape, hitDist } from './entities';
@@ -20,6 +21,12 @@ function nested(h: Runner, e: Entity, q: Pt): Entity {
   const { cl, ...r } = best;
   return { ...r, ...(cl && cl !== r.layer && { color: h.doc.layer(cl).color }) } as Entity;
 }
+/** Nét lấy từ bản vẽ tham chiếu: layer, kiểu nét TEN|X không đứng riêng được nên thành TEN$0$X, như AutoCAD. */
+function free(h: Runner, p: ReturnType<typeof strip>): typeof p {
+  const own = (n: string) => n.replace(/\|/g, '$0$$'), lt = (n: string) => { const t = own(n).toUpperCase(); if (t !== n) h.doc.ltypes[t] ??= h.doc.ltypes[n] ?? []; return t; };
+  if (isDep(p.layer)) { const l = h.doc.layer(p.layer), name = own(p.layer); h.doc.addLayer({ ...l, name, ltype: lt(l.ltype) }); p = { ...p, layer: name }; }
+  return p.ltype && isDep(p.ltype) ? { ...p, ltype: lt(p.ltype) } : p;
+}
 function* cNcopy(h: Runner): Cmd {
   const got: Entity[] = [];
   for (;;) {
@@ -33,7 +40,7 @@ function* cNcopy(h: Runner): Cmd {
   if (o !== null && !isPt(o)) return;
   const b = o ? yield* askPt(tr('Điểm đến'), { base: o, preview: q => at(q, o) }) : pt(0, 0);
   if (!isPt(b)) return;
-  at(b, o ?? pt(0, 0)).forEach((s, i) => h.doc.add(s, strip(got[i])));
+  at(b, o ?? pt(0, 0)).forEach((s, i) => h.doc.add(s, free(h, strip(got[i]))));
   h.log(tr`Đã chép ${got.length} nét.`);
 }
 
@@ -84,7 +91,7 @@ function* askLayer(h: Runner, msg: string): G<string | null> {
   if (!l) throw new O.OpError(tr`Không có layer "${n}".`);
   return l.name;
 }
-const removable = (h: Runner, n: string) => { if (n === '0') throw new O.OpError(tr('Không xóa được layer 0.')); if (n === h.doc.current) throw new O.OpError(tr`"${n}" đang là layer hiện hành. Hãy chuyển sang layer khác trước.`); };
+const removable = (h: Runner, n: string) => { if (isDep(n)) throw new O.OpError(tr`Layer "${n}" thuộc bản vẽ tham chiếu.`); if (n === '0') throw new O.OpError(tr('Không xóa được layer 0.')); if (n === h.doc.current) throw new O.OpError(tr`"${n}" đang là layer hiện hành. Hãy chuyển sang layer khác trước.`); };
 function* cLayMatch(h: Runner): Cmd {
   const es = yield* select(h, tr('Chọn đối tượng cần chuyển layer, Enter để tiếp tục'));
   if (!es.length) return;

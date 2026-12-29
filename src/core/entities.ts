@@ -12,6 +12,7 @@ import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
 import { bands, inRing, isWide, ringPoly } from './width';
 import { ViewportS, vpLoop } from './vport';
+import { ImageS, imgFrame } from './image';
 import { DimGeo, dimGeo } from './dimgeo';
 import type { DimOver, DimStyle } from './dimstyle';
 
@@ -41,20 +42,20 @@ export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy:
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
 export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
-export type { SplineS, LeadS, ViewportS };
+export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }
-export type Shape = WipeS | XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
+export type Shape = ImageS | WipeS | XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
 export type Entity = Shape & Props & { id: number };
 
 export const TYPE_NAMES: Record<Shape['type'], string> = {
-  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'), leader: tr('Đường dẫn'), viewport: tr('Khung nhìn', 'vp'), wipe: tr('Vùng che'),
+  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'), leader: tr('Đường dẫn'), viewport: tr('Khung nhìn', 'vp'), wipe: tr('Vùng che'), image: tr('Ảnh', 'img'),
 };
 
 export const line = (a: Pt, b: Pt): LineS => ({ type: 'line', a, b });
 export const poly = (ps: Pt[], closed = false): PolyS => ({ type: 'poly', closed, v: ps.map(p => ({ x: p.x, y: p.y, b: 0 })) });
 export const isClosed = (e: Shape) =>
-  e.type === 'circle' || e.type === 'viewport' || e.type === 'wipe' || ((e.type === 'poly' || e.type === 'spline') && e.closed) || (e.type === 'ellipse' && sweep(e.a0, e.a1) === TAU);
+  e.type === 'circle' || e.type === 'viewport' || e.type === 'wipe' || e.type === 'image' || ((e.type === 'poly' || e.type === 'spline') && e.closed) || (e.type === 'ellipse' && sweep(e.a0, e.a1) === TAU);
 
 /** Nửa chiều dài dùng khi tính toán với đường vô hạn. */
 export const FAR = 1e7;
@@ -67,6 +68,7 @@ export function prims(e: Shape): Prim[] {
   switch (e.type) {
     case 'line': return [{ k: 's', a: e.a, b: e.b }];
     case 'viewport': return prims({ type: 'poly', closed: true, v: vpLoop(e) });
+    case 'image': return prims({ type: 'wipe', v: imgFrame(e) });
     case 'wipe': return e.v.map((p, i) => ({ k: 's', a: p, b: e.v[(i + 1) % e.v.length] }));
     case 'xline': return [{ k: 's', a: e.ray ? e.p : add(e.p, mul(e.u, -FAR)), b: add(e.p, mul(e.u, FAR)), o: e.p, d: e.u }];
     case 'spline': return bezOf(e);
@@ -112,7 +114,7 @@ export function area(e: Shape): number | null {
     for (const p of bezOf(e)) for (let i = 0; i < 16; i++) for (const [x, w] of [[-0.7745966692414834, 5], [0, 8], [0.7745966692414834, 5]]) { const t = (i + 0.5 + x / 2) / 16; s += w * cross(sub(primAt(p, t), e.c[0]), bezDeriv(p, t)); }
     return Math.abs(s) / 576;
   }
-  if (e.type === 'wipe') return area(poly(e.v, true));
+  if (e.type === 'wipe' || e.type === 'image') return area(poly(e.type === 'wipe' ? e.v : imgFrame(e), true));
   if (e.type !== 'poly' || e.v.length < 2) return null;
   let s = 0;
   e.v.forEach((p, i) => {

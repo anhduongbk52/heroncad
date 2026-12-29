@@ -4,6 +4,7 @@ import { CORE, Ctx, McpError, toJson } from '../core/mcp';
 import { Doc } from '../core/doc';
 import { boundsOf } from '../core/ops';
 import { sheetOf } from '../core/vport';
+import { donePlot, preparePlot, settled } from './images';
 import { PAPERS, plot, plotHtml, plotLayout, scaleText } from '../core/plot';
 import { THEMES, View } from './view';
 import { mcpOn } from './config';
@@ -67,7 +68,8 @@ export async function handle(app: McpApp, name: string, a: Record<string, unknow
   if (name === 'heroncad_open') { const r = await app.open(String(a.path)); app.log(tr`AI: mở ${a.path}.`); return { drawing: r.id, ...(r.notes && { notes: r.notes }) }; }
   const t = a.drawing === undefined ? ts.find(x => x.current) : ts.find(x => x.id === a.drawing);
   if (!t) throw new McpError(tr`Không có bản vẽ "${a.drawing}" trong cửa sổ này. Xem heroncad_drawings.`);
-  if (name === 'heroncad_view') return shot(t.doc, a);
+  const pics = name === 'heroncad_view' || name === 'heroncad_pdf' ? t.doc.images(true) : [];
+  if (name === 'heroncad_view') { if (pics.length) await settled(pics); return shot(t.doc, a); }
   if (name === 'heroncad_context') return context(t);
   if (name === 'heroncad_ask' || name === 'heroncad_show') {
     const now = ts.find(x => x.current)!, message = String(a.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
@@ -94,10 +96,13 @@ export async function handle(app: McpApp, name: string, a: Record<string, unknow
     if (!(paper in PAPERS) || (scale !== null && !(scale > 0 && Number.isFinite(scale)))) throw new McpError(tr('Khổ giấy hoặc tỷ lệ không hợp lệ.'));
     const lay = a.layout === undefined ? undefined : t.doc.layouts.find(l => l.name.toLowerCase() === String(a.layout).toLowerCase());
     if (a.layout !== undefined && !lay) throw new McpError(tr`Không có layout "${a.layout}".`);
+    if (pics.length) await preparePlot(pics, true);
+    try {
     const p = lay ? plotLayout(t.doc, lay, a.mono !== false) : plot(t.doc, { paper, landscape: a.landscape !== false, margin: 10, window: windowOf(a.window), scale, mono: a.mono !== false });
     if (!p) throw new McpError(tr('Bản vẽ chưa có gì để in.'));
     app.log(tr`AI: xuất PDF ${a.path}.`);
     return { html: plotHtml(p, t.name), scale: scaleText(p.scale), clipped: p.clipped };
+    } finally { if (pics.length) donePlot(); }
   }
   if (t.busy && (name === 'heroncad_save' || name === 'heroncad_code' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
   if (name === 'heroncad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(tr`AI: lưu ${to}.`); return { path: to }; }

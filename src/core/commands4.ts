@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung ngoài AutoCAD: ghép hình, cắt theo khung, chia đoạn, chọn chuỗi nét, căn hàng, sửa đỉnh. */
+import { cropOf, imgUv } from './image';
 import { sizeLead } from './leader';
 import { tr } from './lang';
 import { Prim, Pt, TAU, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, intersect, mul, norm, onPrim, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
@@ -128,6 +129,7 @@ export function clipTo(e: Shape, a: Pt, b: Pt): Shape[] | null {
   if (eb.x0 >= box.x0 && eb.x1 <= box.x1 && eb.y0 >= box.y0 && eb.y1 <= box.y1) return [e];
   if (e.type === 'hatch') { const l = combine([e.loops], [[rect(pt(box.x0, box.y0), pt(box.x1, box.y1)).v]], 'and'); return l.length ? [{ ...e, loops: l }] : []; }
   if (e.type === 'wipe') return combine([[rect(a, b).v]], [[poly(e.v, true).v]], 'and').map(v => ({ ...e, v: v.map(p => pt(p.x, p.y)) }));
+  if (e.type === 'image') return combine([[poly([box.x0, box.x1].flatMap((x, i) => (i ? [pt(x, box.y1), pt(x, box.y0)] : [pt(x, box.y0), pt(x, box.y1)])).map(q => imgUv(e, q)), true).v]], [[poly(cropOf(e), true).v]], 'and').map(v => ({ ...e, clip: v.map(p => pt(p.x, p.y)), uncut: undefined }));
   if (e.type === 'point') return [];
   const ps = prims(e);
   if (!ps.length) return O_in(e, a, b) ? null : [];

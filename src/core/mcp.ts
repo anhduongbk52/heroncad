@@ -3,10 +3,12 @@
  * Mỗi lần gọi dùng một Runner riêng nên không đụng tới lệnh, phần chọn hay con trỏ của người dùng,
  * và gộp thành đúng một bước hoàn tác; có lỗi thì trả bản vẽ về như cũ.
  */
+import { imgFrame } from './image';
+import { refPath } from './refs';
 import { Arm, LeadS, mkLead, retext, sizeLead } from './leader';
 import { tr } from './lang';
 import { evenWidth, isWide, wid } from './width';
-import { Pt, pt, unit } from './geom';
+import { Pt, ang, len, pt, unit } from './geom';
 import { Color, DimS, Entity, InsertS, Props, Shape, TextS, Vtx, area, bbox, curveLen, inWindow, line } from './entities';
 import { Doc, isOn, mkLayer, nearLw } from './doc';
 import { dressed, styleOf } from './dimgeo';
@@ -59,6 +61,7 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'ellipse': return { ...o, center: P(e.c), major: P(e.mj), ratio: r6(e.ratio), start: D(e.a0), end: D(e.a1) };
     case 'poly': return { ...o, points: vs(e.v), closed: e.closed, ...(isWide(e) && (evenWidth(e) === null ? { widths: e.v.map(v => [r6(v.w0 ?? 0), r6(v.w1 ?? 0)]) } : { width: r6(evenWidth(e)!) })), length: r6(curveLen(e)), ...(e.closed && { area: r6(area(e) ?? 0) }) };
     case 'wipe': return { ...o, points: e.v.map(P), area: r6(area(e) ?? 0) };
+    case 'image': return { ...o, path: e.def.path, status: e.def.state, at: P(e.o), width: r6(len(e.u)), height: r6(len(e.v)), rotation: D(ang(e.u)), pixels: [e.def.w, e.def.h], ...(e.clip && !e.uncut && { clip: imgFrame(e).map(P) }) };
     case 'spline': return { ...o, points: (e.fit ?? e.c).map(P), closed: e.closed, ...(!e.fit && { controlPoints: true }) };
     case 'xline': return { ...o, at: P(e.p), direction: P(e.u), ray: e.ray };
     case 'point': return { ...o, at: P(e.p) };
@@ -67,7 +70,7 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'viewport': return { ...o, center: P(e.c), width: r6(e.w), height: r6(e.h), viewCenter: P(e.vc), scale: r6(e.k), ...(e.lock && { locked: true }), ...(e.off && { off: true }), ...(e.frz?.length && { frozenLayers: e.frz }) };
     case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
     case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle) };
-    case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: e.def.name, at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
+    case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: e.def.name, ...(e.def.xref && { xref: e.def.xref.path }), at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
   }
 }
 const P2 = (a: Arm, j: number) => [...a.lines[j], a.p].map(P);
@@ -256,7 +259,7 @@ function layer(c: Ctx, a: J) {
 const layersOf = (d: Doc) => { const n = new Map<string, number>(); for (const e of d.every()) n.set(e.layer, (n.get(e.layer) ?? 0) + 1); return d.layers.map(l => ({ name: l.name, color: l.color, ltype: l.ltype, ...(l.lw >= 0 && { lineweight: l.lw / 100 }), visible: l.visible, ...(l.frozen && { frozen: true }), locked: l.locked, entities: n.get(l.name) ?? 0, ...(l.name === d.current && { current: true }) })); };
 function info(c: Ctx) {
   const d = c.doc, b = boundsOf(d.visible());
-  return { space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, textStyles: d.styles.map(s => s.name), dimStyle: d.dimCur().name, dimStyles: d.dimStyles.map(s => s.name), ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
+  return { space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.xref && { xref: refPath(x.xref, d.path), status: x.xref.state, ...(x.xref.overlay && { overlay: true }) }), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, textStyles: d.styles.map(s => s.name), dimStyle: d.dimCur().name, dimStyles: d.dimStyles.map(s => s.name), ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
 }
 function undo(c: Ctx, a: J) { const n = Math.min(50, Math.max(1, Math.round(numOf(a, 'steps', 1)))); let k = 0; while (k < n && c.doc.undo()) k++; return { undone: k }; }
 

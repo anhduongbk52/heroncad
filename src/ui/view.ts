@@ -1,6 +1,9 @@
 /** Khung nhìn và vẽ bản vẽ lên canvas. */
+import { ImageS, imgFilter, imgFrame } from '../core/image';
+import { baseOf } from '../core/refs';
+import { picture } from './images';
 import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
-import { Box, Prim, Pt, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
+import { Box, Prim, Pt, add, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
 import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
 import { leadEnts, leadParts } from '../core/leader';
@@ -66,6 +69,8 @@ metrics.width = (s, h, t) => {
   return w * h;
 };
 
+/** Những ảnh nằm dưới cùng, theo phiên bản của bản vẽ. */
+const under = new WeakMap<Doc, { v: number; by: Map<number, Set<Entity>> }>();
 export class View {
   /** Cho phép dùng card đồ họa. */
   static gpu = true;
@@ -229,6 +234,27 @@ export class View {
     return total < 5 ? [] : d.map((v, i) => (pat[i] === 0 ? 1.2 : v));
   }
 
+  /** Ảnh nằm dưới mọi thứ chạm vào nó: vẽ trước rồi để card đồ họa vẽ nét lên trên, khỏi phải vẽ lại phần đè lên. */
+  private flats(doc: Doc, k0: number): Set<Entity> {
+    let m = under.get(doc); if (!m || m.v !== doc.version) under.set(doc, (m = { v: doc.version, by: new Map() }));
+    let s = m.by.get(k0); if (s) return s; m.by.set(k0, (s = new Set()));
+    const es = doc.slots(k0), at: number[] = []; es.forEach((e, i) => { if (e?.type === 'image') at.push(i); });
+    for (const i of at) { const b = bbox(es[i]!); let ok = true; for (let j = 0; j < i && ok; j++) { const o = es[j]; if (o && !s.has(o) && overlap(bbox(o), b)) ok = false; } if (ok) s.add(es[i]!); }
+    return s;
+  }
+  /** Phần hình của ảnh; chưa có thì ghi tên file vào giữa khung. */
+  private image(c: CanvasRenderingContext2D, e: ImageS) {
+    if (e.off) return; const f = imgFrame(e).map(this.toS), p = picture(e.def);
+    c.save(); c.setLineDash([]); c.beginPath(); f.forEach((q, i) => (i ? c.lineTo(q.x, q.y) : c.moveTo(q.x, q.y))); c.closePath();
+    if (p?.bmp) {
+      const S = this.scale, o = this.toS(add(e.o, e.v)); c.clip(); if (e.fade) c.globalAlpha = 1 - e.fade / 100; const fl = imgFilter(e); if (fl) c.filter = fl;
+      c.imageSmoothingQuality = 'medium'; c.transform(e.u.x * S, -e.u.y * S, -e.v.x * S, e.v.y * S, o.x, o.y); c.drawImage(p.bmp, 0, 0, 1, 1);
+    } else {
+      const x = f.map(q => q.x), y = f.map(q => q.y), w = Math.max(...x) - Math.min(...x); c.globalAlpha = 0.12; c.fillStyle = this.theme.light ? '#000' : '#fff'; c.fill(); c.globalAlpha = 0.8; c.clip();
+      const t = baseOf(e.def.path), px = Math.min(14, (w / Math.max(8, t.length)) * 1.5); if (px >= 5) { c.font = `${px}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, (Math.max(...x) + Math.min(...x)) / 2, (Math.max(...y) + Math.min(...y)) / 2); }
+    }
+    c.restore();
+  }
   /** Trả về số đối tượng đã vẽ. */
   render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }): number {
     const l = doc.layout;
@@ -283,20 +309,22 @@ export class View {
       if (x < -6 || x >= W - 6 || !(i >= 0 && i < hit.length) || hit[i]) return;
       hit[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
     };
-    let masks: Entity[] = [];
+    let masks: Entity[] = [], n0 = 0;
     if (g) { // card đồ họa vẽ nét; canvas chỉ còn mảng tô (nằm dưới), chữ, kích thước và vài loại lẻ (nằm trên)
       let all = scenes.get(doc); if (!all) scenes.set(doc, (all = new Map()));
       let s = all.get(k0); if (!s) all.set(k0, (s = newScene()));
       g.sync(s, doc.slots(k0), doc.version);
       const near = s.rest.filter(e => seen(e.layer) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
-      masks = near.filter(e => e.type === 'wipe' && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
+      const flats = this.flats(doc, k0);
+      for (const e of near) if (flats.has(e)) { this.image(c, e as ImageS); n0++; }
+      masks = near.filter(e => (e.type === 'wipe' || (e.type === 'image' && !flats.has(e))) && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
       for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e); } }
       this.strokes(g, c, s, l => {
-        if (!seen(l.layer) || (l.wipe && !doc.wipeFrame) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
+        if (!seen(l.layer) || (l.wipe && !(l.wipe === 'image' ? doc.imageFrame : doc.wipeFrame)) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
         const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : (l.ltype === 'BYBLOCK' ? undefined : l.ltype) ?? y.ltype;
         return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? y.lw) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
       });
-      for (const e of near) if (e.type !== 'hatch' && e.type !== 'wipe') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
+      for (const e of near) if (e.type !== 'hatch' && e.type !== 'wipe' && e.type !== 'image') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
     } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     const paint = (es: Entity[]) => { for (const e of es) {
@@ -310,6 +338,7 @@ export class View {
       if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
+      else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
       else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
@@ -317,7 +346,7 @@ export class View {
         else this.path(c, e);
       }
     } flush(); };
-    paint(items); let n = items.length;
+    paint(items); let n = items.length + n0;
     // Card đồ họa vẽ mọi nét cùng lúc nên chưa che được gì: với mỗi vùng che, tô nền rồi vẽ lại phần nằm trên nó
     for (const w of masks) {
       const b = bbox(w); items = [];

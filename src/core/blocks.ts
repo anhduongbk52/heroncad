@@ -3,10 +3,13 @@ import { tr } from './lang';
 import type { AttS, Entity, InsertS, Props, Shape, TextS } from './entities';
 import type { Pt } from './geom';
 import type { Tab } from './table';
+import type { Ref } from './refs';
 import { pt, mul } from './geom';
 import { Mat, compose, rotation, scaling, transform, translate } from './ops';
 
-export interface BlockDef { name: string; base: Pt; ents: Entity[]; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
+/** Khối là một bản vẽ tham chiếu: hình lấy từ file khác, không ghi vào bản vẽ này. overlay: không đi theo khi bản vẽ này lại được tham chiếu. */
+export interface Xref extends Ref { overlay?: boolean; state: 'ok' | 'missing' | 'unloaded' | 'cycle' | 'bad'; why?: string }
+export interface BlockDef { name: string; base: Pt; ents: Entity[]; xref?: Xref; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
 
 export const insertMat = (e: InsertS): Mat => compose(translate(e.p), compose(rotation(pt(0, 0), e.rot), compose(scaling(pt(0, 0), e.sx, e.sy), translate(mul(e.def.base, -1)))));
 
@@ -22,7 +25,15 @@ function inherit(c: Props, by: Props): Props {
 }
 const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
 
-const LIMIT = 200000;
+/** Khối của xref không có hình: thiếu file thì hiện đường dẫn tại điểm chèn, như AutoCAD. */
+export const blank = (name: string, base: Pt, x: Xref): BlockDef => ({ name, base, xref: x, ents: x.state === 'ok' || x.state === 'unloaded' ? [] : [{ type: 'text', p: base, h: 2.5, rot: 0, s: x.path || name, ha: 0, va: 0, layer: '0', id: 1 }] });
+/** Các xref lồng bên trong một định nghĩa, theo tên viết thường. */
+export function inner(d: BlockDef): Map<string, BlockDef> {
+  const out = new Map<string, BlockDef>(), seen = new Set<BlockDef>(), walk = (d: BlockDef) => { if (seen.has(d)) return; seen.add(d); for (const e of d.ents) if (e.type === 'insert') { if (e.def.xref) out.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
+  walk(d); return out;
+}
+
+const LIMIT = 500000;
 const cache = new WeakMap<InsertS, Entity[]>();
 /** Mọi đối tượng nhìn thấy của khối trong tọa độ bản vẽ, khối lồng cũng được mở ra. */
 export function expand(e: InsertS & Partial<Props>): Entity[] {

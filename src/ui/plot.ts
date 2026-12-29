@@ -7,6 +7,7 @@ import { framesIn, valuesOf } from '../core/frame';
 import { paperName } from '../core/vport';
 import { el } from './dom';
 import { hasDesktop, plotOut } from './files';
+import { donePlot, preparePlot } from './images';
 
 type Area = 'layouts' | `layout:${number}` | 'all' | 'view' | 'window' | `frame:${number}`;
 const mem: PlotOpts & { area: Area; picked: Box | null } = { paper: 'A4', landscape: true, margin: 10, window: null, scale: null, mono: true, area: 'all', picked: null };
@@ -54,12 +55,13 @@ export function plotDialog(doc: Doc, viewBox: Box, name: string, pickWindow: () 
     el('form', { method: 'dialog' }, el('button', {}, tr('Đóng')), bPrint, ...(hasDesktop ? [bPdf] : [])));
   if (!hasDesktop) { bPrint.textContent = tr('In / lưu PDF...'); bPrint.className = 'main'; }
 
+  const render = () => { const fr = inUse()?.f, l = page(); return l ? plotLayout(doc, l, mem.mono) : plot(doc, fr ? { ...mem, paper: fr.paper, landscape: fr.landscape, margin: 0, scale: 1 / fr.k, window: fr.box } : mem); };
   function update() {
     const fr = inUse()?.f, l = page();
     for (const c of own) c.hidden = !!fr || !!l;
     custom.hidden = !!fr || !!l || ratio.querySelector('select')!.value !== 'custom';
     mem.window = mem.area === 'all' ? null : mem.area === 'view' ? viewBox : mem.picked;
-    cur = l ? plotLayout(doc, l, mem.mono) : plot(doc, fr ? { ...mem, paper: fr.paper, landscape: fr.landscape, margin: 0, scale: 1 / fr.k, window: fr.box } : mem);
+    cur = render();
     const bad = !cur || busy || !custom.validity.valid || !margin.validity.valid;
     bPrint.disabled = bPdf.disabled = bad;
     if (!cur) { preview.replaceChildren(); info.textContent = tr('Bản vẽ chưa có đối tượng nào để in.'); return; }
@@ -73,15 +75,17 @@ export function plotDialog(doc: Doc, viewBox: Box, name: string, pickWindow: () 
   }
   async function run(mode: 'pdf' | 'print') {
     if (!cur || busy) return;
-    busy = true; bPrint.disabled = bPdf.disabled = true;
+    busy = true; bPrint.disabled = bPdf.disabled = true; const imgs = doc.images(true);
     const title = name.replace(/\.dxf$/i, '');
     try {
-      const r = await plotOut({ html: plotHtml(mem.area === 'layouts' ? sheets.map(l => plotLayout(doc, l, mem.mono)) : cur, title), w: cur.w, h: cur.h, name: title + '.pdf', mode });
+      if (imgs.length) await preparePlot(imgs, true);
+      const r = await plotOut({ html: plotHtml(mem.area === 'layouts' ? sheets.map(l => plotLayout(doc, l, mem.mono)) : imgs.length ? render()! : cur, title), w: cur.w, h: cur.h, name: title + '.pdf', mode });
       if (r) { log(mode === 'pdf' ? tr`Đã xuất ${r.name}, tỷ lệ ${scaleText(cur.scale)}.` : tr('Đã gửi bản vẽ tới hộp thoại in.')); d.close(); return; }
-    } catch (e) { info.textContent = tr`Không in được: ${(e as Error).message}`; info.classList.add('warn'); log(info.textContent, true); }
+    } catch (e) { info.textContent = tr`Không in được: ${(e as Error).message}`; info.classList.add('warn'); log(info.textContent, true); } finally { if (imgs.length) donePlot(); }
     busy = false; bPrint.disabled = bPdf.disabled = false;
   }
   d.onclose = () => d.remove();
   document.body.append(d); update(); d.showModal();
+  { const imgs = doc.images(true); if (imgs.length) void preparePlot(imgs, false).then(() => { if (d.open && !busy) update(); }); }
 }
 export function setPlotWindow(b: Box) { mem.picked = b; mem.area = 'window'; }

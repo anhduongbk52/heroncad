@@ -1,13 +1,15 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
+import { ImgDef, imgKey } from './image';
 import { tr } from './lang';
 import { DimS, Entity, InsertS, Props, Shape, Color, bbox, ownLw, styled } from './entities';
-import type { Box } from './geom';
+import type { Box, Pt } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
 import { dressed, redress } from './dimgeo';
 import { BlockDef, makeAtts, same, uses } from './blocks';
+import { depOf, isDep } from './refs';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
-import { inBox } from './geom';
+import { inBox, pt } from './geom';
 import { TabStyle, stdStyle } from './table';
 import { FldEnv, HOST } from './field';
 
@@ -31,7 +33,7 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string } }
+interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -54,7 +56,9 @@ export class Doc {
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, layerFor: { dim: '', hatch: '' } };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, imageFrame: 1, layerFor: { dim: '', hatch: '' }, base: pt(0, 0) };
+  /** Đơn vị bản vẽ theo mã INSUNITS; 4 là mm. */
+  units = 4;
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
   modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
@@ -106,8 +110,32 @@ export class Doc {
     const layers = this.layers.map(l => { const o = of.get(l.name.toLowerCase()); if (!o) return l; n++; const r: Layer = Object.assign({ ...l }, ...MASK.filter(([b]) => mask & b).map(([, f]) => f(o))); for (const k of ['frozen', 'noPlot'] as const) if (!r[k]) delete r[k]; if (r.name === cur && r.frozen) delete r.frozen; return r; });
     this.setState({ layers, current: cur }); return { n, gone: s.layers.filter(l => !names.has(l.name.toLowerCase())).map(l => l.name) };
   }
+  get imageFrame() { return this.st.imageFrame; }
+  setImageFrame(imageFrame: 0 | 1 | 2) { this.setState({ imageFrame }); }
+  /** Đối tượng có khung ẩn (vùng che, ảnh) thì không chọn hay bắt điểm được. */
+  framed(e: Shape) { return e.type === 'wipe' ? !!this.wipeFrame : e.type === 'image' ? !!this.imageFrame : true; }
+  /** Các ảnh bản vẽ đang dùng, kể cả trong khối; refs: tính cả ảnh của bản vẽ tham chiếu. */
+  images(refs = false): ImgDef[] {
+    const m = new Map<string, ImgDef>(), done = new Set<BlockDef>(), see = (e: Entity) => { if (e.type === 'image' && !m.has(imgKey(e.def))) m.set(imgKey(e.def), e.def); else if (refs && e.type === 'insert') into(e.def); }, into = (b: BlockDef) => { if (done.has(b)) return; done.add(b); b.ents.forEach(see); };
+    this.every().forEach(see); for (const b of this.blocks) if (refs || !b.xref) into(b); return [...m.values()];
+  }
+  imageCount(d: ImgDef) { const k = imgKey(d); return this.every().filter(e => e.type === 'image' && imgKey(e.def) === k).length; }
+  /** Đổi định nghĩa ảnh ở mọi nơi dùng nó. */
+  editImages(f: (d: ImgDef) => ImgDef) { const m = new Map<string, ImgDef>(); for (const d of this.images()) { const n = f(d); if (n !== d) m.set(imgKey(d), n); } if (m.size) this.mapEnts(e => { const n = e.type === 'image' && m.get(imgKey(e.def)); return n && n !== e.def ? { ...e, def: n } as Entity : e; }); }
+  /** Thay nội dung một khối, giữ mọi thứ khác. */
+  redefine(name: string, ents: Entity[]) { this.run(() => this.mapDefs(d => (same(d.name, name) ? { ...d, ents } : null))); }
+  /** Thay cả hình lẫn thuộc tính của một đối tượng. */
+  swapIn(id: number, e: Entity) { this.run(() => this.put(id, e)); }
+  /** Bỏ ảnh cùng mọi chỗ chèn. */
+  dropImages(ds: ImgDef[]) {
+    const ks = new Set(ds.map(imgKey)), gone = (e: Entity) => e.type === 'image' && ks.has(imgKey(e.def));
+    this.run(() => { this.remove(this.every().filter(gone).map(e => e.id)); if (this.blocks.some(b => !b.xref && b.ents.some(gone))) this.mapDefs(d => (!d.xref && d.ents.some(gone) ? { ...d, ents: d.ents.filter(e => !gone(e)) } : null)); });
+  }
   get wipeFrame() { return this.st.wipeFrame; }
   setWipeFrame(wipeFrame: 0 | 1 | 2) { this.setState({ wipeFrame }); }
+  /** Điểm gốc khi bản vẽ này được chèn hoặc tham chiếu vào bản vẽ khác (INSBASE). */
+  get base() { return this.st.base; }
+  setBase(base: Pt) { this.setState({ base }); }
   get layerFor() { return this.st.layerFor; }
   setLayerFor(kind: 'dim' | 'hatch', name: string) { this.setState({ layerFor: { ...this.st.layerFor, [kind]: name } }); }
   /** Layer nhận đối tượng mới vẽ. */
@@ -270,7 +298,7 @@ export class Doc {
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
   fork(): Doc {
     const d = new Doc();
-    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path;
+    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units;
     d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
@@ -445,11 +473,12 @@ export class Doc {
   mapEnts(f: (e: Entity) => Entity) {
     this.run(() => {
       for (const e of this.every()) { const n = f(e); if (n !== e) this.put(e.id, n); }
-      if (this.blocks.some(b => b.ents.some(e => f(e) !== e))) this.mapDefs(d => (!d.tab && d.ents.some(e => f(e) !== e) ? { ...d, ents: d.ents.map(f) } : null));
+      if (this.blocks.some(b => !b.xref && b.ents.some(e => f(e) !== e))) this.mapDefs(d => (!d.tab && !d.xref && d.ents.some(e => f(e) !== e) ? { ...d, ents: d.ents.map(f) } : null));
     });
   }
   /** Đưa định nghĩa khối (dán từ bản vẽ khác) vào tài liệu; trùng tên thì dùng bản đang có. */
   private adopt(d: BlockDef): BlockDef {
+    if (d.xref) { const own = this.block(d.name); if (!own) this.setState({ blocks: [...this.blocks, d] }); return own ?? d; }
     if (d.tab) { // bảng mang nội dung riêng, chỉ các khối nằm trong ô mới vào danh sách
       const ents = d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; });
       return ents.some((e, i) => e !== d.ents[i] && (e.type !== 'insert' || e.def !== (d.ents[i] as InsertS).def)) ? { ...d, ents } : d;
@@ -468,7 +497,7 @@ export class Doc {
       this.mapDefs(d => (same(d.name, def.name) ? def : null));
     });
     // Khối con chưa có trong bản vẽ (thường là khối ẩn danh) phải được ghi nhận, nếu không khi lưu sẽ mất hình
-    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { for (const e of d.ents) if (e.type === 'insert' && e.def.tab) walk(e.def); else if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
+    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { if (d.xref) return; for (const e of d.ents) if (e.type === 'insert' && e.def.tab) walk(e.def); else if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
     walk(def);
     const extra = [...inner.values()].filter(d => !this.block(d.name));
     if (extra.length) this.setState({ blocks: [...this.blocks, ...extra] });
@@ -481,6 +510,7 @@ export class Doc {
     const go = (d: BlockDef): BlockDef => {
       const k = d.tab ? d : d.name.toLowerCase(), hit = memo.get(k);
       if (hit) return hit;
+      if (d.xref) { const r = f(d) ?? d; memo.set(k, r); return r; } // hình của xref không thuộc bản vẽ này
       const base = f(d) ?? d, ents = base.ents.map(e => { if (e.type !== 'insert') return e; const n = go(e.def); return n === e.def ? e : relink(e, n); });
       const r = ents.some((e, i) => e !== base.ents[i]) ? { ...base, ents } : base;
       memo.set(k, r);
@@ -489,12 +519,67 @@ export class Doc {
     this.setState({ blocks: this.blocks.map(go) });
     for (const e of this.every()) if (e.type === 'insert') { const n = go(e.def); if (n !== e.def) this.put(e.id, relink(e, n)); }
   }
+  /** Layer thuộc các xref names, trừ những cái xref khác còn dùng. */
+  private depLayers(names: Set<string>, but?: string) {
+    const live = new Set<string>(), walk = (d: BlockDef) => { if (d.xref) live.add(d.name.toLowerCase()); for (const e of d.ents) if (e.type === 'insert') walk(e.def); };
+    for (const b of this.blocks) if (b.xref && !same(b.name, but ?? '')) walk(b);
+    return new Set(this.layers.map(l => l.name).filter(n => { const p = depOf(n).toLowerCase(); return p && names.has(p) && !live.has(p); }));
+  }
+  private kids(d: BlockDef, out = new Set<string>()) { if (d.xref) out.add(d.name.toLowerCase()); for (const e of d.ents) if (e.type === 'insert' && !out.has(e.def.name.toLowerCase())) this.kids(e.def, out); return out; }
+  /** Đưa hình vừa đọc của các xref vào bản vẽ. Layer của xref đã có thì giữ thiết lập của bản vẽ này, như VISRETAIN = 1. */
+  setRefs(parts: { def: BlockDef; layers: Layer[]; ltypes: Record<string, number[]> }[]) {
+    if (!parts.length) return;
+    this.run(() => {
+      const by = new Map(parts.map(p => [p.def.name.toLowerCase(), p]));
+      for (const p of parts) if (!this.block(p.def.name)) this.setState({ blocks: [...this.blocks, p.def] });
+      this.mapDefs(d => by.get(d.name.toLowerCase())?.def ?? null);
+      const old = new Map(this.layers.map(l => [l.name.toLowerCase(), l])), fresh = parts.flatMap(p => p.layers), has = new Set(fresh.map(l => l.name.toLowerCase())), add = new Map(fresh.filter(l => !old.has(l.name.toLowerCase())).map(l => [l.name.toLowerCase(), l]));
+      const whole = new Set(parts.filter(p => p.def.xref?.state === 'ok').map(p => p.def.name.toLowerCase())); // layer không còn trong file tham chiếu
+      const keep = this.layers.filter(l => !whole.has(depOf(l.name).toLowerCase()) || has.has(l.name.toLowerCase()));
+      if (add.size || keep.length !== this.layers.length) this.setState({ layers: [...keep, ...add.values()] });
+      for (const p of parts) for (const [n, v] of Object.entries(p.ltypes)) this.ltypes[n] = v;
+      // Xref lồng được AutoCAD ghi cả trong danh sách khối của bản vẽ chính; nó đi theo bản vẽ mẹ nên không đứng riêng
+      const nested = new Set(parts.flatMap(p => [...this.kids(p.def)].filter(n => n !== p.def.name.toLowerCase())));
+      const lone = this.blocks.filter(b => b.xref && nested.has(b.name.toLowerCase()) && !this.blockCount(b.name) && !this.blocks.some(o => !o.xref && uses(o, b.name)));
+      if (lone.length) this.setState({ blocks: this.blocks.filter(b => !lone.includes(b)) });
+    });
+  }
+  /** Đổi thông tin của một xref: đường dẫn, kiểu gắn, tắt nạp. */
+  editRef(name: string, f: (d: BlockDef) => BlockDef) { this.run(() => this.mapDefs(d => (d.xref && same(d.name, name) ? f(d) : null))); }
+  /** Bỏ hình của xref khỏi bộ nhớ nhưng giữ chỗ chèn và layer của chính nó. */
+  unloadRef(name: string) {
+    this.run(() => { const d = this.block(name)!, sub = this.kids(d); sub.delete(d.name.toLowerCase()); const gone = this.depLayers(sub, d.name); this.editRef(name, d => ({ ...d, ents: [], xref: { ...d.xref!, state: 'unloaded' } })); if (gone.size) this.setState({ layers: this.layers.filter(l => !gone.has(l.name)) }); });
+  }
+  /** Gỡ xref cùng mọi chỗ chèn và layer của nó. Trả về lý do nếu không được. */
+  dropRef(name: string): string | null {
+    const d = this.block(name); if (!d?.xref) return tr`Không có bản vẽ tham chiếu "${name}".`;
+    const by = this.blocks.find(b => !b.xref && uses(b, name)); if (by) return tr`"${d.name}" đang nằm trong khối "${by.name}".`;
+    this.run(() => {
+      this.remove(this.every().filter(e => e.type === 'insert' && same(e.def.name, name)).map(e => e.id));
+      const gone = this.depLayers(this.kids(d), d.name);
+      this.setState({ blocks: this.blocks.filter(b => b !== d), layers: this.layers.filter(l => !gone.has(l.name)) });
+    });
+    return null;
+  }
+  /** Thay xref bằng khối thường def cùng tên; layers: layer của nó dưới tên mới. */
+  bindRef(def: BlockDef, layers: Layer[]) {
+    this.run(() => {
+      const d = this.block(def.name)!, gone = this.depLayers(this.kids(d), d.name);
+      const add = layers.filter((l, i) => !this.layers.some(o => same(o.name, l.name)) && layers.findIndex(o => same(o.name, l.name)) === i);
+      this.setState({ layers: [...this.layers.filter(l => !gone.has(l.name)), ...add] });
+      const real = new Map(this.layers.map(l => [l.name.toLowerCase(), l.name])), ents = def.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; });
+      this.mapDefs(o => (same(o.name, def.name) ? { ...def, ents } : null));
+      // Insert: tên layer trùng nhưng khác hoa thường
+      this.mapEnts(e => { const n = real.get(e.layer.toLowerCase()); return n && n !== e.layer ? { ...e, layer: n } : e; });
+    });
+  }
   blockCount(name: string) {
     const of = this.every();
     if (this.uses?.of !== of) { const n = new Map<string, number>(); const see = (e: Entity) => { if (e.type !== 'insert') return; if (e.def.tab) return e.def.ents.forEach(see); const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); }; of.forEach(see); this.uses = { of, n }; }
     return this.uses!.n.get(name.toLowerCase()) ?? 0;
   }
   removeBlock(name: string): string | null {
+    if (this.block(name)?.xref) return tr`"${name}" là bản vẽ tham chiếu. Dùng lệnh XREF để gỡ.`;
     if (this.blockCount(name)) return tr`Khối "${name}" đang được dùng trong bản vẽ.`;
     const by = this.blocks.find(b => uses(b, name));
     if (by) return tr`Khối "${name}" đang nằm trong khối "${by.name}".`;
@@ -538,12 +623,12 @@ export class Doc {
     this.go(this.tab, this.vp);
   }
   setLtscale(v: number) { if (v > 0) this.setState({ ltscale: v }); }
-  setCurrent(name: string) { this.setState({ current: name }); }
+  setCurrent(name: string) { if (!isDep(name)) this.setState({ current: name }); }
   addLayer(l: Layer) { if (this.st.layers.some(x => x.name.toLowerCase() === l.name.toLowerCase())) return false; this.setState({ layers: [...this.st.layers, l] }); return true; }
   updateLayer(name: string, p: Partial<Layer>): boolean {
     const nn = p.name;
     if (nn !== undefined && nn !== name) {
-      if (name === '0' || !nn || this.st.layers.some(l => l.name !== name && l.name.toLowerCase() === nn.toLowerCase())) return false;
+      if (name === '0' || !nn || isDep(name) || isDep(nn) || this.st.layers.some(l => l.name !== name && l.name.toLowerCase() === nn.toLowerCase())) return false;
     }
     this.run(() => {
       this.setState({ layers: this.st.layers.map(l => (l.name === name ? { ...l, ...p } : l)), current: nn !== undefined && this.current === name ? nn : this.current });
@@ -559,6 +644,7 @@ export class Doc {
   removeLayer(name: string): string | null {
     if (name === '0') return tr('Không xóa được layer 0.');
     if (name === this.current) return tr('Không xóa được layer hiện hành.');
+    if (isDep(name)) return tr`Layer "${name}" thuộc bản vẽ tham chiếu.`;
     if (this.every().some(e => e.layer === name)) return tr`Layer "${name}" còn đối tượng.`;
     if (this.blocks.some(b => b.ents.some(e => e.layer === name))) return tr`Layer "${name}" đang được dùng trong khối.`;
     this.setState({ layers: this.st.layers.filter(l => l.name !== name) });

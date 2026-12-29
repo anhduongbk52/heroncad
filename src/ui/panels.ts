@@ -4,6 +4,9 @@ import { parseScale, scaleText } from '../core/scale';
 import { reframe } from '../core/vport';
 import { retext, sizeLead } from '../core/leader';
 import { tr } from '../core/lang';
+import { isDep, refPath } from '../core/refs';
+import { STATE } from '../core/xref';
+import { IMG_STATE } from '../core/commands10';
 import { evenWidth, setWidth } from '../core/width';
 import { TAU, ang, norm, pt, sub, polar, len, unit, mul } from '../core/geom';
 import { Color, Entity, Shape, TYPE_NAMES, area, curveLen, dimValue } from '../core/entities';
@@ -129,6 +132,10 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'arc': return [n(tr('Tâm X'), e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n(tr('Tâm Y'), e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n(tr('Bán kính'), e.r, pos(r => ({ ...e, r }))), n(tr('Góc đầu (độ)'), e.a0 / deg, a => ({ ...e, a0: norm(a * deg) })), n(tr('Góc cuối (độ)'), e.a1 / deg, a => ({ ...e, a1: norm(a * deg) })), n(tr('Chiều dài'), curveLen(e))];
     case 'ellipse': return [n(tr('Tâm X'), e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n(tr('Tâm Y'), e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n(tr('Bán trục lớn'), len(e.mj), pos(l => ({ ...e, mj: mul(unit(e.mj), l), ratio: Math.min(1, (len(e.mj) * e.ratio) / l) }))), n(tr('Bán trục nhỏ'), len(e.mj) * e.ratio, v => (v > 0 && v <= len(e.mj) ? { ...e, ratio: v / len(e.mj) } : null)), n(tr('Góc (độ)'), norm(ang(e.mj)) / deg, a => ({ ...e, mj: polar(pt(0, 0), len(e.mj), a * deg) }))];
     case 'poly': return [n(tr('Số đỉnh'), e.v.length), [tr('Khép kín'), e.closed ? tr('Có') : tr('Không')], [tr('Bề rộng nét'), evenWidth(e) ?? tr('Thay đổi'), s => { const w = parseFloat(s.replace(',', '.')); return w >= 0 ? setWidth(e, w) : null; }], n(tr('Chiều dài'), curveLen(e)), n(tr('Diện tích'), area(e) ?? 0)];
+    case 'image': { const pct = (k: 'bri' | 'con' | 'fade', d: number) => n({ bri: tr('Độ sáng'), con: tr('Tương phản'), fade: tr('Độ mờ') }[k], e[k] ?? d, v => (v >= 0 && v <= 100 ? { ...e, [k]: Math.round(v) } : null)), W = len(e.u), grow = (k: number) => ({ ...e, u: mul(e.u, k), v: mul(e.v, k) }); return [
+      [tr('Tên'), e.def.name], [tr('Đường dẫn', 'file'), refPath(e.def, doc.path)], [tr('Trạng thái', 'xref'), IMG_STATE[e.def.state]], [tr('Điểm ảnh'), `${e.def.w} × ${e.def.h}`],
+      n('X', e.o.x, x => ({ ...e, o: pt(x, e.o.y) })), n('Y', e.o.y, y => ({ ...e, o: pt(e.o.x, y) })), n(tr('Bề ngang'), W, pos(w => grow(w / W))), n(tr('Bề đứng'), len(e.v), pos(w => grow(w / len(e.v)))), n(tr('Góc (độ)'), norm(ang(e.u)) / deg, a => transform(e, rotation(e.o, a * deg - ang(e.u)))),
+      [tr('Hiện phần cắt'), e.clip ? (e.uncut ? tr('Tắt') : tr('Bật')) : tr('Không'), ...(e.clip ? [(v: string) => ({ ...e, uncut: v === '0' ? true : undefined }), [['1', tr('Bật')], ['0', tr('Tắt')]]] : [])] as unknown as Field, pct('bri', 50), pct('con', 50), pct('fade', 0)]; }
     case 'wipe': return [n(tr('Số đỉnh'), e.v.length), n(tr('Diện tích'), area(e) ?? 0)];
     case 'spline': return [[tr('Cách dựng'), e.fit ? tr('Đi qua điểm') : tr('Điểm điều khiển')], n(tr('Số điểm'), (e.fit ?? e.c).length), n(tr('Bậc'), e.deg), [tr('Khép kín'), e.closed ? tr('Có') : tr('Không')], n(tr('Chiều dài'), curveLen(e)), ...(e.closed ? [n(tr('Diện tích'), area(e)!)] : [])];
     case 'xline': return [[tr('Loại'), e.ray ? tr('Tia (RAY)') : tr('Vô hạn (XLINE)')], n(tr('Gốc X'), e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n(tr('Gốc Y'), e.p.y, y => ({ ...e, p: pt(e.p.x, y) })), n(tr('Góc (độ)'), norm(ang(e.u)) / deg, a => ({ ...e, u: polar(pt(0, 0), 1, a * deg) }))];
@@ -136,7 +143,7 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'text': return [[tr('Nội dung'), e.s.replace(/\n/g, '\\P'), s => (s.trim() ? { ...e, s: s.replace(/\\P/g, '\n') } : null)], styleField(e), ...(e.ff ? [[tr('Font riêng'), faceOf(e).family] as Field] : []), n(tr('Hệ số rộng'), e.wf ?? 1, pos(wf => ({ ...e, wf }))), n(tr('Chiều cao'), e.h, pos(h => ({ ...e, h }))), n(tr('Góc (độ)'), e.rot / deg, a => ({ ...e, rot: norm(a * deg) })), n('X', e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n('Y', e.p.y, y => ({ ...e, p: pt(e.p.x, y) }))];
     case 'hatch': return [[tr('Mẫu'), e.pattern, s => restyle(e, s, e.scale, e.angle), [...Object.entries(PATTERNS).map(([k, p]): [string, string] => [k, p.label]), ...(PATTERNS[e.pattern] ? [] : [[e.pattern, e.pattern] as [string, string]])]],
       n(tr('Tỷ lệ'), e.scale, pos(v => restyle(e, e.pattern, v, e.angle))), n(tr('Góc (độ)'), e.angle / deg, a => restyle(e, e.pattern, e.scale, norm(a * deg)))];
-    case 'insert': return [e.def.tol ? [tr('Loại'), tr('Dung sai hình học')] : [tr('Tên khối'), e.def.name], ...(e.att ?? []).map((a, i): Field => [a.tag, a.s, s => ({ ...e, att: e.att!.map((b, k) => (k === i ? { ...b, s } : b)) })]),
+    case 'insert': return [e.def.tol ? [tr('Loại'), tr('Dung sai hình học')] : [tr('Tên khối'), e.def.name], ...(e.def.xref ? [[tr('Đường dẫn', 'file'), refPath(e.def.xref, doc.path)], [tr('Trạng thái', 'xref'), STATE[e.def.xref.state]]] as Field[] : []), ...(e.att ?? []).map((a, i): Field => [a.tag, a.s, s => ({ ...e, att: e.att!.map((b, k) => (k === i ? { ...b, s } : b)) })]),
       n('X', e.p.x, x => transform(e as Shape, translate(pt(x - e.p.x, 0)))), n('Y', e.p.y, y => transform(e as Shape, translate(pt(0, y - e.p.y)))),
       n(tr('Tỷ lệ'), e.sx, pos(k => transform(e as Shape, scaling(e.p, k / e.sx)))), n(tr('Góc (độ)'), e.rot / deg, a => transform(e as Shape, rotation(e.p, a * deg - e.rot)))];
     case 'leader': return [[tr('Nội dung'), (e.text?.s ?? '').replace(/\n/g, '\\P'), ...(e.text ? [(s: string) => (s.trim() ? retext(e, { ...e.text!, s: s.replace(/\\P/g, '\n') }) : null)] : [])] as unknown as Field, ...(e.text ? [((f): Field => [f[0], f[1], v => { const r = f[2]!(v); return r && retext(e, r as TextS); }, f[3]])(styleField(e.text))] : []), n(tr('Cỡ chữ'), e.text?.h ?? e.z, pos(h => sizeLead(e, h))), n(tr('Cỡ mũi tên'), e.z, pos(z => ({ ...e, z }))),
@@ -157,7 +164,7 @@ export function renderInspector(h: Runner, changed: () => void) {
   let k = 0;
   const row = (label: string, c: HTMLElement) => { c.id = `f${k++}`; return el('div', { className: 'row' }, el('label', { htmlFor: c.id }, label), c); };
   const set = (p: Parameters<typeof h.doc.setProps>[1]) => { h.doc.setProps(ids, p); h.prune(); changed(); };
-  const lay = el('select', { onchange: () => set({ layer: lay.value }) }, !all(e => e.layer) && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...h.doc.layers.map(l => el('option', { value: l.name }, l.name)));
+  const lay = el('select', { onchange: () => set({ layer: lay.value }) }, !all(e => e.layer) && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...h.doc.layers.map(l => el('option', { value: l.name, disabled: isDep(l.name) }, l.name)));
   lay.value = all(e => e.layer) ? es[0].layer : '?';
   const col = colorButton(all(e => e.color) ? es[0].color : undefined, tr('Màu đối tượng'), true, c => set({ color: c })); col.style.cssText = 'justify-self:start;padding:4px 6px';
   const rows = [row('Layer', lay), row(tr('Màu'), col), row(tr('Kiểu nét'), ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype))), row(tr('Bề dày nét'), lwSelect(all(e => e.lw) ? es[0].lw : NaN, v => set({ lw: v })))];
@@ -173,7 +180,7 @@ export function renderInspector(h: Runner, changed: () => void) {
 
 /** Bảng khối: bấm để chèn. */
 export function renderBlocks(h: Runner, insert: (name: string) => void, changed: () => void) {
-  const box = $('blocks'), bs = h.doc.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b));
+  const box = $('blocks'), bs = h.doc.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b) && !b.xref);
   box.hidden = !bs.length; syncRail();
   if (!bs.length) return;
   box.replaceChildren(head(tr('Khối', 'tab'), 'minBlocks'), el('div', { className: 'scroll' }, ...bs.map(b => {

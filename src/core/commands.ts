@@ -11,6 +11,7 @@ import { LEADERS } from './commands6';
 import { LAYOUTS } from './commands7';
 import { MORE8 } from './commands8';
 import { MORE9 } from './commands9';
+import { MORE10 } from './commands10';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
@@ -663,7 +664,7 @@ function* cExplode(h: Runner): Cmd {
   let n = 0;
   for (const e of es) { const ps = O.explode(e); if (ps) { h.doc.remove(e.id); ps.forEach(p => h.doc.add(p, strip(e))); n++; } }
   h.sel.clear();
-  if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
+  if (es.some(e => e.type === 'insert' && e.def.xref)) h.log(tr('Bản vẽ tham chiếu không phân rã được. Nhập hẳn nó vào bản vẽ trước bằng lệnh XREF.'), true); else if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
 }
 function* cStretch(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung quét'), { noSnap: true });
@@ -760,6 +761,7 @@ function* cBlock(h: Runner): Cmd {
   const bad = badName(name);
   if (bad) throw new O.OpError(bad);
   const old = h.doc.block(name);
+  if (old?.xref) throw new O.OpError(tr`"${old.name}" là bản vẽ tham chiếu. Hãy đặt tên khác.`);
   if (old && (yield* askOpt(tr`Khối "${old.name}" đã có. Định nghĩa lại và cập nhật mọi chỗ đã chèn?`, { Y: tr('Có'), N: tr('Không') }, 'N')) === 'N') return;
   const es = yield* select(h, tr('Chọn đối tượng tạo khối, Enter để tiếp tục'));
   if (!es.length) return;
@@ -945,6 +947,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MORE10, ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

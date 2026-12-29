@@ -26,12 +26,14 @@ ipcMain.handle('open', async e => {
   return r.filePaths.map(f => ({ path: f, name: path.basename(f) }));
 });
 /** Đọc một file đã chọn; DWG được đổi sang DXF. */
-ipcMain.handle('read', async (_, file) => {
+ipcMain.handle('read', async (_, file, soft) => {
   if (!picked.has(file) && !allowed.has(file)) throw new Error(tr('File chưa được chọn qua hộp thoại.'));
-  const r = isDwg(file) ? await dwgToDxf(file) : { data: await fs.readFile(file) };
+  const r = isDwg(file) ? await dwgToDxf(file, soft === true) : { data: await fs.readFile(file) };
   if (!isDwg(file)) allowed.add(file); // DWG gốc chỉ bị ghi đè khi người dùng tự chọn nó lúc lưu
   return { by: r.by, data: r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) };
 });
+
+const refs = require('./refs.cjs')({ open: f => picked.has(f) || allowed.has(f), winOf, dxfOf: f => dwgToDxf(f), remember: f => picked.add(f) });
 
 // ---------- DWG ----------
 // DWG là định dạng đóng nên nhờ chương trình có sẵn trên máy đổi sang DXF: ODA File Converter (miễn phí) nếu có, không có mới dùng AutoCAD.
@@ -70,9 +72,10 @@ async function acadRun(tool, dir, input, lines) {
   await fs.writeFile(scr, [...lines, '_.QUIT', '_Y', ''].join('\r\n'), 'latin1');
   await runTool(tool.exe, ['/i', path.join(dir, 'in', input), '/s', scr, '/l', 'en-US', '/isolate', 'HeronCAD', path.join(app.getPath('userData'), 'acad')], dir);
 }
-const dwgToDxf = file => convert(tr('đọc'), dir => fs.copyFile(file, path.join(dir, 'ban_ve.dwg')), // chỉ làm trên bản sao
+/** soft: cứu file hỏng, nhận cả kết quả chưa có đoạn kết. */
+const dwgToDxf = (file, soft) => convert(tr('đọc'), dir => fs.copyFile(file, path.join(dir, 'ban_ve.dwg')), // chỉ làm trên bản sao
   async (t, dir) => { await acadRun(t, dir, 'ban_ve.dwg', ['(command "_.DXFOUT" (strcat (getvar "DWGPREFIX") "ra.dxf") "_V" "2018" "16")']); return readWhole(path.join(dir, 'in', 'ra.dxf')); },
-  async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), 'ACAD2018', 'DXF', '0', '1', 'ban_ve.dwg'], dir); return readWhole(path.join(dir, 'out', 'ban_ve.dxf')); });
+  async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), 'ACAD2018', 'DXF', '0', '1', 'ban_ve.dwg'], dir); const f = path.join(dir, 'out', 'ban_ve.dxf'); return (await readWhole(f)) ?? (soft ? fs.readFile(f).catch(() => null) : null); });
 
 const VERS = { 2018: 'AC1032', 2013: 'AC1027', 2010: 'AC1024', 2007: 'AC1021', 2004: 'AC1018', 2000: 'AC1015' };
 /** count: số đối tượng phải có trong DWG. Sau khi ghi, DWG được đọc lại và đếm để chắc chắn không thiếu. */
@@ -95,9 +98,10 @@ async function dxfToDwg(text, ver, count) {
       return data;
     });
 }
+require('./transmit.cjs')({ allowed, granted: refs.granted, toDwg: dxfToDwg });
 /** Hỏi nơi lưu; loại file theo đuôi của tên gợi ý. */
 ipcMain.handle('save-path', async (e, name) => {
-  const dwg = { name: tr('Bản vẽ DWG'), extensions: ['dwg'] }, r = await dialog.showSaveDialog(winOf(e), { filters: isDwg(name) ? [dwg, ...filters()] : [...filters(), dwg], defaultPath: name });
+  const dwg = { name: tr('Bản vẽ DWG'), extensions: ['dwg'] }, r = await dialog.showSaveDialog(winOf(e), { filters: /\.zip$/i.test(name) ? [{ name: 'ZIP', extensions: ['zip'] }] : isDwg(name) ? [dwg, ...filters()] : [...filters(), dwg], defaultPath: name });
   if (r.canceled) return null;
   allowed.add(r.filePath);
   return { path: r.filePath, name: path.basename(r.filePath) };
@@ -124,10 +128,10 @@ const autoDir = () => path.join(app.getPath('userData'), 'autosave');
 const autoFile = (win, tab) => path.join(autoDir(), `${process.pid}-${win}-${Number(tab)}.json`);
 const isAuto = n => /^\d+-\d+(-\d+)?\.json$/.test(n);
 const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
-ipcMain.handle('auto-write', async (e, { tab, name, text }) => {
+ipcMain.handle('auto-write', async (e, { tab, name, text, path: from }) => {
   const f = autoFile(e.sender.id, tab), tmp = f + '.tmp';
   await fs.mkdir(autoDir(), { recursive: true });
-  await fs.writeFile(tmp, JSON.stringify({ name, time: Date.now(), text }), 'utf8');
+  await fs.writeFile(tmp, JSON.stringify({ name, time: Date.now(), text, ...(from && (picked.has(from) || allowed.has(from)) && { path: from }) }), 'utf8');
   await fs.rename(tmp, f);
 });
 ipcMain.handle('auto-clear', (e, tab) => fs.rm(autoFile(e.sender.id, tab), { force: true }));
@@ -138,7 +142,8 @@ ipcMain.handle('auto-find', async (_, skip) => {
     if (pid === process.pid || (alive(pid) && Date.now() - (await fs.stat(path.join(autoDir(), id))).mtimeMs < 864e5)) continue; // phiên khác còn mở
     try { all.push({ id, ...JSON.parse(await fs.readFile(path.join(autoDir(), id), 'utf8')) }); } catch { /* file hỏng */ }
   }
-  return all.sort((a, b) => b.time - a.time)[0] ?? null;
+  const r = all.sort((a, b) => b.time - a.time)[0] ?? null; if (r?.path) picked.add(r.path); // file người dùng đã mở ở lần chạy trước, để nạp lại xref và ảnh
+  return r;
 });
 ipcMain.handle('auto-drop', (_, id) => (isAuto(id) ? fs.rm(path.join(autoDir(), id), { force: true }) : undefined));
 

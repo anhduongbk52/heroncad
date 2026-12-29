@@ -3,6 +3,7 @@ import { cssColor } from '../core/color';
 import { LWEIGHTS, Layer, isOn } from '../core/doc';
 import type { Color, Entity, Props } from '../core/entities';
 import { tr } from '../core/lang';
+import { isDep } from '../core/refs';
 import type { Runner } from '../core/runner';
 import { cfg } from './config';
 import { $, el } from './dom';
@@ -52,7 +53,7 @@ function combos(h: Runner, changed: () => void) {
         el('button', { type: 'button', html: icon(l.visible ? 'bulb' : 'bulbOff'), title: l.visible ? tr('Ẩn layer') : tr('Hiện layer'), onclick: () => upd(l, { visible: !l.visible }) }),
         el('button', { type: 'button', html: icon(l.frozen ? 'snow' : 'sun'), title: l.frozen ? tr('Rã băng') : tr('Đóng băng'), onclick: () => { if (!l.frozen && l.name === h.doc.current) { h.log(tr('Không đóng băng được layer hiện hành.'), true); return; } upd(l, { frozen: l.frozen ? undefined : true }); } }),
         el('button', { type: 'button', html: icon(l.locked ? 'lock' : 'unlock'), title: l.locked ? tr('Mở khóa layer') : tr('Khóa layer'), onclick: () => upd(l, { locked: !l.locked }) }),
-        swatch(l.color), el('button', { type: 'button', className: 'nm', role: 'option', onclick: () => { close(); toLayer(l); } }, l.name))));
+        swatch(l.color), el('button', { type: 'button', className: 'nm', role: 'option', disabled: isDep(l.name), title: isDep(l.name) ? tr('Layer của bản vẽ tham chiếu: chỉ đổi được cách hiện') : '', onclick: () => { close(); toLayer(l); } }, l.name))));
       list.scrollTop = top;
     };
     fill();

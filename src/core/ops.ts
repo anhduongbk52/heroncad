@@ -1,4 +1,5 @@
 /** Các phép hiệu chỉnh hình học. Hàm trả về hình mới, ném OpError kèm lý do khi không làm được. */
+import { imgFrame, moveImgGrip } from './image';
 import { tr } from './lang';
 import {
   Pt, Prim, ArcP, TAU, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, cross, mid, norm, sweep, same, len,
@@ -85,6 +86,7 @@ export function transform(e: Shape, m: Mat): Shape {
       return { ...e, v };
     }
     case 'wipe': return { ...e, v: e.v.map(M) };
+    case 'image': return { ...e, o: M(e.o), u: applyV(m, e.u), v: applyV(m, e.v) };
     case 'text': {
       // Giữ chữ đọc được: dời tâm khung chữ, không lật gương ký tự
       const h = e.h * Math.hypot(m.c, m.d), dir = applyV(m, polar(pt(0, 0), 1, e.rot));
@@ -112,7 +114,7 @@ export function transform(e: Shape, m: Mat): Shape {
 
 /** Phần của đối tượng giữa hai tham số; với hình kín u1 <= u0 nghĩa là đi vòng qua điểm đầu. */
 export function subCurve(e: Shape, u0: number, u1: number): Shape {
-  if (e.type === 'wipe') throw new OpError(tr('Không ngắt được loại đối tượng này.'));
+  if (e.type === 'wipe' || e.type === 'image') throw new OpError(tr('Không ngắt được loại đối tượng này.'));
   if (e.type === 'poly') {
     const ps = prims(e), n = ps.length, v: Vtx[] = [];
     if (e.closed && u1 <= u0) u1 += n;
@@ -151,7 +153,7 @@ export function cutsOf(e: Shape, cutters: Shape[]): number[] {
 
 export function trimAt(e: Shape, q: Pt, cutters: Shape[]): { keep: Shape[]; cut: Shape } | null {
   const hit = nearest(e, q);
-  if (!hit || e.type === 'wipe') return null;
+  if (!hit || e.type === 'wipe' || e.type === 'image') return null;
   const n = prims(e).length, us = cutsOf(e, cutters);
   if (isClosed(e)) {
     if (us.length < 2) return null;
@@ -358,7 +360,7 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
 export function explode(e: Shape): Shape[] | null {
   if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
   if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text, ...g.more]; }
-  if (e.type === 'insert') return explodeInsert(e);
+  if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e);
   if (e.type === 'leader') return leadParts(e);
   if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' || !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
   return null;
@@ -378,6 +380,7 @@ export function stretch(e: Shape, b: Box, d: Pt): Shape {
     case 'line': return { ...e, a: mv(e.a), b: mv(e.b) };
     case 'poly': return { ...e, v: e.v.map(mv) };
     case 'wipe': return { ...e, v: e.v.map(mv) };
+    case 'image': return imgFrame(e).every(p => inBox(b, p)) ? transform(e, translate(d)) : e;
     case 'dim': if (e.tp) { const all = inBox(b, e.p1) && inBox(b, e.p2), tp = all || (e.kind === 'angular' && inBox(b, e.p3)) || inBox(b, e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : inBox(b, e.p1) && inBox(b, e.p2) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': return inWindow(e, b, false) ? transform(e, translate(d)) : e;
     case 'text': case 'point': return { ...e, p: mv(e.p) };
@@ -412,6 +415,7 @@ export function grips(e: Shape): Pt[] {
     case 'ellipse': { const n = mul(perp(e.mj), e.ratio); return [e.c, add(e.c, e.mj), sub(e.c, e.mj), add(e.c, n), sub(e.c, n)]; }
     case 'poly': return e.v.map(v => pt(v.x, v.y));
     case 'wipe': return e.v;
+    case 'image': return imgFrame(e);
     case 'dim': return e.kind === 'ordinate' ? [e.p1, e.p2] : [e.p1, e.p2, e.p3, ...(e.p4 ? [e.p4] : []), ...(freeText(e) ? [dimGeo(e).at] : [])];
     case 'hatch': return [];
     case 'leader': return leadGrips(e);
@@ -440,6 +444,7 @@ export function moveGrip(e: Shape, i: number, p: Pt): Shape {
     }
     case 'poly': return { ...e, v: e.v.map((v, k) => (k === i ? { ...v, x: p.x, y: p.y } : v)) };
     case 'wipe': return { ...e, v: e.v.map((v, k) => (k === i ? p : v)) };
+    case 'image': return moveImgGrip(e, i, p);
     case 'hatch': return e;
     case 'leader': return moveLeadGrip(e, i, p);
     case 'viewport': return moveVpGrip(e, i, p);
