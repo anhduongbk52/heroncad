@@ -1,0 +1,111 @@
+# HeronCAD
+
+[English](README.md) | **Tiếng Việt**
+
+Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD. Đọc và ghi DWG, DXF. Tên cũ là VICAD.
+
+## Chạy
+
+```
+npm install
+npm run app    # ứng dụng desktop
+npm run dev    # chạy trong trình duyệt, http://localhost:5178
+npm test       # kiểm thử
+```
+
+## Thao tác
+
+- Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy, chuột phải tương đương Enter.
+- Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách.
+- Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
+- In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
+- Lăn chuột để phóng to, giữ nút giữa để kéo khung nhìn, nhấp đúp nút giữa để xem toàn bộ.
+- Quét trái sang phải chọn đối tượng nằm trọn trong khung, phải sang trái chọn cả đối tượng chạm khung. Shift để bỏ chọn.
+- Khi vẽ, gõ số vào ô cạnh con trỏ; Tab khóa ô đó và sang ô kế (dài/góc, rộng/cao, X/Y). F12 để tắt.
+- Tab Xem đổi nền sáng/tối, bật thanh công cụ trái. Nhấp đúp vào tên tab để ẩn Ribbon.
+- `MA` chép layer, màu, kiểu nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
+- Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
+- Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
+- Mỗi bản vẽ là một thẻ dưới Ribbon: Ctrl+N thêm bản mới, Ctrl+O mở một hoặc nhiều file, Ctrl+Tab chuyển thẻ, Ctrl+F4 đóng. Lệnh đang dở được giữ khi chuyển sang thẻ khác.
+- `LANG` chọn giao diện tiếng Việt hoặc tiếng Anh (cũng ở trang đầu của `OP`). Mặc định là tiếng Anh, tên gọi theo AutoCAD.
+- `OP` mở cấu hình: màu nền, cỡ dấu thập và ô chọn, tự lưu, chuột phải, dò góc, điểm nắm, chữ mặc định.
+- Tùy chọn của mỗi lệnh hiện thành nút ở dòng lệnh: bấm nút hoặc gõ chữ cái trong ngoặc. Khi được hỏi chọn đối tượng, gõ ALL (tất cả), L (đối tượng cuối), P (nhóm trước).
+- F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc.
+
+| Nhóm | Lệnh |
+|---|---|
+| Vẽ | L, PL (cung theo tâm, bán kính, hướng, góc), C (T: tiếp xúc 2 đường), A (tâm, điểm cuối, góc, dây cung, hướng, bán kính), REC (D: nhập rộng rồi cao, A: diện tích, R: xoay, F: bo góc, C: vát góc), POL, EL, PO, T, H (gạch mặt cắt), SPL (đường cong), XL (đường dựng hình), RAY, DO, REVCLOUD, BO, DIV, ME, TB (bảng: dán được từ Excel, bấm đúp để sửa) |
+| Khối | B (tạo), I (chèn), ATT (ô thuộc tính), ED (sửa giá trị), X (phân rã), BE (sửa khối, mọi chỗ chèn đổi theo; BS lưu, BC đóng; bấm đúp vào khối cũng được) |
+| Sao chép | CO (`A`: nhiều bản cách đều), NCOPY (chép nét nằm trong khối), Ctrl+C, COPYBASE (Ctrl+Shift+C, có điểm gốc), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, dán thành khối), PASTEORIG (đúng tọa độ cũ). Dán được sang cửa sổ HeronCAD khác |
+| Hiệu chỉnh | M, CO, RO, MI, SC, S, TR và EX (T: chọn biên, F: đường quét, C: khung quét, U: lùi), O (E: xóa gốc, L: layer, M: nhiều lần), F và CHA (T: không cắt cạnh, M: nhiều góc, Shift: góc nhọn), AR (R chữ nhật, PA theo đường, PO tròn), BR (điểm chọn là điểm ngắt thứ nhất), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (sửa gạch), DR (thứ tự trên dưới) |
+| Ghép hình | UNI (hợp), SU (trừ), IN (phần chung), XOR (bỏ phần chung). Vòng nằm trong thành lỗ; lệnh báo diện tích kết quả |
+| Vẽ kỹ thuật | DANHSO (đánh số chi tiết tăng dần, có đường dẫn), CATLIA (ký hiệu cắt lìa), CHUTHEODUONG (chữ theo đường, cung), TIEPTUYEN (hai đường tròn hoặc từ điểm), STAR, KHUNGBAO |
+| Cắt và chia | AX (khớp hai đầu tới nét gần nhất), KHEHO (khe hở), CATKHUNG (chỉ giữ phần trong khung), CHIADOAN (chia thành đoạn rời), THEMDINH, XOADINH |
+| Sắp xếp và chọn | CANHANG (căn mép, dàn đều), MR (di chuyển kèm xoay), SCALETEXT, SELCHAIN (chuỗi nét nối nhau), DAOCHON |
+| Tính và thống kê | MASSPROP (diện tích, trọng tâm, mô men quán tính), TONGDAI (tổng chiều dài theo layer), DOKHE (khoảng cách ngắn nhất), THONGKE (đếm khối ra bảng) |
+| Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
+| Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
+| Layer | LA, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
+| Layout | LAYOUT (LO) tạo, chép, đổi tên, xóa; MVIEW (MV) khung nhìn chữ nhật, đa giác, từ đối tượng, 2/3/4 khung, khóa, bật tắt; VPSCALE tỷ lệ; VPLAYER ẩn layer riêng từng khung; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM nhận `1/50XP` |
+| Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
+| Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
+| Biến | DIMCEN, DIMTXT, DIMDEC, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
+| In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector |
+| Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE |
+
+## MCP: để trợ lý AI đọc và vẽ
+
+HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code:
+
+```powershell
+claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
+```
+
+Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` và `args` là đường dẫn tới `electron/mcp.cjs`. Cần Node.js 20 trở lên.
+
+| Công cụ | Việc |
+|---|---|
+| `heroncad_drawings`, `heroncad_info`, `heroncad_query`, `heroncad_view` | Xem bản vẽ đang mở, layer, khối, đối tượng, ảnh chụp |
+| `heroncad_context` | AI biết bạn đang chọn gì, xem vùng nào, vừa tự sửa gì: chọn một hình rồi nói "sửa cái này" |
+| `heroncad_ask`, `heroncad_show` | AI nhờ bạn bấm điểm, chọn đối tượng ngay trên bản vẽ (Esc để bỏ qua), hoặc phóng tới và chọn sẵn chỗ cần bạn xem |
+| `heroncad_draw`, `heroncad_update`, `heroncad_delete`, `heroncad_layer` | Vẽ, sửa, xóa, chỉnh layer bằng JSON |
+| `heroncad_run`, `heroncad_commands` | Chạy mọi lệnh vẽ như gõ ở dòng lệnh |
+| `heroncad_code` | AI tự viết JavaScript chạy ngay trong HeronCAD: tính toán, lặp, vẽ theo tham số, sửa hàng loạt. Chạy trong vùng cách ly (không mạng, không file), cả lượt là một bước hoàn tác, lỗi thì bản vẽ giữ nguyên |
+| `heroncad_command_save`, `heroncad_command_list` | AI viết lệnh mới cho bạn, ví dụ `MATBICH`: hỏi tham số như lệnh có sẵn, có nút ở thẻ Lệnh của tôi. Chỉ cài khi bạn bấm đồng ý; xem mã, xóa bằng lệnh `MYCOMMANDS` |
+| `heroncad_new`, `heroncad_open`, `heroncad_save`, `heroncad_pdf`, `heroncad_undo` | File, xuất PDF, hoàn tác |
+
+- Mỗi lần gọi là một bước Ctrl+Z; có lỗi thì bản vẽ được trả về như cũ. Dòng lệnh ghi lại việc AI đã làm.
+- AI không sửa khi bạn đang làm dở một lệnh trên cùng bản vẽ, và không ghi đè file đã có khi lưu sang tên mới.
+- Kết nối chỉ trong máy, qua đường ống nội bộ. Tắt ở OP, trang AI.
+
+## Mã nguồn
+
+- `src/core`: hình học, gạch mặt cắt, khối, đối tượng, hiệu chỉnh, bộ máy lệnh, DXF. Không phụ thuộc giao diện.
+- `src/core/mesh.ts`, `src/ui/gpu.ts`: nét của bản vẽ lớn (trên 1.500 đối tượng) do card đồ họa vẽ bằng WebGL2; máy không có thì tự vẽ bằng canvas.
+- `src/ui`: canvas, bảng điều khiển, chuột và bàn phím.
+- `electron`: vỏ desktop và máy chủ MCP (`mcp.cjs` là cầu stdio, `mcp-host.cjs` chạy trong ứng dụng, `mcp-tools.cjs` khai báo công cụ).
+
+Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và thêm vào `MORE3`; dòng lệnh tự nhận. Muốn có nút trên Ribbon thì thêm tên lệnh vào `src/ui/ribbon.ts`. Nút lấy biểu tượng cùng tên trong `src/ui/icons.ts`.
+
+## Giới hạn hiện tại
+
+- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
+- Layout, khung nhìn, tỷ lệ, biên cắt và layer ẩn theo khung được đọc và ghi trong DXF/DWG. Khung nhìn 3D bị bỏ qua và có báo; khung nhìn có hình xoay chỉ xem và in được.
+- DWG: đọc và ghi đều cần ODA File Converter (miễn phí, opendesign.com) trên máy để đổi qua DXF; HeronCAD tự gọi, làm trên bản sao. Không cần AutoCAD; AutoCAD chỉ được gọi khi máy không cài ODA. Chỉ có ở bản desktop. Khi ghi, DWG được đọc lại và đếm số đối tượng trước khi thay file.
+- Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
+- F và CHA chưa bo được cung và đường tròn.
+- Chưa có: MLINE, GROUP, WIPEOUT; đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
+- Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
+- Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
+- Gạch mặt cắt không tự cập nhật khi sửa đường biên. Dùng HE để đổi mẫu, tỷ lệ, góc.
+- Bảng (TB) là đối tượng TABLE như AutoCAD: gộp ô, kiểu bảng (TS), căn 9 vị trí, màu, viền, công thức `=Sum(C3:C5)*2`, trường trong ô. Sửa trong hộp thoại (nhấn đúp vào bảng), kéo điểm nắm để đổi bề rộng cột. Bảng bị lật hoặc co giãn lệch được ghi thành khối. Bảng `BANG_n` của bản cũ vẫn sửa được và được đổi thành TABLE.
+- Trường (FIELD): ngày, tên file, tên layout, người dùng, thuộc tính đối tượng (diện tích, chiều dài, bán kính...), công thức. Tự tính lại khi mở, lưu, in và RE; riêng ngày giờ chỉ đổi khi dùng UPDATEFIELD. Trường loại khác (Sheet Set, LISP, thông tin in) giữ chữ đang có và ghi lại nguyên vẹn.
+- FILLET/CHAMFER chỉ áp dụng cho đoạn thẳng và cạnh thẳng của đa tuyến; OFFSET chưa hỗ trợ elip.
+
+## Đóng góp
+
+Xem [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md). Báo lỗi hoặc đề xuất ở mục Issues.
+
+## Giấy phép
+
+[GPL-3.0](LICENSE) trở lên. Được dùng, sửa và phát hành lại; ai phát hành bản sửa đổi thì cũng phải công khai mã theo cùng giấy phép.

@@ -1,6 +1,8 @@
-# Đóng góp cho HeronCAD
+# Contributing to HeronCAD
 
-## Chuẩn bị
+**English** | [Tiếng Việt](CONTRIBUTING.vi.md)
+
+## Setup
 
 ```
 npm install
@@ -8,27 +10,28 @@ npm test
 npm run app
 ```
 
-Cần Node.js 20 trở lên. Đọc và ghi DWG cần thêm AutoCAD hoặc ODA File Converter; các phần khác thì không.
+Requires Node.js 20 or later. Reading and writing DWG also needs ODA File Converter; nothing else does.
 
-## Quy ước
+## Conventions
 
-- **Hành xử giống AutoCAD**: cùng tên lệnh, viết tắt, lời nhắc và thứ tự hỏi, để người quen AutoCAD dùng được ngay.
-- `src/core` không phụ thuộc giao diện và phải có test. Lệnh là một generator, xem các file `commands*.ts`.
-- Lệnh mới nên có nút trên Ribbon (`src/ui/ribbon.ts`) và biểu tượng (`src/ui/icons.ts`).
-- File DXF ghi ra phải mở được trong AutoCAD, không lỗi AUDIT.
-- Không để mất dữ liệu: nội dung nào không đọc được phải báo cho người dùng, và không tự ghi đè file gốc.
-- Chú thích và câu hiện ra cho người dùng viết bằng tiếng Việt trong mã, bọc bằng `tr('...')` hoặc `` tr`... ${x}` ``, rồi thêm bản tiếng Anh vào `src/core/en.ts` (hoặc `electron/en.json`). Test sẽ báo câu nào còn thiếu.
+- **Behave like AutoCAD**: same command names, aliases, prompts and order of questions, so AutoCAD users feel at home.
+- `src/core` does not depend on the UI and must have tests. A command is a generator; see the `commands*.ts` files.
+- New commands should have a ribbon button (`src/ui/ribbon.ts`) and an icon (`src/ui/icons.ts`).
+- DXF files must open in AutoCAD without AUDIT errors.
+- Never lose data silently: tell the user about anything that cannot be read, and never overwrite the original file on your own.
+- In the code, comments and user-facing strings are written in Vietnamese. Wrap strings in `tr('...')` or `` tr`... ${x}` ``, then add the English text to `src/core/en.ts` (or `electron/en.json`). The tests report anything missing. If you do not write Vietnamese, say so in the pull request and we will help.
+- Commit messages, issues and pull requests are in English; adding Vietnamese is fine.
 
-## Không chép mã GPL
+## Do not copy other projects' code
 
-Có thể học tính năng từ QCAD, LibreCAD, LibreDWG qua tài liệu và cách dùng, nhưng không chép hay dịch mã nguồn của họ vào đây.
+Learning features from the documentation and use of QCAD, LibreCAD or LibreDWG is fine, but do not copy or translate their source code into this project.
 
-## Gửi thay đổi
+## Submitting changes
 
-1. Tạo nhánh, sửa, thêm test.
-2. Chạy `npm test` và `npm run build`.
-3. Mở pull request, ghi rõ thay đổi gì và đã thử thế nào.
+1. Create a branch, make the change, add tests.
+2. Run `npm test` and `npm run build`.
+3. Open a pull request describing what changed and how you tested it.
 
-Không đính kèm bản vẽ thật của công ty hay khách hàng vào issue hoặc pull request. Hãy vẽ một file nhỏ gây ra cùng lỗi.
+Do not attach real drawings from companies or customers to issues or pull requests. Draw a small file that shows the same problem.
 
-Khi gửi thay đổi, bạn đồng ý phát hành phần đó theo giấy phép GPL-3.0 trở lên của dự án.
+By submitting a change you agree to release it under the project's license, GPL-3.0 or later.
