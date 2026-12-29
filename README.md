@@ -30,6 +30,7 @@ npm test       # tests
 - `LANG` selects English or Vietnamese (also on the first page of `OP`). The default is English, with AutoCAD terms.
 - `OP` opens the options: background color, crosshair and pickbox size, autosave, right-click, polar tracking, grips, text defaults.
 - Command options appear as buttons on the command line: click one or type the letter in parentheses. When asked to select objects, type ALL, L (last object) or P (previous selection).
+- `LA`, `ST` and `D` open the layer, text style and dimension style managers, laid out and named as in AutoCAD: freeze and lock layers, edit several at once, child styles, overrides and compare. Editing a style updates every object that uses it. Styles and layers are written as standard DXF/DWG records.
 - F3 object snap, F7 grid, F8 ortho, F9 grid snap, F10 polar tracking.
 
 | Group | Commands |
@@ -43,13 +44,13 @@ npm test       # tests
 | Cut and divide | AX (trim or extend both ends to the nearest object), BREAKGAP (gap), CLIP (keep only what is inside a frame), SPLITEQUAL (split into separate pieces), ADDVERTEX, DELVERTEX |
 | Arrange and select | ALIGNOBJ (align edges, distribute), MR (move and rotate), SCALETEXT, SELCHAIN (chain of connected objects), INVERTSEL |
 | Calculate and count | MASSPROP (area, centroid, moments of inertia), SUMLENGTH (total length by layer), DISTOBJ (shortest distance), BLOCKLIST (count blocks into a table) |
-| Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance) |
+| Dimensions | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (Dimension Style Manager), MLD (leader), LE (multi-segment leader), MLE (add or remove arrowheads), MLA (align), QDIM (dimension a whole shape at once), DOR (ordinate, `O` sets the origin), TOL (geometric tolerance) |
 | Centers | DCE (center mark, per DIMCEN), CM (hole center lines), CL (center line between two edges) |
-| Layers | LA, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYMRG (merge), LAYDEL (delete with its objects) |
+| Layers | LA (Layer Properties Manager), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (move objects to a layer), LAYMRG (merge), LAYDEL (delete with its objects) |
 | Layouts | LAYOUT (LO) create, copy, rename, delete; MVIEW (MV) rectangular, polygonal, from object, 2/3/4 viewports, lock, on/off; VPSCALE scale; VPLAYER hide layers per viewport; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM accepts `1/50XP` |
 | Title block | TITLEBLOCK: border and title block, A4 to A0; select the frame and run it again, or double-click the frame, to edit. Plotting takes paper size and scale from the frame |
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |
-| Variables | DIMCEN, DIMTXT, DIMDEC, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
+| Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
 | Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF |
 | Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE |
 
@@ -60,6 +61,12 @@ HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the Her
 ```powershell
 claude mcp add --scope user heroncad -- node "HERONCAD_FOLDER\electron\mcp.cjs"
 ```
+## AI panel
+
+Press Ctrl+Shift+A (or type `AI`) to open a chat panel beside the drawing. Ask for what you need, for example "draw a D200 flange with 8 D18 holes on a 160 bolt circle", or select objects and say "make this 20 mm longer". The AI draws in the open drawing, asks you to click a point when it needs one, and Ctrl+Z undoes its work.
+
+The panel runs [Claude Code](https://claude.com/claude-code) as installed on your computer, with only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. You sign in to Claude Code yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic. HeronCAD is not affiliated with or endorsed by Anthropic.
+
 
 For other apps, add a stdio server whose `command` is `node` and whose `args` is the path to `electron/mcp.cjs`.
 

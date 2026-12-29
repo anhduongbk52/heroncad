@@ -2,6 +2,7 @@
 const d = (x: number, y: number) => `<circle class="dot" cx="${x}" cy="${y}" r="1.9"/>`;
 const p = (s: string, c = '') => `<path${c && ` class="${c}"`} d="${s}"/>`;
 const ICONS: Record<string, string> = {
+  AICHAT: p('M4 5h16v11H11l-4 4v-4H4z') + p('M8 9h8') + p('M8 12.5h5'),
   USERCMD: p('M9 7 4 12l5 5') + p('m15 7 5 5-5 5') + p('m13 5-2 14'),
   MYCOMMANDS: p('M4 6h10') + p('M4 12h10') + p('M4 18h10') + d(19, 6) + d(19, 12) + d(19, 18),
   LINE: p('M5 19 19 5') + d(5, 19) + d(19, 5),
@@ -90,6 +91,10 @@ const ICONS: Record<string, string> = {
   eyeOff: p('M4 9c2 3 5 4.500 8 4.500S18 12 20 9M7 13l-1.500 3M12 14v3.500M17 13l1.500 3', 'dim'),
   lock: p('M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3'),
   unlock: p('M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 6.800-1', 'dim'),
+  bulb: p('M9 17h6M10 20h4M8.500 14a5.500 5.500 0 1 1 7 0c-.6.6-.8 1.300-.8 3H9.300c0-1.700-.2-2.400-.8-3z'), bulbOff: p('M9 17h6M10 20h4M8.500 14a5.500 5.500 0 1 1 7 0c-.6.6-.8 1.300-.8 3H9.300c0-1.700-.2-2.400-.8-3z', 'dim') + p('M4 20 20 4'),
+  sun: '<circle cx="12" cy="12" r="4"/>' + p('M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M18.400 5.600l-1.800 1.800M7.400 16.600l-1.800 1.800'), snow: p('M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500'),
+  check: p('m5 12.500 4.500 4.500L19 7'), noPlot: p('M7 9V4h10v5M5 9h14v8H5zM8 14h8v6H8z', 'dim') + p('M4 20 20 4'),
+  LAYFRZ: p('M12 4 21 9l-9 5-9-5z', 'dim') + p('M12 11v11M7.200 13.800l9.600 5.500M16.800 13.800l-9.600 5.500'), LAYTHW: p('M12 4 21 9l-9 5-9-5z', 'dim') + '<circle cx="12" cy="17" r="2.500"/>' + p('M12 12v1.500M12 20.500V22M7 17h1.500M15.500 17H17'),
   plus: p('M12 5v14M5 12h14'), trash: p('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13'),
 };
 export const icon = (n: string) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] ?? ''}</svg>`;

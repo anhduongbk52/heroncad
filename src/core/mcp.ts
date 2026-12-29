@@ -8,7 +8,8 @@ import { tr } from './lang';
 import { evenWidth, isWide, wid } from './width';
 import { Pt, pt, unit } from './geom';
 import { Color, DimS, Entity, InsertS, Props, Shape, TextS, Vtx, area, bbox, curveLen, inWindow, line } from './entities';
-import { Doc, mkLayer } from './doc';
+import { Doc, isOn, mkLayer } from './doc';
+import { dressed, styleOf } from './dimgeo';
 import { Runner } from './runner';
 import { COMMANDS } from './commands';
 import { dimValue } from './entities';
@@ -59,7 +60,7 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'xline': return { ...o, at: P(e.p), direction: P(e.u), ray: e.ray };
     case 'point': return { ...o, at: P(e.p) };
     case 'text': return { ...o, at: P(e.p), text: e.s, height: r6(e.h), rotation: D(e.rot), align: HA[e.ha], valign: VA[e.va], ...(e.tag && { tag: e.tag }) };
-    case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.text && { text: e.text }) };
+    case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.ds && { style: e.ds.name }), ...(e.text && { text: e.text }) };
     case 'viewport': return { ...o, center: P(e.c), width: r6(e.w), height: r6(e.h), viewCenter: P(e.vc), scale: r6(e.k), ...(e.lock && { locked: true }), ...(e.off && { off: true }), ...(e.frz?.length && { frozenLayers: e.frz }) };
     case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
     case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle) };
@@ -68,7 +69,15 @@ export function toJson(e: Entity, d?: Doc): J {
 }
 const P2 = (a: Arm, j: number) => [...a.lines[j], a.p].map(P);
 export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'leader', 'hatch', 'insert', 'table'] as const;
-function fromJson(o: J, d: Doc, h: Runner): Shape {
+/** Kiểu kích thước, cỡ chữ, số lẻ. height co giãn cả mũi tên và khoảng hở theo chữ. was: kích thước đang sửa. */
+function dimLook(d: Doc, o: J, kind: DimS['kind'], was?: DimS): Pick<DimS, 'ds' | 'ov' | 'h' | 'dec' | 'st' | 'lf'> {
+  const s = has(o, 'style') ? d.findDim(strOf(o, 'style')) ?? bad(tr`Không có kiểu kích thước "${strOf(o, 'style')}". Đang có: ${d.dimStyles.map(x => x.name).join(', ')}.`) : undefined;
+  const p = was && (!s || s === was.ds) ? { ds: was.ds, ov: was.ov, h: was.h, dec: was.dec, ...(was.st && { st: was.st }), ...(was.lf !== undefined && { lf: was.lf }) } : s ? dressed(s, kind) : d.dimProps(kind);
+  const h = posOf(o, 'height', p.h), dec = Math.min(8, Math.max(0, Math.round(numOf(o, 'decimals', p.dec)))), k = h / p.h;
+  const { ov, ...g } = p, now = Math.abs(k - 1) > 1e-9 && p.ds ? { ...ov, scale: styleOf({ ...p, type: 'dim' } as DimS).k * k } : ov;
+  return { ...g, h, dec, ...(now && { ov: now }) };
+}
+function fromJson(o: J, d: Doc, h: Runner, was?: DimS): Shape {
   const t = oneOf(strOf(o, 'type'), TYPES, 'type');
   switch (t) {
     case 'line': { const a = ptOf(o, 'from'), b = ptOf(o, 'to'); return a.x === b.x && a.y === b.y ? bad(tr('Đoạn thẳng có hai đầu trùng nhau.')) : line(a, b); }
@@ -80,8 +89,8 @@ function fromJson(o: J, d: Doc, h: Runner): Shape {
     case 'spline': return fitSpline(ptsOf(o.points, 'points', 2).map(p => pt(p.x, p.y)), o.closed === true) ?? bad(tr('Không dựng được đường cong qua các điểm này.'));
     case 'point': return { type: 'point', p: ptOf(o, 'at') };
     case 'text': { const s = strOf(o, 'text'); if (!s.trim()) bad(tr('"text" không được trống.')); return { type: 'text', p: ptOf(o, 'at'), s, h: posOf(o, 'height', h.mem.textH), rot: numOf(o, 'rotation', 0) * deg, ha: HA.indexOf(oneOf(strOf(o, 'align', 'left'), HA, 'align')) as TextS['ha'], va: VA.indexOf(oneOf(strOf(o, 'valign', 'baseline'), VA, 'valign')) as TextS['va'] }; }
-    case 'dim': { const kind = oneOf(strOf(o, 'kind', 'aligned'), ['linear', 'aligned', 'radius', 'diameter'] as const, 'kind'); return { type: 'dim', kind, p1: ptOf(o, 'p1'), p2: ptOf(o, 'p2'), p3: ptOf(o, 'at'), rot: numOf(o, 'rotation', 0) * deg, h: posOf(o, 'height', h.mem.dimH), dec: Math.min(8, Math.max(0, Math.round(numOf(o, 'decimals', h.mem.dimDec)))), ...(has(o, 'text') && { text: strOf(o, 'text') }) } as DimS; }
-    case 'leader': { const ps = ptsOf(o.points, 'points', 2).map(p => pt(p.x, p.y)); return mkLead(ps, posOf(o, 'height', h.mem.dimH), { s: has(o, 'text') ? strOf(o, 'text') : '' }); }
+    case 'dim': { const kind = oneOf(strOf(o, 'kind', 'aligned'), ['linear', 'aligned', 'radius', 'diameter'] as const, 'kind'); return { type: 'dim', kind, p1: ptOf(o, 'p1'), p2: ptOf(o, 'p2'), p3: ptOf(o, 'at'), rot: numOf(o, 'rotation', 0) * deg, ...dimLook(d, o, kind, was), ...(has(o, 'text') && { text: strOf(o, 'text') }) } as DimS; }
+    case 'leader': { const ps = ptsOf(o.points, 'points', 2).map(p => pt(p.x, p.y)); return mkLead(ps, posOf(o, 'height', h.dimH), { s: has(o, 'text') ? strOf(o, 'text') : '' }); }
     case 'hatch': { const l = Array.isArray(o.loops) && o.loops.length ? o.loops : bad(tr('"loops" phải là danh sách vòng kín, mỗi vòng là danh sách điểm.')); return mkHatch((l as unknown[]).map((v, i) => ptsOf(v, `loops[${i}]`, 2)), oneOf(strOf(o, 'pattern', 'ANSI31').toUpperCase(), Object.keys(PATTERNS), 'pattern'), posOf(o, 'scale', 1), numOf(o, 'angle', 0)); }
     case 'insert': {
       const n = strOf(o, 'block'), def = d.block(n) ?? bad(tr`Không có khối "${n}". Khối đang có: ${d.blocks.map(b => b.name).slice(0, 50).join(', ') || tr('chưa có khối nào')}.`), s = numOf(o, 'scale', 1), sy = numOf(o, 'scaleY', s);
@@ -128,7 +137,7 @@ function propsOf(o: J, d: Doc, made: Set<string>, base?: Props): Props {
     layer = old?.name ?? n;
   }
   const l = d.layer(layer);
-  if (l.locked || !l.visible) bad(tr`Layer "${layer}" đang ${l.locked ? tr('khóa') : tr('ẩn')}.`);
+  if (l.locked || !isOn(l)) bad(tr`Layer "${layer}" đang ${l.locked ? tr('khóa') : tr('ẩn')}.`);
   const color = o.color !== undefined ? colorOf(o.color) : base?.color, lt = o.ltype === undefined ? base?.ltype : o.ltype === null || o.ltype === 'bylayer' ? undefined : (LTYPES(d).find(k => k.toUpperCase() === strOf(o, 'ltype').toUpperCase()) ?? bad(tr`Không có kiểu nét "${o.ltype}". Đang có: ${LTYPES(d).join(', ')}.`));
   return { layer, ...(color !== undefined && { color }), ...(lt !== undefined && { ltype: lt }) };
 }
@@ -159,7 +168,7 @@ function update(c: Ctx, a: J) {
       if (keys.length) {
         let s: Shape;
         if (e.type === 'text') { const n = fromJson({ ...old, ...geo }, d, h) as TextS; s = { ...e, p: n.p, s: n.s, h: n.h, rot: n.rot, ha: n.ha, va: n.va }; }
-        else if (e.type === 'dim') s = e.kind === 'angular' || e.kind === 'ordinate' ? (keys.every(k => ['text', 'height', 'decimals', 'at'].includes(k)) ? { ...e, ...(has(geo, 'text') && { text: strOf(geo, 'text') || undefined }), h: posOf(geo, 'height', e.h), dec: numOf(geo, 'decimals', e.dec), ...(has(geo, 'at') && { p3: ptOf(geo, 'at') }) } : bad(tr('Kích thước góc và tọa độ chỉ đổi được text, height, decimals, at.'))) : { ...e, ...(fromJson({ ...old, ...geo }, d, h) as DimS) };
+        else if (e.type === 'dim') s = e.kind === 'angular' || e.kind === 'ordinate' ? (keys.every(k => ['text', 'height', 'decimals', 'at', 'style'].includes(k)) ? { ...e, ...(has(geo, 'text') && { text: strOf(geo, 'text') || undefined }), ...dimLook(d, geo, e.kind, e), ...(has(geo, 'at') && { p3: ptOf(geo, 'at') }) } : bad(tr('Kích thước góc và tọa độ chỉ đổi được text, height, decimals, style, at.'))) : (() => { const { ds, ov, st, lf, ...g } = e, { height, decimals, style, ...o } = old; return { ...g, ...(fromJson({ ...o, ...geo }, d, h, e) as DimS) }; })();
         else if (e.type === 'leader') { if (!keys.every(k => k === 'text' || k === 'height')) bad(tr('Đường dẫn chỉ đổi được text, height. Muốn dời thì dùng heroncad_run.')); let n: LeadS = e; if (has(geo, 'text')) n = retext(n, strOf(geo, 'text') ? { ...(e.text ?? mkLead([pt(0, 0), e.arms[0].p], e.z, { s: ' ' }).text!), s: strOf(geo, 'text') } : undefined); if (has(geo, 'height')) n = sizeLead(n, posOf(geo, 'height')); s = n; }
         else if (e.type === 'viewport') bad(tr('Khung nhìn không sửa được bằng heroncad_update. Hãy dùng heroncad_run với MVIEW, VPSCALE hoặc MOVE.'));
         else if (e.type === 'xline') s = { ...e, p: has(geo, 'at') ? ptOf(geo, 'at') : e.p, u: has(geo, 'direction') ? unit(ptOf(geo, 'direction')) : e.u };
@@ -232,16 +241,17 @@ function layer(c: Ctx, a: J) {
     if (has(a, 'ltype')) p.ltype = LTYPES(d).find(k => k.toUpperCase() === strOf(a, 'ltype').toUpperCase()) ?? bad(tr`Không có kiểu nét "${a.ltype}". Đang có: ${LTYPES(d).join(', ')}.`);
     if (has(a, 'lineweight')) { const v = numOf(a, 'lineweight'); p.lw = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211].reduce((b, x) => (Math.abs(x - v * 100) < Math.abs(b - v * 100) ? x : b)); }
     if (has(a, 'visible')) p.visible = a.visible === true;
+    if (has(a, 'frozen')) p.frozen = a.frozen === true || undefined;
     if (has(a, 'locked')) p.locked = a.locked === true;
     if (Object.keys(p).length) d.updateLayer(l.name, p);
     if (a.current === true) d.setCurrent(l.name);
   });
   return { layers: layersOf(d), ...(made.size && { created: n }) };
 }
-const layersOf = (d: Doc) => { const n = new Map<string, number>(); for (const e of d.every()) n.set(e.layer, (n.get(e.layer) ?? 0) + 1); return d.layers.map(l => ({ name: l.name, color: l.color, ltype: l.ltype, ...(l.lw >= 0 && { lineweight: l.lw / 100 }), visible: l.visible, locked: l.locked, entities: n.get(l.name) ?? 0, ...(l.name === d.current && { current: true }) })); };
+const layersOf = (d: Doc) => { const n = new Map<string, number>(); for (const e of d.every()) n.set(e.layer, (n.get(e.layer) ?? 0) + 1); return d.layers.map(l => ({ name: l.name, color: l.color, ltype: l.ltype, ...(l.lw >= 0 && { lineweight: l.lw / 100 }), visible: l.visible, ...(l.frozen && { frozen: true }), locked: l.locked, entities: n.get(l.name) ?? 0, ...(l.name === d.current && { current: true }) })); };
 function info(c: Ctx) {
   const d = c.doc, b = boundsOf(d.visible());
-  return { space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
+  return { space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, textStyles: d.styles.map(s => s.name), dimStyle: d.dimCur().name, dimStyles: d.dimStyles.map(s => s.name), ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
 }
 function undo(c: Ctx, a: J) { const n = Math.min(50, Math.max(1, Math.round(numOf(a, 'steps', 1)))); let k = 0; while (k < n && c.doc.undo()) k++; return { undone: k }; }
 

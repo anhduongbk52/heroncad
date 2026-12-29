@@ -113,7 +113,7 @@ function* cLayMerge(h: Runner): Cmd {
 }
 
 // ---------- Kích thước ----------
-const mk = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, h: h.mem.dimH, dec: h.mem.dimDec, ...d });
+const mk = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...h.doc.dimProps(d.kind), ...d });
 const ordinate = (h: Runner, p: Pt, q: Pt, rot: number) => mk(h, { kind: 'ordinate', p1: p, p2: q, p3: q, p4: h.mem.ord, rot });
 function* cOrdinate(h: Runner): Cmd {
   let force: number | null = null;
@@ -136,7 +136,7 @@ export function quickDims(h: Runner, es: Entity[], q: Pt, mode: string): DimS[] 
   if (mode === 'R' || mode === 'D') return es.flatMap(e => {
     if (e.type !== 'circle' && e.type !== 'arc') return [];
     const u = same(q, e.c) ? pt(1, 0) : unit(sub(q, e.c)), to = add(e.c, mul(u, e.r));
-    return [mk(h, { kind: mode === 'R' ? 'radius' : 'diameter', p1: mode === 'R' ? e.c : sub(e.c, mul(u, e.r)), p2: to, p3: add(e.c, mul(u, e.r + 3 * h.mem.dimH)) })];
+    return [mk(h, { kind: mode === 'R' ? 'radius' : 'diameter', p1: mode === 'R' ? e.c : sub(e.c, mul(u, e.r)), p2: to, p3: add(e.c, mul(u, e.r + 3 * h.dimH)) })];
   });
   const ps = es.flatMap((e): Pt[] => {
     switch (e.type) {
@@ -157,7 +157,7 @@ export function quickDims(h: Runner, es: Entity[], q: Pt, mode: string): DimS[] 
   for (const p of [...ps].sort((a, b) => dot(a, u) - dot(b, u) || Math.abs(dot(sub(a, q), n)) - Math.abs(dot(sub(b, q), n)))) { const t = dot(p, u), l = pick[pick.length - 1]; if (!l || t - l.t > 1e-6) pick.push({ t, p }); else if (Math.abs(dot(sub(p, q), n)) < Math.abs(dot(sub(l.p, q), n)) - 1e-9) l.p = p; }
   if (mode === 'O') return pick.map(({ p }) => ordinate(h, p, add(p, mul(n, dot(sub(q, p), n))), rot)).filter(d => !same(d.p1, d.p2));
   const side = dot(sub(q, pt((x0 + x1) / 2, (y0 + y1) / 2)), n) < 0 ? -1 : 1;
-  return pick.slice(1).map(({ p }, i) => mk(h, { kind: 'linear', p1: (mode === 'B' ? pick[0] : pick[i]).p, p2: p, p3: mode === 'B' ? add(q, mul(n, side * i * 3 * h.mem.dimH)) : q, rot }));
+  return pick.slice(1).map(({ p }, i) => mk(h, { kind: 'linear', p1: (mode === 'B' ? pick[0] : pick[i]).p, p2: p, p3: mode === 'B' ? add(q, mul(n, side * i * h.dim.dli * (h.dim.scale || 1))) : q, rot }));
 }
 function* cQdim(h: Runner): Cmd {
   const es = yield* select(h, tr('Chọn hình cần ghi kích thước, Enter để tiếp tục'));

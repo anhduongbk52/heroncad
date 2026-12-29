@@ -1,5 +1,6 @@
 /** Danh mục lệnh vẽ và hiệu chỉnh. */
 import { tr } from './lang';
+import { DIMCMDS } from './dimcmd';
 import { G, askNum, askOpt, askPt, circle, deg, isPt, moved, num, others, rect, select, strip, swap } from './ask';
 import { MORE, atLength, isPick, pickOne, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
@@ -342,9 +343,9 @@ function* cText(h: Runner): Cmd {
     const n = yield { kind: 'text', msg: tr`Tên kiểu chữ (${h.doc.styles.map(s => s.name).join(', ')})`, def: h.doc.textStyle.name }, s = n && 'text' in n && h.doc.styles.find(s => s.name.toLowerCase() === n.text.trim().toLowerCase());
     if (s) h.doc.textStyle = s; else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true);
   }
-  const height = yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0);
+  const fixed = h.doc.textStyle.h, height = fixed || (yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0)); // kiểu chữ có chiều cao cố định thì không hỏi, như AutoCAD
   if (!height) return;
-  h.mem.textH = height;
+  if (!fixed) h.mem.textH = height;
   const rot = (yield* askNum(tr('Góc xoay (độ)'), h.mem.textRot)) ?? 0;
   h.mem.textRot = rot;
   const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)') };
@@ -809,7 +810,7 @@ function* cAttdef(h: Runner): Cmd {
   h.log(tr`Đã đặt thuộc tính ${tag}. Chọn nó cùng các nét khi tạo khối (B).`);
 }
 
-const dim = (h: Runner, kind: DimS['kind'], p1: Pt, p2: Pt, p3: Pt, rot = 0): DimS => ({ type: 'dim', kind, p1, p2, p3, rot, h: h.mem.dimH, dec: h.mem.dimDec });
+const dim = (h: Runner, kind: DimS['kind'], p1: Pt, p2: Pt, p3: Pt, rot = 0): DimS => ({ type: 'dim', kind, p1, p2, p3, rot, ...h.doc.dimProps(kind) });
 /** Chữ thay cho số đo; <> là chỗ đặt số đo, để trống là chữ mặc định. */
 export function* dimText(old?: string): G<string | undefined> { const a = yield { kind: 'text', msg: tr('Chữ kích thước (<> là giá trị đo)'), def: old ?? '<>' }; const s = a && 'text' in a ? a.text.trim() : ''; return !s || s === '<>' ? undefined : s; }
 const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
@@ -865,16 +866,6 @@ const dimRound = (kind: 'radius' | 'diameter') => function* (h: Runner): Cmd {
   }
 };
 function bulgeAt(e: PolyS, q: Pt) { const i = Math.min(e.v.length - 1, Math.floor(nearest(e, q)!.u)); const p = bulgePrim(e.v[i], e.v[(i + 1) % e.v.length], e.v[i].b); return p.k === 'a' ? p : null; }
-function* cDimStyle(h: Runner): Cmd {
-  h.mem.dimH = (yield* askNum(tr('Chiều cao chữ và mũi tên'), h.mem.dimH, v => v > 0))!;
-  h.mem.dimDec = (yield* askNum(tr('Số chữ số thập phân'), h.mem.dimDec, v => Number.isInteger(v) && v >= 0 && v <= 8))!;
-  let n = 0;
-  for (const id of h.sel) { const e = h.doc.get(id); if (e?.type === 'dim') { h.doc.replace(id, { ...e, h: h.mem.dimH, dec: h.mem.dimDec }); n++; } else if (e?.type === 'leader') { h.doc.replace(id, sizeLead(e, h.mem.dimH)); n++; } }
-  h.log(n ? tr`Đã áp dụng cho ${n} kích thước đang chọn.` : tr('Áp dụng cho các kích thước vẽ từ bây giờ.'));
-}
-
-
-
 function* cLtscale(h: Runner): Cmd { const v = yield* askNum(tr('Tỷ lệ kiểu nét'), h.doc.ltscale, v => v > 0); if (v) h.doc.setLtscale(v); }
 function* cZoom(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung nhìn, hoặc hệ số (2X, 0.5X)'), { noSnap: true, num: true, opts: { A: tr('Tất cả'), C: tr('Theo tâm'), E: tr('Toàn bộ'), O: tr('Đối tượng'), P: tr('Trước đó'), S: tr('Tỷ lệ'), W: tr('Khung') } });
@@ -945,10 +936,9 @@ export const COMMANDS: Command[] = [
   { name: 'DIMALIGNED', aliases: ['DAL'], label: tr('Song song đối tượng'), group: K, run: dimLinear('aligned') },
   { name: 'DIMRADIUS', aliases: ['DRA'], label: tr('Bán kính'), group: K, run: dimRound('radius') },
   { name: 'DIMDIAMETER', aliases: ['DDI'], label: tr('Đường kính'), group: K, run: dimRound('diameter') },
-  { name: 'DIMSTYLE', aliases: ['D', 'DST', 'DDIM'], label: tr('Kiểu kích thước'), group: K, run: cDimStyle },
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

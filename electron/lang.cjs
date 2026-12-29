@@ -22,4 +22,4 @@ function moveIn(dir, old = path.join(path.dirname(dir), 'vicad')) {
     return true;
   } catch (e) { console.error('VICAD → HeronCAD:', e.message); return false; }
 }
-module.exports = { moveIn, tr, setLang(l, dir) { if (!ok(l) || (l === lang && read(dir) === l)) return; lang = l; fs.promises.mkdir(dir, { recursive: true }).then(() => fs.promises.writeFile(path.join(dir, 'lang'), l)).catch(() => {}); } };
+module.exports = { moveIn, tr, getLang: () => lang, setLang(l, dir) { if (!ok(l) || (l === lang && read(dir) === l)) return; lang = l; fs.promises.mkdir(dir, { recursive: true }).then(() => fs.promises.writeFile(path.join(dir, 'lang'), l)).catch(() => {}); } };

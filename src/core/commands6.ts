@@ -10,7 +10,7 @@ import type { Cmd, Command, Runner } from './runner';
 
 type Lead = Entity & LeadS;
 function* note(): G<string> { const a = yield { kind: 'text', msg: tr('Nội dung ghi chú (gõ \\P để xuống dòng)'), def: '' }; return a && 'text' in a ? a.text.trim().replace(/\\P/g, '\n') : ''; }
-const make = (h: Runner, ps: Pt[], s = '') => mkLead(ps, h.mem.dimH, { s, bare: h.mem.leadBare, curved: h.mem.leadCurve });
+const make = (h: Runner, ps: Pt[], s = '') => mkLead(ps, h.dimH, { s, bare: h.mem.leadBare, curved: h.mem.leadCurve });
 
 /** LEADER: đi qua nhiều điểm rồi nhập chữ. */
 function* cLeader(h: Runner): Cmd {
@@ -37,7 +37,7 @@ function* cMleader(h: Runner): Cmd {
     if (q.opt !== 'O') { m.leadLand = q.opt === 'L'; continue; }
     const o = yield* pickOption(h);
     if (o === 'S') m.leadCurve = !m.leadCurve; else if (o === 'A') m.leadBare = !m.leadBare;
-    else if (o === 'H') m.dimH = (yield* askNum(tr('Chiều cao chữ và mũi tên'), m.dimH, v => v > 0))!;
+    else if (o === 'H') { const v = (yield* askNum(tr('Chiều cao chữ và mũi tên'), h.dimH, v => v > 0))!; h.setDim({ txt: v / (h.dim.scale || 1) }); }
   }
   const from = a, order = (q: Pt) => (m.leadLand ? [q, from] : [from, q]);
   const q = yield* askPt(m.leadLand ? tr('Điểm đặt mũi tên') : tr('Điểm đặt đoạn ngang'), { base: from, preview: q => (same(q, from) ? [] : [make(h, order(q))]) });

@@ -1,0 +1,110 @@
+/** Khung chat với trợ lý AI. Phần nối với Claude Code nằm ở electron/chat.cjs. */
+import { lang, tr } from '../core/lang';
+import { mcpOn } from './config';
+import { el } from './dom';
+
+export type ChatEvent = { t: 'begin' } | { t: 'text'; text: string } | { t: 'tool'; id: string; name: string; input: Record<string, unknown> } | { t: 'tool-end'; id: string; error: string | null } | { t: 'note'; text: string } | { t: 'end'; error: string | null; stopped?: boolean };
+interface Api { chatStatus(): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown }): Promise<void>; chatStop(): Promise<void>; onChat(f: (e: ChatEvent) => void): void }
+const api = (globalThis as { desktop?: Partial<Api> }).desktop as Api | undefined;
+
+const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
+/** Một dòng nói AI đang làm gì, thay cho tên công cụ. */
+export function doing(name: string, a: Record<string, unknown>): string {
+  switch (name) {
+    case 'heroncad_draw': return tr`Vẽ ${n(a.entities)} đối tượng`;
+    case 'heroncad_update': return tr('Sửa đối tượng');
+    case 'heroncad_delete': return tr`Xóa ${n(a.ids)} đối tượng`;
+    case 'heroncad_run': return tr`Chạy lệnh ${String((a.steps as unknown[] | undefined)?.[0] ?? '')}`;
+    case 'heroncad_code': return typeof a.title === 'string' && a.title ? a.title.slice(0, 80) : tr('Chạy mã vẽ');
+    case 'heroncad_view': return tr('Xem lại hình');
+    case 'heroncad_ask': return tr('Chờ bạn trả lời trên bản vẽ');
+    case 'heroncad_show': return tr('Chỉ chỗ trên bản vẽ');
+    case 'heroncad_layer': return tr`Sửa layer ${String(a.name ?? '')}`;
+    case 'heroncad_undo': return tr('Hoàn tác');
+    case 'heroncad_new': return tr('Mở bản vẽ mới');
+    case 'heroncad_open': return tr('Mở file');
+    case 'heroncad_save': return tr('Lưu file');
+    case 'heroncad_pdf': return tr('Xuất PDF');
+    case 'heroncad_command_save': return tr('Đề nghị cài lệnh mới');
+    default: return tr('Đọc bản vẽ');
+  }
+}
+/** Chữ của AI: chỉ nhận **đậm**, `mã` và khối mã; mọi thứ khác là chữ thường, không bao giờ thành HTML. */
+export function parts(s: string): { k: 'text' | 'b' | 'code' | 'pre'; s: string }[] {
+  const out: { k: 'text' | 'b' | 'code' | 'pre'; s: string }[] = [], re = /```[^\n`]*\n([\s\S]*?)(?:```|$)|\*\*([^*\n]+)\*\*|`([^`\n]+)`/g;
+  let at = 0;
+  for (let m; (m = re.exec(s)); at = re.lastIndex) { if (m.index > at) out.push({ k: 'text', s: s.slice(at, m.index) }); out.push(m[1] !== undefined ? { k: 'pre', s: m[1] } : m[2] !== undefined ? { k: 'b', s: m[2] } : { k: 'code', s: m[3] }); }
+  if (at < s.length) out.push({ k: 'text', s: s.slice(at) });
+  return out;
+}
+const fill = (box: HTMLElement, s: string) => box.replaceChildren(...parts(s).map(p => (p.k === 'text' ? document.createTextNode(p.s) : el(p.k, {}, p.s))));
+
+export class Chat {
+  private list = el('div', { id: 'chat-list', role: 'log', ariaLive: 'polite' });
+  private box = el('textarea', { rows: 3, spellcheck: false, placeholder: tr('Nhờ AI vẽ hoặc sửa. Enter để gửi, Shift+Enter xuống dòng.'), ariaLabel: tr('Tin nhắn cho AI') });
+  private go = el('button', { className: 'main', type: 'button' }, tr('Gửi'));
+  private sees = el('div', { id: 'chat-sees' });
+  private tools = new Map<string, HTMLElement>();
+  private said: HTMLElement | null = null;
+  private words = '';
+  private busy = false;
+  private ready = false;
+  private poll = 0;
+  constructor(root: HTMLElement, private state: () => { drawing: string; selected: number[] }, private back: () => void, close: () => void) {
+    root.append(el('div', { id: 'split-c', className: 'split', role: 'separator', tabIndex: 0, ariaLabel: tr('Đổi bề rộng khung chat') }),
+      el('header', {}, el('span', {}, tr('Trợ lý AI')), el('span', {}, el('button', { type: 'button', onclick: () => void this.fresh() }, tr('Cuộc mới')), el('button', { type: 'button', ariaLabel: tr('Đóng'), title: tr('Đóng'), onclick: close }, '×'))),
+      this.list, this.sees, el('div', { id: 'chat-line' }, this.box, this.go));
+    this.go.onclick = () => (this.busy ? void api?.chatStop() : void this.send());
+    this.box.onkeydown = e => {
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!this.busy) void this.send(); }
+      if (e.key === 'Escape') { e.preventDefault(); this.back(); }
+    };
+    api?.onChat?.(e => this.hear(e));
+    void api?.chatNew?.(); // trang vừa nạp lại thì cuộc cũ không còn hiện
+  }
+  /** Gọi khi khung được mở. */
+  async open() { this.box.focus(); this.look(); if (!this.ready) await this.check(); }
+  /** Cho thấy AI sẽ hiểu "cái này" là gì. */
+  look() { const k = this.state().selected.length; this.sees.textContent = k ? tr`AI thấy ${k} đối tượng đang chọn` : ''; }
+  private note(s: string, cls = 'note') { this.list.querySelector('.hello')?.remove(); const d = el('div', { className: cls }, s); this.list.append(d); this.down(); return d; }
+  private down() { this.list.scrollTop = this.list.scrollHeight; }
+  private async check(quiet = false) {
+    clearTimeout(this.poll);
+    if (!api?.chatSend) return this.hello(tr('Khung chat chỉ có ở bản desktop của HeronCAD.'));
+    if (!mcpOn()) return this.hello(tr('Kết nối AI đang tắt. Bật lại ở OP, trang AI.'));
+    if (!quiet) this.hello(tr('Đang kiểm tra...'));
+    const s = await api.chatStatus();
+    this.ready = s.found && s.loggedIn; this.box.disabled = !this.ready; this.go.disabled = !this.ready;
+    const again = el('button', { type: 'button', onclick: () => void this.check() }, tr('Kiểm tra lại'));
+    if (!s.found) return this.hello(tr('Khung này chạy bằng Claude Code trên máy bạn. Hãy cài Claude Code (claude.com/claude-code) rồi kiểm tra lại.'), again);
+    if (!s.loggedIn) {
+      this.hello(tr('Claude Code trên máy chưa đăng nhập. Bấm Đăng nhập, làm theo cửa sổ vừa mở; HeronCAD không thấy mật khẩu của bạn. Lượng dùng tính vào tài khoản của bạn.'), el('button', { type: 'button', className: 'main', onclick: () => { void api.chatLogin(); this.wait(60); } }, tr('Đăng nhập')), again);
+      return;
+    }
+    this.hello(tr('Nói việc cần làm, ví dụ: "Vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160 và ghi kích thước". Chọn đối tượng trước rồi nói "cái này" cũng được. Ctrl+Z để lùi việc AI làm.'));
+    this.box.focus();
+  }
+  /** Chờ người dùng đăng nhập xong ở cửa sổ kia. */
+  private wait(left: number) { clearTimeout(this.poll); if (left) this.poll = window.setTimeout(async () => { if ((await api!.chatStatus()).loggedIn) void this.check(true); else this.wait(left - 1); }, 5000); }
+  private hello(s: string, ...b: HTMLElement[]) { this.list.replaceChildren(el('div', { className: 'hello' }, el('p', {}, s), ...(b.length ? [el('div', { className: 'acts' }, ...b)] : []))); }
+  private async fresh() { this.set(false); this.tools.clear(); this.said = null; await api?.chatNew?.(); await this.check(true); }
+  private set(on: boolean) { this.busy = on; this.go.textContent = on ? tr('Dừng') : tr('Gửi'); this.list.classList.toggle('busy', on); }
+  private async send() {
+    const text = this.box.value.trim(); if (!text || !this.ready) return;
+    if (!mcpOn()) { this.note(tr('Kết nối AI đang tắt. Bật lại ở OP, trang AI.'), 'bad'); return; }
+    this.note(text, 'me'); this.box.value = ''; this.said = null; this.set(true);
+    const s = this.state();
+    try { await api!.chatSend({ text, state: { drawing: s.drawing, selectedCount: s.selected.length, selectedIds: s.selected.slice(0, 100), ui: lang } }); }
+    catch (e) { this.set(false); this.note((e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''), 'bad'); }
+  }
+  private hear(e: ChatEvent) {
+    if (!this.busy) return;
+    if (e.t === 'begin') this.said = null;
+    else if (e.t === 'text') { if (!this.said) { this.said = this.note('', 'ai'); this.words = ''; } this.words += e.text; fill(this.said, this.words); this.down(); }
+    else if (e.t === 'tool') { this.said = null; this.tools.set(e.id, this.note(doing(e.name, e.input), 'step')); }
+    else if (e.t === 'tool-end') { const d = this.tools.get(e.id); d?.classList.add(e.error ? 'failed' : 'done'); if (d && e.error) d.title = e.error; }
+    else if (e.t === 'note') this.note(e.text);
+    else { this.set(false); this.list.querySelectorAll('.step:not(.done, .failed)').forEach(d => d.classList.add('failed')); if (e.stopped) this.note(tr('Đã dừng.')); else if (e.error) { this.note(e.error, 'bad'); if (/log ?in|authenticat|401|API key/i.test(e.error)) this.ready = false; } }
+  }
+}

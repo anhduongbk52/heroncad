@@ -43,3 +43,4 @@ export function swap(h: Runner, e: Entity, parts: Shape[]) {
 }
 export const num = (v: number) => String(Number(v.toFixed(4)));
 
+export function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; }

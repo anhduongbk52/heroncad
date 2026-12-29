@@ -17,6 +17,8 @@ const FILES: Record<string, [string, boolean?, boolean?]> = {
   cour: ['Courier New'], courbd: ['Courier New', true], calibri: ['Calibri'], calibrib: ['Calibri', true], tahoma: ['Tahoma'], tahomabd: ['Tahoma', true],
   verdana: ['Verdana'], segoeui: ['Segoe UI'], consola: ['Consolas'], cambria: ['Cambria'],
 };
+/** Tên file font và họ font của các font thường gặp, chỉ lấy bản thường. */
+export const FAMILIES: Record<string, string> = Object.fromEntries(Object.entries(FILES).filter(([, v]) => !v[1] && !v[2]).map(([k, v]) => [k, v[0]]));
 const faces = new Map<string, Face>();
 const mk = (family: string, bold = false, italic = false, sx = 1): Face => { const f = family.replace(/['"\\;<>&]/g, ''); return { family: f, css: `'${f}', Arial, 'Liberation Sans', sans-serif`, bold, italic, sx }; };
 /** Font hiển thị cho một chữ. SHX là nét vẽ riêng của AutoCAD nên phải thay bằng font có độ rộng gần đúng. */

@@ -30,6 +30,7 @@ npm test       # kiểm thử
 - `LANG` chọn giao diện tiếng Việt hoặc tiếng Anh (cũng ở trang đầu của `OP`). Mặc định là tiếng Anh, tên gọi theo AutoCAD.
 - `OP` mở cấu hình: màu nền, cỡ dấu thập và ô chọn, tự lưu, chuột phải, dò góc, điểm nắm, chữ mặc định.
 - Tùy chọn của mỗi lệnh hiện thành nút ở dòng lệnh: bấm nút hoặc gõ chữ cái trong ngoặc. Khi được hỏi chọn đối tượng, gõ ALL (tất cả), L (đối tượng cuối), P (nhóm trước).
+- `LA`, `ST`, `D` mở bảng quản lý layer, kiểu chữ và kiểu kích thước, bố cục và tên gọi theo AutoCAD: đóng băng, khóa layer, sửa nhiều layer một lúc, kiểu con, giá trị đặt riêng, so sánh kiểu. Sửa một kiểu thì mọi đối tượng dùng nó đổi theo. Layer và kiểu được ghi thành bản ghi DXF/DWG chuẩn.
 - F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc.
 
 | Nhóm | Lệnh |
@@ -43,13 +44,13 @@ npm test       # kiểm thử
 | Cắt và chia | AX (khớp hai đầu tới nét gần nhất), KHEHO (khe hở), CATKHUNG (chỉ giữ phần trong khung), CHIADOAN (chia thành đoạn rời), THEMDINH, XOADINH |
 | Sắp xếp và chọn | CANHANG (căn mép, dàn đều), MR (di chuyển kèm xoay), SCALETEXT, SELCHAIN (chuỗi nét nối nhau), DAOCHON |
 | Tính và thống kê | MASSPROP (diện tích, trọng tâm, mô men quán tính), TONGDAI (tổng chiều dài theo layer), DOKHE (khoảng cách ngắn nhất), THONGKE (đếm khối ra bảng) |
-| Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
+| Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D (quản lý kiểu kích thước), MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
 | Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
-| Layer | LA, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
+| Layer | LA (quản lý layer), LAYISO, LAYUNISO, LAYOFF, LAYON, LAYFRZ, LAYTHW, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
 | Layout | LAYOUT (LO) tạo, chép, đổi tên, xóa; MVIEW (MV) khung nhìn chữ nhật, đa giác, từ đối tượng, 2/3/4 khung, khóa, bật tắt; VPSCALE tỷ lệ; VPLAYER ẩn layer riêng từng khung; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM nhận `1/50XP` |
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
-| Biến | DIMCEN, DIMTXT, DIMDEC, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
+| Biến | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE và các biến DIM khác, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
 | In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector |
 | Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE |
 
@@ -60,6 +61,12 @@ HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở Heron
 ```powershell
 claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
 ```
+## Khung AI
+
+Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
+
+Khung này chạy [Claude Code](https://claude.com/claude-code) có sẵn trên máy bạn, chỉ với các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Bạn tự đăng nhập Claude Code bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic. HeronCAD không trực thuộc và không được Anthropic bảo trợ.
+
 
 Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` và `args` là đường dẫn tới `electron/mcp.cjs`. Cần Node.js 20 trở lên.
 

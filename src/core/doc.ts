@@ -1,8 +1,10 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
 import { tr } from './lang';
-import { Entity, InsertS, Props, Shape, Color, bbox, styled } from './entities';
+import { DimS, Entity, InsertS, Props, Shape, Color, bbox, styled } from './entities';
 import type { Box } from './geom';
 import { STANDARD, TextStyle } from './style';
+import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
+import { dressed, redress } from './dimgeo';
 import { BlockDef, makeAtts, same, uses } from './blocks';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox } from './geom';
@@ -10,7 +12,8 @@ import { TabStyle, stdStyle } from './table';
 import { FldEnv, HOST } from './field';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
-export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean }
+export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; desc?: string }
+export const isOn = (l: Layer) => l.visible && !l.frozen;
 /** AutoCAD bắt buộc layer Defpoints không in. */
 export const printable = (l: Layer) => !l.noPlot && !same(l.name, 'Defpoints');
 export const mkLayer = (name: string, color: Color = 7, ltype = 'CONTINUOUS'): Layer => ({ name, color, ltype, lw: -3, visible: true, locked: false });
@@ -21,14 +24,14 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean }
+interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
 interface Index { es: (Entity | undefined)[]; at: Map<number, number>; b: Float64Array; last: number }
 interface Space { list: Entity[] | null; ix: Index | null }
 export type Vp = Entity & ViewportS;
 
 /** Thiết lập hiện hành, không nằm trong hoàn tác. */
-const NOW = ['tab', 'vp', 'color', 'ltype', 'textStyle', 'tabStyle'] as const;
+const NOW = ['tab', 'vp', 'color', 'ltype', 'textStyle', 'tabStyle', 'dimStyle', 'dimOver'] as const;
 
 export class Doc {
   private ents = new Map<number, Entity>();
@@ -42,13 +45,24 @@ export class Doc {
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()] };
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
   modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
   /** Kiểu chữ của bản vẽ, kể cả kiểu chưa dùng; textStyle là kiểu hiện hành cho chữ mới. */
-  styles: TextStyle[] = [STANDARD];
+  get styles() { return this.st.styles; }
+  set styles(v: TextStyle[]) { if (v !== this.st.styles) this.setState({ styles: v }); }
   textStyle = STANDARD;
+  /** Kiểu kích thước; dimStyle là tên kiểu hiện hành, dimOver là các biến đang đặt khác kiểu đó cho kích thước vẽ mới. */
+  get dimStyles() { return this.st.dimStyles; }
+  set dimStyles(v: DimStyle[]) { if (v !== this.st.dimStyles) this.setState({ dimStyles: v }); }
+  dimStyle = 'Standard';
+  dimOver: DimOver = {};
+  findDim(name: string) { return this.st.dimStyles.find(s => same(s.name, name)); }
+  /** Kiểu hiện hành, hoặc kiểu con của nó dành cho loại kích thước kind. */
+  dimCur(kind?: DimKind): DimStyle { const s = this.findDim(this.dimStyle) ?? this.findDim('Standard') ?? this.st.dimStyles[0]; return (kind && this.findDim(`${s.name}$${CHILD[kind]}`)) || s; }
+  /** Các giá trị cho một kích thước mới. */
+  dimProps(kind: DimKind) { return dressed(this.dimCur(kind), kind, this.dimOver); }
   /** Kiểu bảng của bản vẽ và kiểu hiện hành. */
   tabStyles: TabStyle[] = [stdStyle()];
   tabStyle = 'Standard';
@@ -92,9 +106,9 @@ export class Doc {
   get(id: number) { return this.ents.get(id); }
   layer(name: string) { return this.st.layers.find(l => l.name === name) ?? this.st.layers[0]; }
   /** Layer có hiện ở không gian đang làm việc không, kể cả bị ẩn riêng trong khung nhìn. */
-  private shown(k = this.space) { const f = k ? undefined : this.port?.frz; return new Map(this.st.layers.map(l => [l.name, l.visible && !f?.includes(l.name)])); }
-  isVisible = (e: Entity) => this.layer(e.layer).visible;
-  isEditable = (e: Entity) => { const l = this.layer(e.layer); return l.visible && !l.locked && !(this.vp && this.port?.frz?.includes(l.name)); };
+  private shown(k = this.space) { const f = k ? undefined : this.port?.frz; return new Map(this.st.layers.map(l => [l.name, isOn(l) && !f?.includes(l.name)])); }
+  isVisible = (e: Entity) => isOn(this.layer(e.layer));
+  isEditable = (e: Entity) => { const l = this.layer(e.layer); return isOn(l) && !l.locked && !(this.vp && this.port?.frz?.includes(l.name)); };
   visible(k = this.space) {
     const m = this.shown(k);
     return this.list(k).filter(e => m.get(e.layer) ?? true);
@@ -166,7 +180,7 @@ export class Doc {
   fork(): Doc {
     const d = new Doc();
     d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path;
-    d.ltypes = { ...this.ltypes }; d.styles = [...this.styles]; d.tabStyles = [...this.tabStyles];
+    d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
     return d;
@@ -184,7 +198,7 @@ export class Doc {
     const r = this.compare(d);
     d.commit();
     this.run(() => { for (const id of r.deleted) this.put(id, undefined); for (const id of [...r.changed, ...r.added]) this.put(id, d.ents.get(id)); if (this.st !== d.st) { this.st = d.st; this.version++; } });
-    this.nextId = d.nextId; this.lowId = d.lowId; this.nextLayout = d.nextLayout; this.modelPage = d.modelPage; this.ltypes = d.ltypes; this.styles = d.styles; this.tabStyles = d.tabStyles;
+    this.nextId = d.nextId; this.lowId = d.lowId; this.nextLayout = d.nextLayout; this.modelPage = d.modelPage; this.ltypes = d.ltypes; this.tabStyles = d.tabStyles;
     for (const k of NOW) if (d[k] !== d.from[k]) (this as unknown as Record<string, unknown>)[k] = d[k];
     this.go(this.tab, this.vp);
     return r;
@@ -223,7 +237,7 @@ export class Doc {
   }
   private play(t: Tx, side: 0 | 1) {
     for (const [id, r] of t.ents) this.write(id, r[side]);
-    this.st = t.state[side]; this.version++; this.go(this.tab, this.vp);
+    this.st = t.state[side]; this.version++; if (!this.styles.includes(this.textStyle)) this.textStyle = this.styles.find(s => same(s.name, this.textStyle.name)) ?? this.styles[0]; this.go(this.tab, this.vp);
   }
   undo() { this.commit(); const t = this.undos.pop(); if (!t) return false; this.play(t, 0); this.redos.push(t); return true; }
   redo() { const t = this.redos.pop(); if (!t) return false; this.play(t, 1); this.undos.push(t); return true; }
@@ -313,11 +327,32 @@ export class Doc {
   private restyle<T extends Shape>(s: T): T {
     if (s.type === 'insert') return s.att ? { ...s, att: s.att.map(a => this.restyle(a)) } : s;
     if (s.type === 'leader') return s.text ? { ...s, text: this.restyle(s.text) } : s;
-    if (s.type !== 'text' && s.type !== 'dim') return s;
-    if (!s.st) return this.textStyle === STANDARD ? s : { ...s, ...(s.type === 'text' ? styled(this.textStyle) : { st: this.textStyle }) };
+    if (s.type === 'dim') return this.redim(s) as T;
+    if (s.type !== 'text') return s;
+    if (!s.st) return this.textStyle === STANDARD ? s : { ...s, ...styled(this.textStyle) };
     const own = this.styles.find(x => same(x.name, s.st!.name));
-    if (!own) this.styles.push(s.st);
+    if (!own) this.styles = [...this.styles, s.st];
     return own && own !== s.st ? { ...s, st: own } : s;
+  }
+  /** Kiểu chữ trùng tên đang có, chưa có thì thêm vào. */
+  private text(st: TextStyle) { const own = this.styles.find(x => same(x.name, st.name)); if (!own) this.styles = [...this.styles, st]; return own ?? st; }
+  /** Kích thước từ nơi khác: như chữ, kiểu trùng tên của bản vẽ này được dùng. */
+  private redim(s: DimS): DimS {
+    if (s.ds && this.dimStyles.includes(s.ds) && (!s.st || this.styles.includes(s.st))) return s;
+    if (!s.ds) { const ds = this.findDim('Standard') ?? this.dimStyles[0], k = s.h / textH(ds); s = { ...s, ds, ...(Math.abs(k - 1) > 1e-9 && { ov: { scale: (ds.scale || 1) * k } }) }; }
+    else {
+      let own = this.findDim(s.ds.name);
+      if (!own) { own = s.ds.st ? { ...s.ds, st: this.text(s.ds.st) } : s.ds; this.dimStyles = [...this.dimStyles, own]; }
+      s = redress(s, own, true);
+    }
+    return s.st ? { ...s, st: this.text(s.st) } : s;
+  }
+  /** Thay mọi đối tượng, kể cả trong khối, theo f; trả lại chính nó nghĩa là không đổi. */
+  mapEnts(f: (e: Entity) => Entity) {
+    this.run(() => {
+      for (const e of this.every()) { const n = f(e); if (n !== e) this.put(e.id, n); }
+      if (this.blocks.some(b => b.ents.some(e => f(e) !== e))) this.mapDefs(d => (!d.tab && d.ents.some(e => f(e) !== e) ? { ...d, ents: d.ents.map(f) } : null));
+    });
   }
   /** Đưa định nghĩa khối (dán từ bản vẽ khác) vào tài liệu; trùng tên thì dùng bản đang có. */
   private adopt(d: BlockDef): BlockDef {

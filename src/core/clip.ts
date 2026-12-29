@@ -16,7 +16,7 @@ export const makeClip = (d: Doc, es: Entity[], base: Pt): Clip => ({ es, base, l
 /** Bản vẽ mới chỉ gồm các đối tượng đã cho. */
 export function extract(d: Doc, es: Entity[]): Doc {
   const n = new Doc();
-  Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = [...d.styles]; n.tabStyles = [...d.tabStyles]; n.tabStyle = d.tabStyle;
+  Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = d.styles; n.dimStyles = d.dimStyles; n.dimStyle = d.dimStyle; n.dimOver = d.dimOver; n.tabStyles = [...d.tabStyles]; n.tabStyle = d.tabStyle;
   for (const l of d.layers) if (l.name === '0') n.updateLayer('0', l); else n.addLayer(l);
   copyAll(n, es.filter(e => e.type !== 'viewport'));
   n.textStyle = d.textStyle;
@@ -73,7 +73,7 @@ export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
 /** Bản vẽ tạm chứa hình của khối, gốc tọa độ là điểm gốc khối. */
 export function openBlock(d: Doc, def: BlockDef): Doc {
   const t = new Doc();
-  t.ltypes = d.ltypes; t.setLtscale(d.ltscale); t.styles = d.styles;
+  t.ltypes = d.ltypes; t.setLtscale(d.ltscale); t.styles = d.styles; t.dimStyles = d.dimStyles; t.dimStyle = d.dimStyle; t.dimOver = d.dimOver;
   for (const l of d.layers) if (l.name === '0') t.updateLayer('0', l); else t.addLayer(l);
   for (const b of d.blocks) if (b !== def && !uses(b, def.name)) t.defineBlock(b);
   const m = def.base.x || def.base.y ? O.translate(pt(-def.base.x, -def.base.y)) : null;
@@ -88,7 +88,7 @@ export function saveBlock(d: Doc, t: Doc, name: string): string | null {
   d.begin();
   for (const l of t.layers) { const o = d.layers.find(x => x.name === l.name); if (!o) d.addLayer(l); else if (JSON.stringify(o) !== JSON.stringify(l)) d.updateLayer(l.name, l); }
   for (const b of t.blocks) if (d.block(b.name) !== b) d.defineBlock(b);
-  d.styles = t.styles;
+  d.styles = t.styles; d.dimStyles = t.dimStyles;
   d.defineBlock(def);
   d.commit();
   return null;

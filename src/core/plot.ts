@@ -2,7 +2,7 @@
 import { Box, Pt, Prim, ang, len, clipSeg, overlap, primAt, pt } from './geom';
 import { PolyS, Entity, LINE_GAP, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
 import { bands, evenWidth, isWide, thin } from './width';
-import { Doc, printable } from './doc';
+import { Doc, isOn, printable } from './doc';
 import { faceOf } from './style';
 import { hatchSegs } from './hatch';
 import { boundsOf } from './ops';
@@ -60,8 +60,8 @@ function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number,
     }
     if (e.type === 'point') { const q = T(e.p); return path(`M${n(q.x - 1)} ${n(q.y)}h2M${n(q.x)} ${n(q.y - 1)}v2`); }
     if (e.type === 'dim') {
-      const g = dimGeo(e);
-      return path(g.segs.map(([x, y]) => `M${P(x)}L${P(y)}`).join('') + (g.arc ? curve(g.arc, true) : '')) + `<path d="${g.tris.map(t => `M${t.map(P).join('L')}Z`).join('')}" fill="${col}"/>` + text(g.text, col);
+      const g = dimGeo(e), tint = (c: number) => { const x = !c || mono ? col : cssColor(c === 256 ? l.color : c); return x === '#ffffff' ? '#000000' : x; }, [cd, ce, ct] = g.clr.map(tint), stroke = (d: string, c: string) => (d ? `<path d="${d}" stroke="${c}" stroke-width="${n(lw)}"/>` : ''), segs = (v: [Pt, Pt][]) => v.map(([x, y]) => `M${P(x)}L${P(y)}`).join('');
+      return stroke(segs(g.segs.slice(0, g.ne)), ce) + stroke(segs([...g.segs.slice(g.ne), ...g.deco]) + g.arcs.map(a => curve(a, true)).join(''), cd) + (g.tris.length ? `<path d="${g.tris.map(t => `M${t.map(P).join('L')}Z`).join('')}" fill="${cd}"/>` : '') + [g.text, ...g.more].map(t => text(t, ct)).join('');
     }
     if (e.type === 'xline') { const s = prims(e)[0] as { a: Pt; b: Pt }, c = clipSeg(s.a, s.b, seen); return c ? path(`M${P(c[0])}L${P(c[1])}`, dash) : ''; }
     if (isWide(e)) { // như AutoCAD: đã có bề rộng thì bỏ qua bề dày nét của layer
@@ -82,7 +82,7 @@ export function plotLayout(doc: Doc, l: Layout, mono: boolean): Plot {
   const parts: string[] = [], es = doc.list(l.id);
   for (const e of es) {
     if (e.type !== 'viewport' || e.off) continue;
-    const k = e.k * l.u, cx = at.ox + e.c.x * l.u, cy = at.oy - e.c.y * l.u, sees = vpSees(e), on = new Map(doc.layers.map(x => [x.name, x.visible && !e.frz?.includes(x.name)])), kids: Entity[] = [], id = `v${l.id}_${e.id}`;
+    const k = e.k * l.u, cx = at.ox + e.c.x * l.u, cy = at.oy - e.c.y * l.u, sees = vpSees(e), on = new Map(doc.layers.map(x => [x.name, isOn(x) && !e.frz?.includes(x.name)])), kids: Entity[] = [], id = `v${l.id}_${e.id}`;
     doc.scan(sees, 1 / k, x => { kids.push(x); }, 0, on);
     const loop = prims({ type: 'poly', closed: true, v: vpLoop(e) }).flatMap(p => (p.k === 's' ? [p.a] : Array.from({ length: 64 }, (_, i) => primAt(p, i / 64)))).map(p => `${n(at.ox + p.x * l.u)},${n(at.oy - p.y * l.u)}`).join(' ');
     const g = pen(doc, mono, { ox: cx - e.vc.x * k, oy: cy + e.vc.y * k, k }, sees, doc.pslt ? doc.ltscale * l.u : doc.ltscale * k, e.frz)(kids);

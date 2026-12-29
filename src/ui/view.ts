@@ -7,7 +7,7 @@ import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { Face, faceOf } from '../core/style';
-import type { Doc, Vp } from '../core/doc';
+import { isOn, type Doc, type Vp } from '../core/doc';
 import { Mat, transform } from '../core/ops';
 import { sheetOf, vpBox, vpLoop, vpSees } from '../core/vport';
 import { cssColor } from '../core/color';
@@ -179,10 +179,13 @@ export class View {
     t.s.split('\n').forEach((l, i) => { c.save(); c.translate(0, -top + px + i * px * LINE_GAP); c.transform(sx, 0, skew, 1, 0, 0); c.fillText(l, 0, 0); c.restore(); });
     c.restore();
   }
-  dim(c: CanvasRenderingContext2D, g: DimGeo) {
-    c.beginPath(); for (const [a, b] of g.segs) this.trace(c, { k: 's', a, b }); if (g.arc) this.trace(c, g.arc); c.stroke();
+  /** tone: màu của từng phần theo mã trong kiểu kích thước; không có thì vẽ một màu đang đặt. */
+  dim(c: CanvasRenderingContext2D, g: DimGeo, tone?: (n: number) => string) {
+    const ink = (i: number) => { if (tone) c.strokeStyle = c.fillStyle = tone(g.clr[i]); }, segs = (v: [Pt, Pt][]) => { for (const [a, b] of v) this.trace(c, { k: 's', a, b }); };
+    if (g.ne) { ink(1); c.beginPath(); segs(g.segs.slice(0, g.ne)); c.stroke(); }
+    ink(0); c.beginPath(); segs(g.segs.slice(g.ne)); segs(g.deco); for (const a of g.arcs) this.trace(c, a); c.stroke();
     c.beginPath(); for (const t of g.tris) { t.forEach((p, i) => { const s = this.toS(p); if (i) c.lineTo(s.x, s.y); else c.moveTo(s.x, s.y); }); c.closePath(); } c.fill();
-    this.text(c, g.text);
+    ink(2); this.text(c, g.text); for (const t of g.more) this.text(c, t);
   }
   private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of e.loops) this.path(c, { type: 'poly', closed: true, v }); }
   hatch(c: CanvasRenderingContext2D, e: HatchS) {
@@ -223,7 +226,7 @@ export class View {
     c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = DESK; c.fillRect(0, 0, this.w, this.h);
     c.fillStyle = '#0004'; c.fillRect(a.x + 5, a.y + 5, z.x - a.x, z.y - a.y); c.fillStyle = '#ffffff'; c.fillRect(a.x, a.y, z.x - a.x, z.y - a.y);
     let n = 0;
-    const at = this.box, on = doc.layers.map(x => [x.name, x.visible] as [string, boolean]);
+    const at = this.box, on = doc.layers.map(x => [x.name, isOn(x)] as [string, boolean]);
     for (const e of es) {
       if (e.off || !overlap(vpBox(e), at)) continue;
       const v = this.using(this.inside(e, this.map)), m = this.toS(e.c), sees = vpSees(e), s = v.box;
@@ -248,7 +251,7 @@ export class View {
     c.setLineDash([]); c.globalAlpha = 1;
     if (!o.bare) { c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h); if (o.grid) this.drawGrid(c); }
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
-    const seen = (n: string) => (on ? on.get(n) ?? true : (layers.get(n) ?? doc.layers[0]).visible && !(k0 ? undefined : doc.port?.frz)?.includes(n));
+    const seen = (n: string) => (on ? on.get(n) ?? true : isOn(layers.get(n) ?? doc.layers[0]) && !(k0 ? undefined : doc.port?.frz)?.includes(n));
     const g = doc.slots(k0).length > HEAVY ? theGpu(View.gpu) : null;
     let key = '', open = false;
     const flush = () => { if (open) { c.stroke(); open = false; } };
@@ -289,7 +292,7 @@ export class View {
       }
       if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
-      else if (e.type === 'dim') { flush(); c.setLineDash([]); this.dim(c, dimGeo(e)); key = ''; }
+      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
         if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }

@@ -355,7 +355,7 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
 
 export function explode(e: Shape): Shape[] | null {
   if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
-  if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...(g.arc ? [arcShape(g.arc)] : []), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text]; }
+  if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text, ...g.more]; }
   if (e.type === 'insert') return explodeInsert(e);
   if (e.type === 'leader') return leadParts(e);
   if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' || !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }

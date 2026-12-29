@@ -12,6 +12,8 @@ import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
 import { bands, inRing, isWide, ringPoly } from './width';
 import { ViewportS, vpLoop } from './vport';
+import { DimGeo, dimGeo } from './dimgeo';
+import type { DimOver, DimStyle } from './dimstyle';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
 export interface Props { layer: string; color?: Color; ltype?: string; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
@@ -36,7 +38,7 @@ export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy:
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
 export type { SplineS, LeadS, ViewportS };
 export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
 export type Entity = Shape & Props & { id: number };
@@ -150,7 +152,6 @@ export function textCorners(t: TextS): Pt[] {
   return [pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x1, b.y1), pt(b.x0, b.y1)].map(p => pt(t.p.x + p.x * c - p.y * s, t.p.y + p.x * s + p.y * c));
 }
 
-const fmt = (v: number, dec: number) => String(Number(v.toFixed(dec)));
 /** Góc chữ luôn đọc được từ dưới lên hoặc từ phải sang. */
 export const readable = (a: number) => { const n = norm(a); return n > Math.PI / 2 + 1e-6 && n <= Math.PI * 1.5 + 1e-6 ? n - Math.PI : n > Math.PI ? n - TAU : n; };
 
@@ -173,54 +174,8 @@ export function rays(c: Pt, l1: Pt[], l2: Pt[], q: Pt): [Pt, Pt] | null {
   const end = (l: Pt[], u: Pt, s: number) => { const g = s < 0 ? -1 : 1, best = l.map(p => ({ p, t: g * dot(sub(p, c), u) })).sort((a, b) => b.t - a.t)[0]; return best.t > 1e-6 ? best.p : add(c, mul(u, g * len(w))); };
   return [end(l1, u, cross(w, v) / d), end(l2, v, cross(u, w) / d)];
 }
-export interface DimGeo { arc?: ArcP; segs: [Pt, Pt][]; tris: [Pt, Pt, Pt][]; text: TextS; def: Pt }
-export function dimGeo(d: DimS): DimGeo {
-  const h = d.h, segs: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
-  const val = (d.kind === 'radius' ? 'R' : d.kind === 'diameter' ? 'Ø' : '') + fmt(dimValue(d), d.dec);
-  const s = d.text ? d.text.replace('<>', d.kind === 'angular' ? val + '°' : val) : d.kind === 'angular' ? val + '°' : val;
-  const arrow = (tip: Pt, dir: Pt) => { // dir: hướng từ mũi tên vào thân
-    const b = add(tip, mul(dir, h)), n = mul(perp(dir), h / 6);
-    tris.push([tip, add(b, n), sub(b, n)]);
-  };
-  const label = (p: Pt, a: number): TextS => {
-    const r = readable(a);
-    return { type: 'text', p: add(p, mul(polar(pt(0, 0), 1, r + Math.PI / 2), h)), h, rot: r, s, ha: 1, va: 2, ...styled(d.st) };
-  };
-  if (d.kind === 'linear' || d.kind === 'aligned') {
-    const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1));
-    const onto = (p: Pt) => add(d.p3, mul(u, dot(sub(p, d.p3), u)));
-    const q1 = onto(d.p1), q2 = onto(d.p2);
-    for (const [p, q] of [[d.p1, q1], [d.p2, q2]]) {
-      const l = dist(p, q);
-      if (l > h * 0.3) { const w = unit(sub(q, p)); segs.push([add(p, mul(w, h * 0.25)), add(q, mul(w, h * 0.5))]); }
-    }
-    const l = dist(q1, q2), w = l > 1e-9 ? unit(sub(q2, q1)) : u;
-    if (l >= h * 3) { segs.push([q1, q2]); arrow(q1, w); arrow(q2, mul(w, -1)); }
-    else { segs.push([add(q1, mul(w, -h * 2)), add(q2, mul(w, h * 2))]); arrow(q1, mul(w, -1)); arrow(q2, w); }
-    return { segs, tris, text: label(mid(q1, q2), ang(u)), def: q2 };
-  }
-  if (d.kind === 'angular') {
-    const arc = dimArc(d), { c, r, a0, sw } = arc, am = a0 + sw / 2, wide = r * sw >= h * 3, k = h / 2 / Math.max(r, h);
-    for (const p of [d.p1, d.p2]) { const q = polar(c, r, ang(sub(p, c))), l = dist(p, q); if (l > h * 0.3) { const w = unit(sub(q, p)); segs.push([add(p, mul(w, h * 0.25)), add(q, mul(w, h * 0.5))]); } }
-    const tip = (a: number, s: number) => arrow(polar(c, r, a), polar(pt(0, 0), 1, a + s * (Math.PI / 2 + k)));
-    if (wide) { tip(a0, 1); tip(a0 + sw, -1); } else { tip(a0, -1); tip(a0 + sw, 1); }
-    return { segs, tris, arc: wide ? arc : { ...arc, a0: a0 - (h * 2) / r, sw: sw + (h * 4) / r }, text: label(polar(c, r, am), am - Math.PI / 2), def: polar(c, r, am) };
-  }
-  if (d.kind === 'ordinate') { // đường dẫn vuông góc phương đo, gấp khúc nếu chữ lệch sang bên
-    const u = polar(pt(0, 0), 1, d.rot), n = perp(u), v = sub(d.p2, d.p1), g = dot(v, n) < 0 ? -1 : 1, w = mul(n, g), off = dot(v, u);
-    const tw = metrics.width(s, h, styled(d.st)) * (d.st?.wf ?? 1), a = add(d.p1, mul(w, h * 0.25)), end = add(d.p2, mul(w, tw + h * 0.5));
-    if (Math.abs(off) < 1e-6 * Math.max(1, h)) segs.push([a, end]);
-    else { const q2 = sub(d.p2, mul(w, 2 * h)), q1 = sub(sub(q2, mul(w, 2 * h)), mul(u, off)); segs.push([a, q1], [q1, q2], [q2, end]); }
-    return { segs, tris, text: label(add(d.p2, mul(w, h * 0.25 + tw / 2)), ang(w)), def: d.p4! };
-  }
-  // Bán kính / đường kính: đường kích thước đi qua tâm
-  const c = d.kind === 'radius' ? d.p1 : mid(d.p1, d.p2), r = d.kind === 'radius' ? dist(d.p1, d.p2) : dist(d.p1, d.p2) / 2;
-  const u = unit(sub(d.p2, c)), tip = add(c, mul(u, r));
-  const t = dot(sub(d.p3, c), u), start = d.kind === 'radius' ? c : sub(c, mul(u, r));
-  if (t > r) { segs.push([start, add(c, mul(u, t))]); arrow(tip, u); } else { segs.push([start, tip]); arrow(tip, mul(u, -1)); }
-  if (d.kind === 'diameter') arrow(start, u);
-  return { segs, tris, text: label(add(c, mul(u, t)), ang(u)), def: start };
-}
+export { dimGeo };
+export type { DimGeo };
 
 const boxes = new WeakMap<Shape, Box>();
 export function bbox(e: Shape): Box {
@@ -237,7 +192,7 @@ function calcBox(e: Shape): Box {
   if (e.type === 'line') return { x0: Math.min(e.a.x, e.b.x), y0: Math.min(e.a.y, e.b.y), x1: Math.max(e.a.x, e.b.x), y1: Math.max(e.a.y, e.b.y) };
   if (e.type === 'point') return boxOf([e.p]);
   if (e.type === 'text') return boxOf(textCorners(e));
-  if (e.type === 'dim') { const g = dimGeo(e); return boxOf([...g.segs.flat(), ...g.tris.flat(), ...textCorners(g.text), ...(g.arc ? Array.from({ length: 33 }, (_, i) => primAt(g.arc!, i / 32)) : [])]); }
+  if (e.type === 'dim') { const g = dimGeo(e); return boxOf([...g.segs.flat(), ...g.deco.flat(), ...g.tris.flat(), ...[g.text, ...g.more].flatMap(textCorners), ...g.arcs.flatMap(a => Array.from({ length: 33 }, (_, i) => primAt(a, i / 32)))]); }
   if (e.type === 'leader') return leadBox(e);
   if (e.type === 'hatch') return boxOf(flatLoops(e).flat());
   if (e.type === 'insert') { const bs = expand(e).map(bbox); return bs.length ? boxOf(bs.flatMap(b => [pt(b.x0, b.y0), pt(b.x1, b.y1)])) : boxOf([e.p]); }
@@ -278,7 +233,7 @@ function calcBox(e: Shape): Box {
 }
 
 function inQuad(c: Pt[], q: Pt) { return c.every((p, i) => cross(sub(c[(i + 1) % 4], p), sub(q, p)) >= 0); }
-const segShapes = (g: DimGeo): Shape[] => [...g.segs.map(([a, b]) => line(a, b)), ...(g.arc ? [arcShape(g.arc)] : [])];
+const segShapes = (g: DimGeo): Shape[] => [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape)];
 export const arcShape = (p: ArcP): ArcS => ({ type: 'arc', c: p.c, r: p.r, a0: norm(p.sw > 0 ? p.a0 : p.a0 + p.sw), a1: norm(p.sw > 0 ? p.a0 + p.sw : p.a0) });
 
 /** Khoảng cách từ q tới đối tượng, dùng khi chọn. */

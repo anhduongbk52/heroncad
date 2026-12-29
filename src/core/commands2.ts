@@ -6,7 +6,7 @@ import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
 import { scaleText } from './scale';
-import { G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip } from './ask';
+import { askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip } from './ask';
 import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
@@ -14,6 +14,9 @@ import { TextStyle } from './style';
 import { makeAtts } from './blocks';
 import { retext, sizeLead } from './leader';
 import type { Doc } from './doc';
+import { parentName } from './dimstyle';
+import { styleOf } from './dimgeo';
+import { isTab } from './table';
 import type { Cmd, Command, Runner } from './runner';
 
 export type Picked = { e: Entity; p: Pt };
@@ -24,7 +27,6 @@ export function* pickOne(h: Runner, msg: string, o: R<'pick'> = {}): G<Picked | 
   return 'id' in a ? { e: h.doc.get(a.id)!, p: a.p } : 'opt' in a ? a.opt : null;
 }
 export const isPick = (a: Picked | string | null): a is Picked => !!a && typeof a === 'object';
-function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; }
 export const round = (e: Entity, q: Pt): { c: Pt; r: number } | null => {
   if (e.type === 'circle' || e.type === 'arc') return e;
   if (e.type !== 'poly') return null;
@@ -32,7 +34,7 @@ export const round = (e: Entity, q: Pt): { c: Pt; r: number } | null => {
   return p.k === 'a' ? p : null;
 };
 const lastDim = (h: Runner) => h.doc.list().filter((e): e is Entity & DimS => e.type === 'dim' && (e.kind === 'linear' || e.kind === 'aligned')).at(-1);
-const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, h: h.mem.dimH, dec: h.mem.dimDec, ...d });
+const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...h.doc.dimProps(d.kind), ...d });
 
 // ---------- Dấu tâm và đường tâm ----------
 /** Theo biến DIMCEN: dương = dấu cộng, âm = thêm đường tâm vượt ra ngoài đường tròn, 0 = không vẽ. */
@@ -46,25 +48,25 @@ export function centerMark(c: Pt, r: number, cen: number): LineS[] {
   return out;
 }
 function* cDimCenter(h: Runner): Cmd {
-  if (!h.mem.dimCen) throw new O.OpError(tr('DIMCEN đang bằng 0 nên không vẽ dấu tâm. Gõ DIMCEN để đổi.'));
+  if (!h.dimCen) throw new O.OpError(tr('DIMCEN đang bằng 0 nên không vẽ dấu tâm. Gõ DIMCEN để đổi.'));
   for (;;) {
-    const a = yield* pickOne(h, tr`Chọn đường tròn hoặc cung (DIMCEN = ${num(h.mem.dimCen)}), Enter để kết thúc`, {
-      opts: { S: tr('Đổi DIMCEN') }, preview: (id, p) => { const o = round(h.doc.get(id)!, p); return o ? centerMark(o.c, o.r, h.mem.dimCen) : []; },
+    const a = yield* pickOne(h, tr`Chọn đường tròn hoặc cung (DIMCEN = ${num(h.dimCen)}), Enter để kết thúc`, {
+      opts: { S: tr('Đổi DIMCEN') }, preview: (id, p) => { const o = round(h.doc.get(id)!, p); return o ? centerMark(o.c, o.r, h.dimCen) : []; },
     });
     if (!a) return;
-    if (!isPick(a)) { yield* cDimCen(h); if (!h.mem.dimCen) return; continue; }
+    if (!isPick(a)) { yield* cDimCen(h); if (!h.dimCen) return; continue; }
     const o = round(a.e, a.p);
     if (!o) { h.log(tr('Đối tượng không phải đường tròn hay cung.'), true); continue; }
-    centerMark(o.c, o.r, h.mem.dimCen).forEach(s => h.doc.add(s));
+    centerMark(o.c, o.r, h.dimCen).forEach(s => h.doc.add(s));
   }
 }
 function* cDimCen(h: Runner): Cmd {
-  h.mem.dimCen = (yield* askNum(tr('DIMCEN: dương = dấu cộng, âm = dấu cộng và đường tâm, 0 = không vẽ'), h.mem.dimCen))!;
-  h.log(tr`DIMCEN = ${num(h.mem.dimCen)}. Dùng DCE để vẽ dấu tâm.`);
+  h.setDim({ cen: (yield* askNum(tr('DIMCEN: dương = dấu cộng, âm = dấu cộng và đường tâm, 0 = không vẽ'), h.dim.cen))! });
+  h.log(tr`DIMCEN = ${num(h.dim.cen)}. Dùng DCE để vẽ dấu tâm.`);
 }
 /** Vẽ bằng kiểu nét đường tâm, vượt ra ngoài một đoạn. */
 function* cCenterMark(h: Runner): Cmd {
-  const mk = (o: { c: Pt; r: number }) => { const l = o.r + Math.max(h.mem.dimH, o.r * 0.1); return [line(pt(o.c.x - l, o.c.y), pt(o.c.x + l, o.c.y)), line(pt(o.c.x, o.c.y - l), pt(o.c.x, o.c.y + l))]; };
+  const mk = (o: { c: Pt; r: number }) => { const l = o.r + Math.max(h.dimH, o.r * 0.1); return [line(pt(o.c.x - l, o.c.y), pt(o.c.x + l, o.c.y)), line(pt(o.c.x, o.c.y - l), pt(o.c.x, o.c.y + l))]; };
   for (;;) {
     const a = yield* pickOne(h, tr('Chọn đường tròn hoặc cung, Enter để kết thúc'), { preview: (id, p) => { const o = round(h.doc.get(id)!, p); return o ? mk(o) : []; } });
     if (!isPick(a)) return;
@@ -85,7 +87,7 @@ function* cCenterLine(h: Runner): Cmd {
   if (!isPick(b)) return;
   let m = straight(b);
   if (dot(sub(l.b, l.a), sub(m.b, m.a)) < 0) m = line(m.b, m.a);
-  const p = mid(l.a, m.a), q = mid(l.b, m.b), x = Math.max(h.mem.dimH, dist(p, q) * 0.05);
+  const p = mid(l.a, m.a), q = mid(l.b, m.b), x = Math.max(h.dimH, dist(p, q) * 0.05);
   if (same(p, q)) throw new O.OpError(tr('Hai cạnh này không có đường tâm.'));
   const u = unit(sub(q, p));
   h.doc.add(line(add(p, mul(u, -x)), add(q, mul(u, x))), { ltype: 'CENTER' });
@@ -150,8 +152,8 @@ const chain = (baseline: boolean) => function* (h: Runner): Cmd {
   const marks: [number, DimS][] = [];
   while (prev) {
     const d: DimS = prev, rot = d.kind === 'linear' ? d.rot : ang(sub(d.p2, d.p1)), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
-    const g = dot(sub(d.p3, d.p1), n) < 0 ? -1 : 1, p1 = baseline ? d.p1 : d.p2, p3 = baseline ? add(d.p3, mul(n, g * d.h * 3)) : d.p3;
-    const mk = (q: Pt): DimS => ({ type: 'dim', kind: 'linear', p1, p2: q, p3, rot, h: d.h, dec: d.dec, ...(d.st && { st: d.st }) });
+    const g = dot(sub(d.p3, d.p1), n) < 0 ? -1 : 1, p1 = baseline ? d.p1 : d.p2, p3 = baseline ? add(d.p3, mul(n, g * (() => { const { s, k } = styleOf(d); return s.dli * k; })())) : d.p3;
+    const mk = (q: Pt): DimS => ({ type: 'dim', kind: 'linear', p1, p2: q, p3, rot, h: d.h, dec: d.dec, ...(d.st && { st: d.st }), ...(d.ds && { ds: d.ds }), ...(d.ov && { ov: d.ov }) });
     const a = yield* askPt(tr('Gốc đường gióng tiếp theo, Enter để kết thúc'), { opts: { S: tr('Chọn kích thước gốc', 'nút'), ...(marks.length && { U: tr('Lùi') }) }, preview: q => (dimValue(mk(q)) > 1e-9 ? [mk(q)] : []) });
     if (!a) return;
     if (!isPt(a)) { if ('opt' in a && a.opt === 'U') { const [n, p] = marks.pop()!; h.doc.back(n); prev = p; } else prev = yield* pick(); continue; }
@@ -427,7 +429,7 @@ function matchTo(h: Runner, s: Entity, es: Entity[]) {
   for (const { id } of es) {
     const e = h.doc.get(id)!;
     if (e.type === 'text' && s.type === 'text' && matchOn.has('X')) { const { st, wf, ob, ff, ...g } = e; h.doc.replace(id, { ...g, h: s.h, ...(s.st && { st: s.st }), ...(s.wf && { wf: s.wf }), ...(s.ob && { ob: s.ob }), ...(s.ff && { ff: s.ff }) } as TextS); }
-    else if (e.type === 'dim' && s.type === 'dim' && matchOn.has('D')) { const { st, ...g } = e; h.doc.replace(id, { ...g, h: s.h, dec: s.dec, ...(s.st && { st: s.st }) } as DimS); }
+    else if (e.type === 'dim' && s.type === 'dim' && matchOn.has('D')) { const { st, ov, ds, ...g } = e; h.doc.replace(id, { ...g, h: s.h, dec: s.dec, ...(s.st && { st: s.st }), ...(s.ds && { ds: s.ds }), ...(s.ov && { ov: s.ov }) } as DimS); }
     else if (e.type === 'leader' && s.type === 'leader' && matchOn.has('D')) { const n = sizeLead(e, s.text?.h ?? s.z), { tip, curved, ...g } = n; h.doc.replace(id, { ...g, ...(s.tip && { tip: s.tip }), ...(s.curved && { curved: true }), ...(n.text && s.text && { text: { ...n.text, st: s.text.st, wf: s.text.wf, ob: s.text.ob } }) }); }
     else if (e.type === 'poly' && s.type === 'poly' && matchOn.has('P')) { const w = evenWidth(s); if (w !== null && w !== evenWidth(e)) h.doc.replace(id, setWidth(e, w)); }
     else if (e.type === 'hatch' && s.type === 'hatch' && matchOn.has('H')) h.doc.replace(id, { ...restyle(e, s.pattern, s.scale, s.angle), lines: s.lines });
@@ -581,8 +583,11 @@ function* cPurge(h: Runner): Cmd {
   const all: Entity[] = [...d.every(), ...d.blocks.flatMap(b => b.ents)], atts = all.flatMap(e => (e.type === 'insert' ? ((e as InsertS).att ?? []) : [])), used = new Set(atts.map(a => a.layer));
   for (const l of [...d.layers]) if (l.name.toLowerCase() !== 'defpoints' && !used.has(l.name)) d.removeLayer(l.name);
   const st = new Set([...all, ...atts].map(e => (e.type === 'leader' ? e.text?.st : 'st' in e ? e.st : undefined)));
+  const ds = new Set(all.flatMap(e => (e.type === 'dim' && e.ds ? [parentName(e.ds.name)] : []))), kinds = d.dimStyles.length;
+  d.dimStyles = d.dimStyles.filter(s => { const p = parentName(s.name); return p === d.dimCur().name || p === 'Standard' || ds.has(p); });
+  for (const s of d.dimStyles) st.add(s.st); for (const s of d.tabStyles) for (const r of [s.data, s.title, s.head]) st.add(r.st); for (const e of all as Shape[]) if (isTab(e)) for (const c of e.def.tab.cells.flat()) st.add(c.st);
   d.styles = d.styles.filter(s => s === d.textStyle || s.name === 'Standard' || st.has(s));
-  h.log(tr`Đã dọn ${blocks - d.blocks.length} khối, ${layers - d.layers.length} layer, ${styles - d.styles.length} kiểu chữ không dùng.`);
+  h.log(tr`Đã dọn ${blocks - d.blocks.length} khối, ${layers - d.layers.length} layer, ${styles - d.styles.length} kiểu chữ, ${kinds - d.dimStyles.length} kiểu kích thước không dùng.`);
 }
 function* cStyle(h: Runner): Cmd {
   const d = h.doc, n = yield* askText(tr`Tên kiểu chữ (đang có: ${d.styles.map(s => s.name).join(', ')})`, d.textStyle.name);
@@ -632,16 +637,17 @@ export const MORE: Command[] = [
   { name: 'ID', aliases: [], label: tr('Tọa độ điểm'), group: T, run: cId },
   { name: 'SELECTSIMILAR', aliases: [], label: tr('Chọn tương tự'), group: T, run: cSimilar },
   { name: 'PURGE', aliases: ['PU'], label: tr('Dọn phần không dùng'), group: T, run: cPurge },
-  { name: 'STYLE', aliases: ['ST'], label: tr('Kiểu chữ', 'lệnh'), group: T, run: cStyle },
+  { name: '-STYLE', aliases: [], label: tr('Kiểu chữ (dòng lệnh)'), group: T, run: cStyle },
   { name: 'LAYISO', aliases: [], label: tr('Cô lập layer'), group: L, run: cLayIso },
   { name: 'LAYUNISO', aliases: [], label: tr('Bỏ cô lập'), group: L, run: cLayUniso },
-  { name: 'LAYOFF', aliases: ['LAYFRZ'], label: tr('Tắt layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần tắt, Enter để kết thúc'), (h, n) => { h.doc.updateLayer(n, { visible: false }); return tr`Đã tắt layer ${n}. Gõ LAYON để bật lại tất cả.`; }) },
-  { name: 'LAYON', aliases: ['LAYTHW'], label: tr('Bật mọi layer'), group: L, run: function* (h) { show(h, () => true); } },
+  { name: 'LAYOFF', aliases: [], label: tr('Tắt layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần tắt, Enter để kết thúc'), (h, n) => { h.doc.updateLayer(n, { visible: false }); return tr`Đã tắt layer ${n}. Gõ LAYON để bật lại tất cả.`; }) },
+  { name: 'LAYON', aliases: [], label: tr('Bật mọi layer'), group: L, run: function* (h) { show(h, () => true); } },
+  { name: 'LAYFRZ', aliases: [], label: tr('Đóng băng layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần đóng băng, Enter để kết thúc'), (h, n) => { if (n === h.doc.current) throw new O.OpError(tr('Không đóng băng được layer hiện hành.')); h.doc.updateLayer(n, { frozen: true }); return tr`Đã đóng băng layer ${n}. Gõ LAYTHW để hiện lại.`; }) },
+  { name: 'LAYTHW', aliases: [], label: tr('Rã băng mọi layer'), group: L, run: function* (h) { h.doc.layers.forEach(l => { if (l.frozen) h.doc.updateLayer(l.name, { frozen: undefined }); }); } },
   { name: 'LAYMCUR', aliases: [], label: tr('Theo đối tượng'), group: L, run: layPick(tr('Chọn đối tượng để lấy layer của nó làm hiện hành'), (h, n) => { h.doc.setCurrent(n); return tr`Layer hiện hành: ${n}.`; }, true) },
   { name: 'LAYLCK', aliases: [], label: tr('Khóa layer'), group: L, run: layPick(tr('Chọn đối tượng trên layer cần khóa'), (h, n) => { h.doc.updateLayer(n, { locked: true }); return tr`Đã khóa layer ${n}.`; }, true) },
   { name: 'LAYULK', aliases: [], label: tr('Mở khóa layer'), group: L, run: cLayUnlock },
   { name: 'PAN', aliases: ['P'], label: tr('Kéo khung nhìn'), group: tr('Xem'), run: cPan },
   { name: 'DIMCEN', aliases: [], label: tr('Cỡ dấu tâm'), group: tr('Biến'), run: cDimCen },
-  sysvar('DIMTXT', 'dimH', tr('Chiều cao chữ kích thước'), pos), sysvar('DIMDEC', 'dimDec', tr('Số chữ số thập phân của kích thước'), int),
   sysvar('TEXTSIZE', 'textH', tr('Chiều cao chữ'), pos), sysvar('FILLETRAD', 'fillet', tr('Bán kính bo góc'), v => v >= 0), sysvar('OFFSETDIST', 'offset', tr('Khoảng cách song song'), pos), sysvar('HPSCALE', 'hScale', tr('Tỷ lệ mẫu gạch'), pos), sysvar('HPANG', 'hAngle', tr('Góc mẫu gạch'), () => true),
 ];

@@ -88,6 +88,6 @@ it('layer, dọn dẹp, tìm chữ, kiểu chữ, thông tin', () => {
   const r = run(); r.doc.addLayer(mkLayer('A')); r.doc.addLayer(mkLayer('B')); r.doc.addLayer(mkLayer('Thừa')); r.doc.add(line(pt(0, 0), pt(1, 0)), { layer: 'A' }); r.doc.add(line(pt(0, 0), pt(1, 1)), { layer: 'B' });
   r.go('LAYISO', 'sel:1'); expect(r.doc.visible()).toHaveLength(1); r.go('LAYUNISO'); expect(r.doc.layers.every(l => l.visible)).toBe(true); r.go('LAYLCK', 'p:1:0,0'); expect(r.doc.layer('A').locked).toBe(true); r.go('LAYULK', ''); expect(r.doc.layer('A').locked).toBe(false);
   r.doc.setCurrent('0'); r.go('PU'); expect(r.doc.layers.map(l => l.name)).toEqual(['0', 'A', 'B']);
-  r.go('ST', 'Tiêu đề', 'Times New Roman', '0.8', '', 'T', '0,0', '5', '0', 'Máy biến áp', 'FIND', 'biến', 'BIẾN'); const t = r.of<{ s: string; wf: number }>('text')[0]; expect(t.s).toBe('Máy BIẾN áp'); expect(t.wf).toBe(0.8);
+  r.go('-STYLE', 'Tiêu đề', 'Times New Roman', '0.8', '', 'T', '0,0', '5', '0', 'Máy biến áp', 'FIND', 'biến', 'BIẾN'); const t = r.of<{ s: string; wf: number }>('text')[0]; expect(t.s).toBe('Máy BIẾN áp'); expect(t.wf).toBe(0.8);
   expect(readDxf(writeDxf(r.doc)).doc.textStyle).toMatchObject({ name: 'Tiêu đề', family: 'Times New Roman' }); r.sel = new Set([1]); r.go('LI'); expect(r.out.at(-1)).toMatch(/Đoạn thẳng: .*dài 1.*layer A/); expect(TAU).toBeGreaterThan(6);
 });

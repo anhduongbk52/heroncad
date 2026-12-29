@@ -27,8 +27,9 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
     if (fsSync.existsSync(p)) throw new Error(tr`Đã có file ${p}. Hãy chọn tên khác.`);
     return p;
   };
-  async function go({ name, args }) {
-    const ws = windows(), a = args && typeof args === 'object' ? { ...args } : {};
+  async function go({ name, args, window }) {
+    // Trợ lý trong khung chat làm việc với đúng cửa sổ chứa khung đó, kể cả khi người dùng đang ở cửa sổ khác
+    const all = windows(), own = all.find(w => w.webContents.id === window), ws = own ? [own, ...all.filter(w => w !== own)] : all, a = args && typeof args === 'object' ? { ...args } : {};
     if (!TOOLS.some(t => t.name === name)) throw new Error(tr`Không có công cụ ${name}.`);
     if (!ws.length) throw new Error(tr('HeronCAD chưa có cửa sổ nào sẵn sàng.'));
     if (name === 'heroncad_drawings') {

@@ -205,6 +205,6 @@ function openWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', openWindow);
-  app.whenReady().then(() => { Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); });
+  app.whenReady().then(() => { Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); require('./chat.cjs')({ owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); });
 }
 app.on('window-all-closed', () => app.quit());

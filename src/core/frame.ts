@@ -115,12 +115,12 @@ export function* frameCmd(h: Runner, o: FrameOpts): G<void> {
   if (o.pick) { const a = yield* askPt(tr('Góc trái dưới của tờ giấy'), { preview: q => [mk(q)] }); if (!isPt(a)) return; p = a; }
   else if (was && Math.abs(was.k - k) < 1e-9 * k) p = pt(was.box.x0, was.box.y0);
   for (const l of LAYERS) d.addLayer(l);
-  if (!d.block(def.name)) d.styles.some(s => s.name === STYLE.name) || d.styles.push(STYLE);
+  if (!d.block(def.name)) d.styles.some(s => s.name === STYLE.name) || (d.styles = [...d.styles, STYLE]);
   if (old?.type === 'insert') {
     if (!d.block(def.name)) d.defineBlock(def);
     d.replace(old.id, { ...mk(p), def: d.block(def.name)! });
     if (old.def.name !== def.name) d.removeBlock(old.def.name);
   } else d.add(mk(p), { layer: THICK });
   h.log(tr`Khung ${o.paper} ${o.landscape ? tr('ngang') : tr('đứng')}, tỷ lệ ${vals.TY_LE}.${!o.pick && !fit.fits ? tr(' Bản vẽ lớn hơn khung: hãy chọn khổ giấy lớn hơn hoặc tỷ lệ nhỏ hơn.') : ''}`, !o.pick && !fit.fits);
-  if (Math.abs(k - 1) > 1e-9 && !old) h.log(tr`Để chữ kích thước in ra cao 2.5 mm ở tỷ lệ này, đặt DIMTXT = ${Number((2.5 * k).toFixed(4))}.`);
+  if (Math.abs(k - 1) > 1e-9 && !old) h.log(tr`Để chữ kích thước in ra cao 2.5 mm ở tỷ lệ này, đặt DIMSCALE = ${Number(k.toFixed(4))}.`);
 }

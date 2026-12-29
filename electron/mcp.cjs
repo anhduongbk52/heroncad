@@ -11,7 +11,7 @@ const call = (name, args) => new Promise((res, rej) => {
   const s = net.connect(PIPE); let buf = '', done = false;
   const end = (f, v) => { if (done) return; done = true; s.destroy(); f(v); };
   s.setEncoding('utf8'); s.setTimeout(330000, () => end(rej, new Error(tr('HeronCAD không trả lời.'))));
-  s.on('connect', () => s.write(JSON.stringify({ name, args }) + '\n'));
+  s.on('connect', () => s.write(JSON.stringify({ name, args, window: Number(process.env.HERONCAD_WINDOW) || undefined }) + '\n'));
   s.on('data', d => { buf += d; const i = buf.indexOf('\n'); if (i >= 0) { try { end(res, JSON.parse(buf.slice(0, i))); } catch (e) { end(rej, e); } } });
   s.on('error', e => end(rej, new Error(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? tr('HeronCAD chưa mở. Hãy nhờ người dùng mở HeronCAD rồi thử lại.') : tr`Không nối được với HeronCAD: ${e.message}`)));
   s.on('close', () => end(rej, new Error(tr('HeronCAD đã đóng giữa chừng.'))));

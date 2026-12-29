@@ -1,7 +1,8 @@
 import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
 import { Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
 import { Entity, Shape, inWindow, bbox } from '../core/entities';
-import { Doc } from '../core/doc';
+import { Doc, isOn } from '../core/doc';
+import { NEW } from '../core/dimstyle';
 import { Command, Runner, parseNum } from '../core/runner';
 import { frameCmd, frameOf } from '../core/frame';
 import { frameDialog } from './frame';
@@ -14,6 +15,8 @@ import { BlockDef } from '../core/blocks';
 import { askPt, isPt, select } from '../core/ask';
 import { tableCmd, tableOf } from '../core/table';
 import { tolCmd } from '../core/tol';
+import { layerManager } from './layers';
+import { dimStyleDialog, styleBar, textStyleDialog } from './styles';
 import { tableDialog, tableStyleDialog } from './table';
 import { fieldDialog } from './field';
 import { fieldCmd, updateFields } from '../core/table';
@@ -28,6 +31,7 @@ import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
 import { inBox } from '../core/geom';
 import { buildRibbon } from './ribbon';
 import { UserCmds } from './usercmd';
+import { Chat } from './chat';
 import { runCode } from './sandbox';
 import { Script } from '../core/script';
 import { Args, UserCmd, gather } from '../core/usercmd';
@@ -43,10 +47,12 @@ import { startMcp } from './mcp';
 import { plotDialog, setPlotWindow } from './plot';
 import { colorButton, ltypeSelect, renderBlocks, renderInspector, renderLayers } from './panels';
 
+Object.assign(NEW, { dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
 const h = new Runner(new Doc()), view = new View();
+let chat: Chat | undefined;
 const stage = $('stage'), base = $<HTMLCanvasElement>('base'), mark = $<HTMLCanvasElement>('mark'), over = $<HTMLCanvasElement>('over'), input = $<HTMLInputElement>('input');
 const bc = base.getContext('2d', { alpha: false })!, mc = mark.getContext('2d')!, oc = over.getContext('2d')!;
-Object.assign(h.mem, { textH: cfg.textH, dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
+h.mem.textH = cfg.textH;
 const set = { grid: cfg.grid, gsnap: cfg.gsnap, ortho: cfg.ortho, polar: cfg.polarOn, osnap: osnap.on, dyn: cfg.dyn, lw: cfg.lw };
 const tracker = new Tracker();
 let rest = 0; // hẹn giờ ghi nhận đối tượng khi con trỏ dừng
@@ -201,7 +207,7 @@ function track() {
 function through(q: Pt, ms: ReadonlySet<Parameters<typeof glyph>[1]>, base?: Pt): Snap | null {
   const e = h.doc.space ? h.doc.portAt(q) : undefined;
   if (!e) return null;
-  const m = toModel(e, q), tol = osnap.aper / view.scale / e.k, on = new Map(h.doc.layers.map(l => [l.name, l.visible && !e.frz?.includes(l.name)])), s = findSnap(h.doc.near({ x0: m.x, y0: m.y, x1: m.x, y1: m.y }, tol, 0, on), m, tol, ms, base && toModel(e, base));
+  const m = toModel(e, q), tol = osnap.aper / view.scale / e.k, on = new Map(h.doc.layers.map(l => [l.name, isOn(l) && !e.frz?.includes(l.name)])), s = findSnap(h.doc.near({ x0: m.x, y0: m.y, x1: m.x, y1: m.y }, tol, 0, on), m, tol, ms, base && toModel(e, base));
   return s && { p: toPaper(e, s.p), mode: s.mode };
 }
 /** Kéo, cuộn, thu phóng: trong khung nhìn thì đổi khung nhìn. */
@@ -656,6 +662,8 @@ h.register([
     if (es.length) toClip(es, p);
   } },
   act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id)); refresh(); }), ['TB', 'TABLEDIT'], tr('Vẽ')),
+  act('STYLE', tr('Kiểu chữ...'), '', () => { if (!busy()) textStyleDialog(h, () => { refresh(); draw(true); }); }, ['ST', 'DDSTYLE'], tr('Vẽ')),
+  act('DIMSTYLE', tr('Kiểu kích thước...'), '', () => { if (!busy()) dimStyleDialog(h, () => { refresh(); draw(true); }); }, ['D', 'DST', 'DDIM', 'DIMSTY'], tr('Kích thước')),
   act('TABLESTYLE', tr('Kiểu bảng...'), '', () => tableStyleDialog(h), ['TS'], tr('Vẽ')),
   act('FIELD', tr('Trường...'), '', () => { const e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, id = e?.type === 'text' && fldOf(e) ? e.id : undefined; fieldDialog(h, id ? { t: (e as { fld: { t: string } }).fld.t } : {}, (t, v) => { h.sel.clear(); h.exec(h.find('FIELD')!, fieldCmd(h, t, v, id)); refresh(); }); }, [], tr('Vẽ')),
   act('TOLERANCE', tr('Dung sai hình học...'), '', () => tolDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TOLERANCE')!, tolCmd(h, t, id)); refresh(); }), ['TOL'], tr('Kích thước')),
@@ -685,7 +693,7 @@ h.register([
   act('LANGUAGE', tr('Ngôn ngữ...'), '', () => openOptions(0), ['LANG'], tr('Xem')),
   act('THEME', tr('Sáng / tối'), '', () => { prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark'; ui(); }, [], tr('Xem')),
   act('PANELS', tr('Bảng bên phải'), '', () => { prefs.side = !prefs.side; ui(); }, [], tr('Xem')),
-  act('LAYER', tr('Bảng layer'), '', () => { prefs.side = true; prefs.minLayers = false; ui(); setTimeout(() => document.getElementById('layer-name')?.focus()); }, ['LA'], 'Layer'),
+  act('LAYER', tr('Quản lý layer'), '', () => layers.show(), ['LA', 'DDLMODES', 'LAYERPROPERTIES'], 'Layer'),
   act('PROPERTIES', tr('Bảng thuộc tính'), 'Ctrl+1', () => { prefs.side = true; prefs.minInspector = false; ui(); }, ['PR', 'CH', 'MO', 'PROPS'], tr('Xem')),
   act('REGEN', tr('Vẽ lại màn hình'), '', () => { updateFields(h.doc, true); draw(true); }, ['RE', 'R', 'REA', 'REDRAW'], tr('Xem')),
   act('WBLOCK', tr('Ghi phần chọn ra file'), '', wblock, ['W'], tr('Tệp')),
@@ -707,6 +715,7 @@ h.register([
   } })),
   act('QUIT', tr('Thoát'), '', () => window.close(), ['EXIT'], tr('Tệp')),
   act('MYCOMMANDS', tr('Lệnh của tôi...'), '', () => user.manage(n => h.start(n)), ['MYCMD'], tr('Công cụ')),
+  act('AICHAT', tr('Trợ lý AI'), 'Ctrl+Shift+A', () => { prefs.chat = !prefs.chat; ui(); if (prefs.chat) void chat?.open(); else input.focus(); }, ['AI', 'CHAT'], tr('Xem')),
   act('TOOLBAR', tr('Thanh công cụ trái'), '', () => { prefs.tools = !prefs.tools; ui(); }, [], tr('Xem')),
 ]);
 
@@ -715,12 +724,14 @@ const closeMenus = () => { modeBox.hidden = onceBox.hidden = true; };
 const openOsnap = () => osnapDialog(() => { set.osnap = osnap.on; status(); track(); draw(); input.focus(); });
 const openOptions = (tab?: number) => optionsDialog({
   tab, desktop: hasDesktop, snapModes: osnapDialogThen,
-  get: (): Draft => ({ ...cfg, lang: nextLang(), grid: set.grid, gsnap: set.gsnap, ortho: set.ortho, polarOn: set.polar, dyn: set.dyn, lw: set.lw, osnap: set.osnap, tip: osnap.tip, aper: osnap.aper, mark: osnap.mark, theme: prefs.theme, side: prefs.side, tools: prefs.tools, ribbon: prefs.ribbon, textH: h.mem.textH, dimH: h.mem.dimH, dimDec: h.mem.dimDec, dimCen: h.mem.dimCen, ltscale: h.doc.ltscale }),
+  get: (): Draft => ({ ...cfg, lang: nextLang(), grid: set.grid, gsnap: set.gsnap, ortho: set.ortho, polarOn: set.polar, dyn: set.dyn, lw: set.lw, osnap: set.osnap, tip: osnap.tip, aper: osnap.aper, mark: osnap.mark, theme: prefs.theme, side: prefs.side, tools: prefs.tools, ribbon: prefs.ribbon, textH: h.mem.textH, ltscale: h.doc.ltscale }),
   put: d => {
     saveCfg(clean(d)); saveOsnap({ on: d.osnap, tip: d.tip, aper: d.aper, mark: d.mark });
     Object.assign(set, { grid: cfg.grid, gsnap: cfg.gsnap, ortho: cfg.ortho, polar: cfg.polarOn, dyn: cfg.dyn, lw: cfg.lw, osnap: osnap.on });
     Object.assign(prefs, { theme: d.theme, side: d.side, tools: d.tools, ribbon: d.ribbon });
-    Object.assign(h.mem, { textH: cfg.textH, dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
+    h.mem.textH = cfg.textH;
+    // Kiểu của bản vẽ mới; bản đang mở chỉ nhận phần vừa đổi, như khi gõ biến
+    h.setDim({ ...(cfg.dimH !== NEW.dimH && { txt: cfg.dimH / (h.dim.scale || 1) }), ...(cfg.dimDec !== NEW.dimDec && { dec: cfg.dimDec }), ...(cfg.dimCen !== NEW.dimCen && { cen: cfg.dimCen }) }); Object.assign(NEW, { dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
     if (d.ltscale !== h.doc.ltscale) h.doc.setLtscale(d.ltscale);
     ui(); status(); refresh(); draw(true); input.focus();
     if (d.lang !== nextLang()) { saveLang(d.lang); if (d.lang !== lang) void relaunch(); }
@@ -732,7 +743,7 @@ const go = (c: Command) => { closeMenus(); input.value = ''; h.start(c.name); };
 const paintTheme = () => { view.theme = h.doc.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
 function ui() {
   View.gpu = cfg.gpu; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
-  for (const [n, on] of [['PANELS', prefs.side], ['TOOLBAR', prefs.tools]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
+  for (const [n, on] of [['PANELS', prefs.side], ['TOOLBAR', prefs.tools], ['AICHAT', prefs.chat]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
   draw(true);
 }
 const rb = buildRibbon(n => h.find(n)!, go, () => { prefs.ribbon = !prefs.ribbon; ui(); });
@@ -748,9 +759,10 @@ async function launch(c: UserCmd, a: Args) {
   finally { wait(null); waiting.classList.remove('soft'); h.prune(); refresh(); draw(true); input.focus(); }
 }
 const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
-$('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, el('span', { id: 'filename' })), rb.body, docBar);
+chat = new Chat($('chat'), () => ({ drawing: file.name, selected: host ? [] : [...h.sel] }), () => input.focus(), () => { prefs.chat = false; ui(); input.focus(); });
+$('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
 rb.list.addEventListener('click', () => { if (!prefs.ribbon) { prefs.ribbon = true; ui(); } });
-splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
+splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
 document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#modes, #once, #mode-btn')) closeMenus(); });
 for (const g of [tr('Vẽ'), tr('Hiệu chỉnh'), tr('Kích thước'), tr('Công cụ')]) $('tools').append(el('div', {}, el('h2', {}, g),
   ...by(g).map(c => { const b = el('button', { html: icon(c.name), title: `${c.label} (${c.aliases[0]})`, ariaLabel: c.label, onclick: () => { b.blur(); go(c); } }); b.dataset.cmd = c.name; return b; })));
@@ -777,7 +789,7 @@ function refresh() {
   const spot = `${h.doc.tab}|${h.doc.vp}`; if (spot !== seen.spot) baseDirty = true;
   const v = h.doc.version, sel = [...h.sel], sameSel = sel.length === seen.sel.length && sel.every((x, i) => x === seen.sel[i]);
   if (v !== seen.v || h.doc !== seen.doc) {
-    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); propsBar(); baseDirty = true;
+    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); propsBar(); layers.update(); baseDirty = true;
   }
   if (v !== seen.v || h.doc !== seen.doc || !sameSel) renderInspector(h, refresh);
   seen = { v, doc: h.doc, sel, spot };
@@ -786,9 +798,10 @@ function refresh() {
   const dirty = h.doc.dirty || !!host?.doc.dirty;
   $('filename').textContent = `${file.name}${host ? tr`, khối ${host.name}` : ''}${dirty ? tr(' (chưa lưu)') : ''}`; document.title = `${dirty ? '• ' : ''}${file.name} - HeronCAD`;
   $('info').textContent = tr`${h.sel.size ? tr`Đang chọn ${h.sel.size} / ` : ''}${h.doc.list().length} đối tượng`;
-  docTabs(); lay.update(); prompt(); track(); draw();
+  docTabs(); lay.update(); prompt(); track(); draw(); if (prefs.chat) chat?.look();
 }
 h.onChange = refresh;
+const layers = layerManager(h, () => { refresh(); draw(true); }, () => input.focus());
 const lay = layoutBar(h, {
   refresh: () => { refresh(); draw(true); }, plot: () => plotCmd(), focus: () => input.focus(), busy: () => !!host,
   menu: (items, x) => { onceBox.replaceChildren(...items.map(i => (i ? el('button', { type: 'button', onclick: () => { closeMenus(); i[1](); } }, i[0]) : el('hr')))); placeMenu(pt(x - over.getBoundingClientRect().left, view.h)); },
@@ -798,7 +811,9 @@ function propsBar() {
   const { doc } = h, lay = el('select', { onchange: () => { doc.setCurrent(lay.value); refresh(); } }, ...doc.layers.map(l => el('option', { value: l.name }, l.name)));
   lay.value = doc.current;
   $('props-bar').replaceChildren(el('label', {}, el('span', {}, 'Layer'), lay), el('label', {}, el('span', {}, tr('Màu')), colorButton(doc.color, tr('Màu vẽ'), true, c => { doc.color = c; propsBar(); })), el('label', {}, el('span', {}, tr('Nét')), ltypeSelect(h, doc.ltype, true, v => { doc.ltype = v; })));
+  styleBar(h, $('style-bar'), refresh);
 }
+if (prefs.chat) void chat.open().then(() => input.focus());
 startMcp({
   user,
   mem: () => h.mem, log: (s, cls) => log(s, false, cls),
