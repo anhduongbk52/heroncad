@@ -160,11 +160,11 @@ function update(c: Ctx, a: J) {
         let s: Shape;
         if (e.type === 'text') { const n = fromJson({ ...old, ...geo }, d, h) as TextS; s = { ...e, p: n.p, s: n.s, h: n.h, rot: n.rot, ha: n.ha, va: n.va }; }
         else if (e.type === 'dim') s = e.kind === 'angular' || e.kind === 'ordinate' ? (keys.every(k => ['text', 'height', 'decimals', 'at'].includes(k)) ? { ...e, ...(has(geo, 'text') && { text: strOf(geo, 'text') || undefined }), h: posOf(geo, 'height', e.h), dec: numOf(geo, 'decimals', e.dec), ...(has(geo, 'at') && { p3: ptOf(geo, 'at') }) } : bad(tr('Kích thước góc và tọa độ chỉ đổi được text, height, decimals, at.'))) : { ...e, ...(fromJson({ ...old, ...geo }, d, h) as DimS) };
-        else if (e.type === 'leader') { if (!keys.every(k => k === 'text' || k === 'height')) bad(tr('Đường dẫn chỉ đổi được text, height. Muốn dời thì dùng vicad_run.')); let n: LeadS = e; if (has(geo, 'text')) n = retext(n, strOf(geo, 'text') ? { ...(e.text ?? mkLead([pt(0, 0), e.arms[0].p], e.z, { s: ' ' }).text!), s: strOf(geo, 'text') } : undefined); if (has(geo, 'height')) n = sizeLead(n, posOf(geo, 'height')); s = n; }
-        else if (e.type === 'viewport') bad(tr('Khung nhìn không sửa được bằng vicad_update. Hãy dùng vicad_run với MVIEW, VPSCALE hoặc MOVE.'));
+        else if (e.type === 'leader') { if (!keys.every(k => k === 'text' || k === 'height')) bad(tr('Đường dẫn chỉ đổi được text, height. Muốn dời thì dùng heroncad_run.')); let n: LeadS = e; if (has(geo, 'text')) n = retext(n, strOf(geo, 'text') ? { ...(e.text ?? mkLead([pt(0, 0), e.arms[0].p], e.z, { s: ' ' }).text!), s: strOf(geo, 'text') } : undefined); if (has(geo, 'height')) n = sizeLead(n, posOf(geo, 'height')); s = n; }
+        else if (e.type === 'viewport') bad(tr('Khung nhìn không sửa được bằng heroncad_update. Hãy dùng heroncad_run với MVIEW, VPSCALE hoặc MOVE.'));
         else if (e.type === 'xline') s = { ...e, p: has(geo, 'at') ? ptOf(geo, 'at') : e.p, u: has(geo, 'direction') ? unit(ptOf(geo, 'direction')) : e.u };
         else if (e.type === 'spline' && !has(geo, 'points')) s = { ...e };
-        else if (e.type === 'insert' && has(geo, 'table')) bad(tr('Hãy xóa bảng rồi vẽ lại bằng vicad_draw.'));
+        else if (e.type === 'insert' && has(geo, 'table')) bad(tr('Hãy xóa bảng rồi vẽ lại bằng heroncad_draw.'));
         else s = fromJson({ ...old, ...geo, ...(e.type === 'insert' && has(geo, 'attributes') && { attributes: { ...(old.attributes as J), ...(geo.attributes as J) } }) }, d, h);
         d.replace(id, s!);
       }
@@ -204,7 +204,7 @@ function run(c: Ctx, a: J) {
           else stop(tr('Bước phải có "select", "pick" hoặc "point".'));
         } else {
           const t = String(s);
-          if (!r) { if (!t.trim()) return; const cmd = h.find(t); if (!cmd?.run) stop(tr`Không có lệnh "${t}" dùng được qua MCP. Xem vicad_commands.`); }
+          if (!r) { if (!t.trim()) return; const cmd = h.find(t); if (!cmd?.run) stop(tr`Không có lệnh "${t}" dùng được qua MCP. Xem heroncad_commands.`); }
           h.submit(t);
         }
         const err = notes.slice(from).find(x => x.err);
@@ -246,6 +246,6 @@ function info(c: Ctx) {
 function undo(c: Ctx, a: J) { const n = Math.min(50, Math.max(1, Math.round(numOf(a, 'steps', 1)))); let k = 0; while (k < n && c.doc.undo()) k++; return { undone: k }; }
 
 export const CORE: Record<string, { run: (c: Ctx, a: J) => unknown; /** Có sửa bản vẽ. */ write?: boolean }> = {
-  vicad_info: { run: info }, vicad_query: { run: query }, vicad_commands: { run: commands }, vicad_draw: { run: draw, write: true }, vicad_update: { run: update, write: true },
-  vicad_delete: { run: remove, write: true }, vicad_run: { run, write: true }, vicad_layer: { run: layer, write: true }, vicad_undo: { run: undo, write: true },
+  heroncad_info: { run: info }, heroncad_query: { run: query }, heroncad_commands: { run: commands }, heroncad_draw: { run: draw, write: true }, heroncad_update: { run: update, write: true },
+  heroncad_delete: { run: remove, write: true }, heroncad_run: { run, write: true }, heroncad_layer: { run: layer, write: true }, heroncad_undo: { run: undo, write: true },
 };

@@ -247,7 +247,7 @@ const PAD = 0.6;
 const cellW = (s: string, h: number, st: ReturnType<typeof styled>) => Math.max(0, ...s.split('\n').map(l => wOf(l, h, st)));
 export function autoWidth(t: TableData, j: number, st: ReturnType<typeof styled> = {}): number { return Math.ceil((Math.max(t.h * 2, ...t.rows.map(r => cellW(r[j] ?? '', t.h, st))) + 2 * PAD * t.h) * 10) / 10; }
 export function fromData(d: TableData, st?: TextStyle, base?: TabStyle): Tab {
-  const s = styled(st), h = d.h, style: TabStyle = base ?? { name: 'VICAD', mh: PAD * h, mv: h / 3, data: { h, al: 4, ...(st && { st }) }, title: { h: 1.4 * h, al: 5, ...(st && { st }) }, head: { h, al: 5, ...(st && { st }) } }, titled = !!d.title.trim();
+  const s = styled(st), h = d.h, style: TabStyle = base ?? { name: 'HeronCAD', mh: PAD * h, mv: h / 3, data: { h, al: 4, ...(st && { st }) }, title: { h: 1.4 * h, al: 5, ...(st && { st }) }, head: { h, al: 5, ...(st && { st }) } }, titled = !!d.title.trim();
   const cols = d.cols.map((c, j) => c.w ?? autoWidth(d, j, s)), row = (r: string[], i: number): Cell[] => d.cols.map((c, j) => ({ s: r[j] ?? '', ...(i && c.al ? { al: (4 + c.al) as Al9 } : {}) }));
   return { style, ...(titled ? {} : { noTitle: true }), cols, rows: [...(titled ? [2.8 * h] : []), ...d.rows.map(() => 2 * h)], cells: [...(titled ? [d.cols.map((_, j): Cell => (j ? emptyCell() : { s: d.title, ...(d.cols.length > 1 && { span: [1, d.cols.length] as [number, number] }) }))] : []), ...d.rows.map(row)] };
 }

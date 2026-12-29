@@ -1,7 +1,7 @@
 {
-  "name": "vicad",
+  "name": "heroncad",
   "version": "0.1.0",
-  "description": "VICAD - phần mềm vẽ kỹ thuật 2D",
+  "description": "HeronCAD - phần mềm vẽ kỹ thuật 2D",
   "private": true,
   "license": "GPL-3.0-or-later",
   "repository": "github:anhduongbk52/vicad",

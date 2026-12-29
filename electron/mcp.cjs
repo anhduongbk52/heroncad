@@ -1,27 +1,27 @@
 #!/usr/bin/env node
-/** Cầu MCP: nhận JSON-RPC từ trợ lý AI qua stdin/stdout, chuyển vào VICAD đang mở qua đường ống nội bộ. */
+/** Cầu MCP: nhận JSON-RPC từ trợ lý AI qua stdin/stdout, chuyển vào HeronCAD đang mở qua đường ống nội bộ. */
 const { tr } = require('./lang.cjs');
 const net = require('node:net'), readline = require('node:readline');
 const { PIPE, TOOLS, INSTRUCTIONS } = require('./mcp-tools.cjs');
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const send = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 
-/** Gửi một yêu cầu tới VICAD, mỗi lần một kết nối. */
+/** Gửi một yêu cầu tới HeronCAD, mỗi lần một kết nối. */
 const call = (name, args) => new Promise((res, rej) => {
   const s = net.connect(PIPE); let buf = '', done = false;
   const end = (f, v) => { if (done) return; done = true; s.destroy(); f(v); };
-  s.setEncoding('utf8'); s.setTimeout(330000, () => end(rej, new Error(tr('VICAD không trả lời.'))));
+  s.setEncoding('utf8'); s.setTimeout(330000, () => end(rej, new Error(tr('HeronCAD không trả lời.'))));
   s.on('connect', () => s.write(JSON.stringify({ name, args }) + '\n'));
   s.on('data', d => { buf += d; const i = buf.indexOf('\n'); if (i >= 0) { try { end(res, JSON.parse(buf.slice(0, i))); } catch (e) { end(rej, e); } } });
-  s.on('error', e => end(rej, new Error(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? tr('VICAD chưa mở. Hãy nhờ người dùng mở VICAD rồi thử lại.') : tr`Không nối được với VICAD: ${e.message}`)));
-  s.on('close', () => end(rej, new Error(tr('VICAD đã đóng giữa chừng.'))));
+  s.on('error', e => end(rej, new Error(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? tr('HeronCAD chưa mở. Hãy nhờ người dùng mở HeronCAD rồi thử lại.') : tr`Không nối được với HeronCAD: ${e.message}`)));
+  s.on('close', () => end(rej, new Error(tr('HeronCAD đã đóng giữa chừng.'))));
 });
 async function handle(m) {
   if (m === null || typeof m !== 'object' || Array.isArray(m)) return send({ id: null, error: { code: -32600, message: 'Invalid Request' } });
   if (m.id === undefined || typeof m.method !== 'string') return; // thông báo hoặc câu trả lời: không cần đáp
   const ok = result => send({ id: m.id, result });
   switch (m.method) {
-    case 'initialize': return ok({ protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'vicad', title: 'VICAD', version: require('../package.json').version }, instructions: INSTRUCTIONS });
+    case 'initialize': return ok({ protocolVersion: VERSIONS.includes(m.params?.protocolVersion) ? m.params.protocolVersion : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: 'heroncad', title: 'HeronCAD', version: require('../package.json').version }, instructions: INSTRUCTIONS });
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: TOOLS });
     case 'tools/call': {

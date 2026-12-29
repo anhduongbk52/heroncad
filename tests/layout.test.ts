@@ -95,5 +95,5 @@ describe('layout trong DXF và bản in', () => {
     const one = plotLayout(d, d.layouts[0], true).svg; expect(one).toContain('M110 198.5L310 198.5L310 98.5L110 98.5L110 198.5'); // 2000 × 1000 ở 1:10
     expect(plotHtml(d.layouts.map(l => plotLayout(d, l, true)), 't')).toContain('@page p1{size:594mm 420mm'); h.go(0); expect(plotLayout(d, d.layouts[1], true).svg).toBe(p.svg);
   });
-  it('MCP cho biết layout', () => { const { d } = full(), i = CORE.vicad_info.run({ doc: d, mem: undefined as never }, {}) as any; expect(i.space).toBe('Chi tiết'); expect(i.layouts[1].viewports).toHaveLength(3); });
+  it('MCP cho biết layout', () => { const { d } = full(), i = CORE.heroncad_info.run({ doc: d, mem: undefined as never }, {}) as any; expect(i.space).toBe('Chi tiết'); expect(i.layouts[1].viewports).toHaveLength(3); });
 });

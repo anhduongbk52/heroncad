@@ -9,8 +9,8 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
   const waits = new Map(); let seq = 0, line = Promise.resolve();
   ipcMain.on('mcp-done', (e, { id, result, error }) => { const w = waits.get(id); if (w && w.from === e.sender.id) { waits.delete(id); w.res({ result, error }); } });
   const ask = (win, name, args) => new Promise(res => {
-    const id = ++seq, wc = win.webContents, gone = () => { waits.delete(id); res({ error: tr('Cửa sổ VICAD đã đóng.') }); };
-    const t = setTimeout(() => { waits.delete(id); res({ error: tr('VICAD không trả lời sau 5 phút.') }); }, 300000);
+    const id = ++seq, wc = win.webContents, gone = () => { waits.delete(id); res({ error: tr('Cửa sổ HeronCAD đã đóng.') }); };
+    const t = setTimeout(() => { waits.delete(id); res({ error: tr('HeronCAD không trả lời sau 5 phút.') }); }, 300000);
     const end = r => { clearTimeout(t); if (!wc.isDestroyed()) wc.off('destroyed', gone); res(r); };
     waits.set(id, { res: end, from: wc.id }); wc.once('destroyed', gone); wc.send('mcp', { id, name, args });
   });
@@ -30,8 +30,8 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
   async function go({ name, args }) {
     const ws = windows(), a = args && typeof args === 'object' ? { ...args } : {};
     if (!TOOLS.some(t => t.name === name)) throw new Error(tr`Không có công cụ ${name}.`);
-    if (!ws.length) throw new Error(tr('VICAD chưa có cửa sổ nào sẵn sàng.'));
-    if (name === 'vicad_drawings') {
+    if (!ws.length) throw new Error(tr('HeronCAD chưa có cửa sổ nào sẵn sàng.'));
+    if (name === 'heroncad_drawings') {
       const out = [];
       for (const w of ws) { const r = await ask(w, name, {}); if (r.error) return r; out.push(...r.result.map(t => ({ ...t, id: `${w.webContents.id}:${t.id}`, ...(t.current && w !== ws[0] && { current: false }) }))); }
       return { result: out };
@@ -39,12 +39,12 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
     let win = ws[0];
     if (a.drawing !== undefined) {
       const m = /^(\d+):(\d+)$/.exec(String(a.drawing)); win = m && ws.find(w => w.webContents.id === +m[1]);
-      if (!win) throw new Error(tr`Không có bản vẽ "${a.drawing}". Xem vicad_drawings.`);
+      if (!win) throw new Error(tr`Không có bản vẽ "${a.drawing}". Xem heroncad_drawings.`);
       a.drawing = +m[2];
     }
-    if (name === 'vicad_open') { a.path = full(a.path, ['.dxf', '.dwg']); if (!(await fs.stat(a.path).catch(() => null))?.isFile()) throw new Error(tr`Không có file ${a.path}.`); picked.add(a.path); }
-    if (name === 'vicad_save' && a.path !== undefined) { a.path = await fresh(a.path, ['.dxf', '.dwg']); allowed.add(a.path); }
-    const to = name === 'vicad_pdf' ? await fresh(a.path, ['.pdf']) : null;
+    if (name === 'heroncad_open') { a.path = full(a.path, ['.dxf', '.dwg']); if (!(await fs.stat(a.path).catch(() => null))?.isFile()) throw new Error(tr`Không có file ${a.path}.`); picked.add(a.path); }
+    if (name === 'heroncad_save' && a.path !== undefined) { a.path = await fresh(a.path, ['.dxf', '.dwg']); allowed.add(a.path); }
+    const to = name === 'heroncad_pdf' ? await fresh(a.path, ['.pdf']) : null;
     const r = await ask(win, name, a);
     if (r.error) return r;
     if (to) { await pdf(r.result.html, to); return { result: { path: to, scale: r.result.scale, clipped: r.result.clipped } }; }
@@ -62,7 +62,7 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
       line = line.then(async () => { let r; try { r = await go(JSON.parse(l)); } catch (e) { r = { error: e.message }; } if (!s.destroyed) s.end(JSON.stringify(r) + '\n'); });
     });
   });
-  srv.on('error', e => console.error('MCP:', e.message)); // đã có VICAD khác giữ đường ống
+  srv.on('error', e => console.error('MCP:', e.message)); // đã có HeronCAD khác giữ đường ống
   if (process.platform !== 'win32') { const c = net.connect(PIPE); c.on('connect', () => c.destroy()); c.on('error', () => { try { fsSync.unlinkSync(PIPE); } catch { /* chưa có */ } srv.listen(PIPE, () => fsSync.chmodSync(PIPE, 0o600)); }); }
   else srv.listen(PIPE);
   return srv;

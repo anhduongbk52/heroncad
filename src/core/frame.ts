@@ -68,7 +68,7 @@ export function frameDef(paper: string, landscape: boolean): BlockDef {
 }
 
 export interface FrameInfo { paper: string; landscape: boolean; /** Số đơn vị bản vẽ cho mỗi mm trên giấy. */ k: number; box: Box; scale: string }
-/** Nhận ra khung do VICAD chèn (theo tên khối), còn nằm thẳng và co giãn đều. */
+/** Nhận ra khung do HeronCAD chèn (theo tên khối), còn nằm thẳng và co giãn đều. */
 export function frameOf(e: Shape | undefined): FrameInfo | null {
   const m = e?.type === 'insert' && /^KHUNG (A[0-4]) (NGANG|DUNG)$/i.exec(e.def.name);
   if (!m || e.type !== 'insert' || Math.abs(Math.sin(e.rot)) > 1e-9 || Math.cos(e.rot) < 0 || e.sy <= 0 || Math.abs(e.sx - e.sy) > 1e-9 * e.sx) return null;

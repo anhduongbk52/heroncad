@@ -634,7 +634,7 @@ export function writeDxf(doc: Doc): string {
   const xy = (c: number, p: Pt) => w(c, f(p.x), c + 10, f(p.y), c + 20, '0.0');
   // Khung nhìn chỉ có nghĩa trên giấy
   const ents = doc.list(0).filter(e => e.type !== 'viewport'), every = [...ents, ...doc.layouts.flatMap(l => doc.list(l.id))], dims = [...every, ...doc.blocks.flatMap(b => b.ents)].filter(e => e.type === 'dim') as (Entity & DimS)[];
-  const styleName = (d: DimS) => `VICAD_${String(d.h).replace('.', '_')}_${d.dec}${d.st && d.st.name !== 'Standard' ? '_' + d.st.name : ''}${d.lf !== undefined && d.lf !== 1 ? `_L${f(d.lf).replace('.', '_')}` : ''}`;
+  const styleName = (d: DimS) => `HERONCAD_${String(d.h).replace('.', '_')}_${d.dec}${d.st && d.st.name !== 'Standard' ? '_' + d.st.name : ''}${d.lf !== undefined && d.lf !== 1 ? `_L${f(d.lf).replace('.', '_')}` : ''}`;
   const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2 }) as DimS;
   const all = [...every, ...doc.blocks.flatMap(b => b.ents)], leads = all.filter(e => e.type === 'leader') as (Entity & LeadS)[], leadStyle = (e: LeadS) => ({ h: Number(e.z.toFixed(6)), dec: 2 }) as DimS;
   const styles = new Map([...dims, ...all.flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : e.type === 'leader' && e.old ? [leadStyle(e)] : []))].map(d => [styleName(d), d]));

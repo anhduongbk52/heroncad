@@ -35,7 +35,7 @@ export function unpack(s: string): { key: string; clip: Clip } | null {
 
 /** Tên khối chưa dùng, dạng TIENTO_1. */
 export function freeName(d: Doc, prefix: string): string { let i = 1; while (d.block(`${prefix}_${i}`)) i++; return `${prefix}_${i}`; }
-/** Khối do VICAD sinh ra (bảng, dung sai): mỗi khối là nội dung riêng, trùng tên không có nghĩa là giống nhau. */
+/** Khối do HeronCAD sinh ra (bảng, dung sai): mỗi khối là nội dung riêng, trùng tên không có nghĩa là giống nhau. */
 export const generated = (b: BlockDef) => !!b.tol || !!b.tab || /^BANG_\d+$/i.test(b.name);
 
 /** Chuẩn bị bản vẽ đích để nhận c; trả về đối tượng đã sửa tên layer, khối cho hợp. */

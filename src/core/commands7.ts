@@ -145,7 +145,7 @@ function* cMspace(h: Runner): Cmd {
 /** Vào làm việc bên trong khung nhìn. */
 export function enterVp(h: Runner, v: Vp, l = h.doc.layout!) {
   if (v.off) return h.log(tr('Khung nhìn đang tắt. Bật lại bằng MVIEW, tùy chọn ON.'), true);
-  if (v.tw) return h.log(tr('Khung nhìn này có hình bị xoay: VICAD chỉ xem và in được, hãy sửa hình ở tab Model.'), true);
+  if (v.tw) return h.log(tr('Khung nhìn này có hình bị xoay: HeronCAD chỉ xem và in được, hãy sửa hình ở tab Model.'), true);
   h.go(l.id, v.id);
 }
 function* cPspace(h: Runner): Cmd { if (!h.doc.layout) err(tr('Lệnh này dùng trong layout. Hãy bấm tab Layout1 ở dưới màn hình trước.')); h.go(h.doc.tab); }

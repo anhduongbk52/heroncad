@@ -26,17 +26,17 @@ function shot(doc: Doc, a: Record<string, unknown>) {
   v.render(c.getContext('2d')!, doc, { grid: false, lw: false });
   const x = v.box; return { image: c.toDataURL('image/png').split(',')[1], shown: [x.x0, x.y0, x.x1, x.y1].map(n => Number(n.toFixed(3))), pixels: [W, H] };
 }
-const TITLES: Record<string, string> = { vicad_draw: tr('vẽ'), vicad_update: tr('sửa'), vicad_delete: tr('xóa'), vicad_run: tr('chạy lệnh'), vicad_layer: tr('sửa layer'), vicad_undo: tr('hoàn tác') };
+const TITLES: Record<string, string> = { heroncad_draw: tr('vẽ'), heroncad_update: tr('sửa'), heroncad_delete: tr('xóa'), heroncad_run: tr('chạy lệnh'), heroncad_layer: tr('sửa layer'), heroncad_undo: tr('hoàn tác') };
 export async function handle(app: McpApp, name: string, a: Record<string, unknown>): Promise<unknown> {
-  if (!mcpOn()) throw new McpError(tr('Người dùng đã tắt kết nối AI trong VICAD (lệnh OP, trang AI).'));
+  if (!mcpOn()) throw new McpError(tr('Người dùng đã tắt kết nối AI trong HeronCAD (lệnh OP, trang AI).'));
   const ts = app.tabs();
-  if (name === 'vicad_drawings') return ts.map(({ doc, busy, path, ...t }) => ({ ...t, ...(path && { path }), entities: doc.list().length, ...(busy && { busy }) }));
-  if (name === 'vicad_new') { const id = app.create(); app.log(tr('AI: mở bản vẽ mới.')); return { drawing: id }; }
-  if (name === 'vicad_open') { const r = await app.open(String(a.path)); app.log(tr`AI: mở ${a.path}.`); return { drawing: r.id, ...(r.notes && { notes: r.notes }) }; }
+  if (name === 'heroncad_drawings') return ts.map(({ doc, busy, path, ...t }) => ({ ...t, ...(path && { path }), entities: doc.list().length, ...(busy && { busy }) }));
+  if (name === 'heroncad_new') { const id = app.create(); app.log(tr('AI: mở bản vẽ mới.')); return { drawing: id }; }
+  if (name === 'heroncad_open') { const r = await app.open(String(a.path)); app.log(tr`AI: mở ${a.path}.`); return { drawing: r.id, ...(r.notes && { notes: r.notes }) }; }
   const t = a.drawing === undefined ? ts.find(x => x.current) : ts.find(x => x.id === a.drawing);
-  if (!t) throw new McpError(tr`Không có bản vẽ "${a.drawing}" trong cửa sổ này. Xem vicad_drawings.`);
-  if (name === 'vicad_view') return shot(t.doc, a);
-  if (name === 'vicad_pdf') {
+  if (!t) throw new McpError(tr`Không có bản vẽ "${a.drawing}" trong cửa sổ này. Xem heroncad_drawings.`);
+  if (name === 'heroncad_view') return shot(t.doc, a);
+  if (name === 'heroncad_pdf') {
     const paper = a.paper === undefined ? 'A4' : String(a.paper), scale = a.scale === undefined ? null : Number(a.scale);
     if (!(paper in PAPERS) || (scale !== null && !(scale > 0 && Number.isFinite(scale)))) throw new McpError(tr('Khổ giấy hoặc tỷ lệ không hợp lệ.'));
     const lay = a.layout === undefined ? undefined : t.doc.layouts.find(l => l.name.toLowerCase() === String(a.layout).toLowerCase());
@@ -46,8 +46,8 @@ export async function handle(app: McpApp, name: string, a: Record<string, unknow
     app.log(tr`AI: xuất PDF ${a.path}.`);
     return { html: plotHtml(p, t.name), scale: scaleText(p.scale), clipped: p.clipped };
   }
-  if (t.busy && (name === 'vicad_save' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
-  if (name === 'vicad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(tr`AI: lưu ${to}.`); return { path: to }; }
+  if (t.busy && (name === 'heroncad_save' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
+  if (name === 'heroncad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(tr`AI: lưu ${to}.`); return { path: to }; }
   const c = CORE[name];
   if (!c) throw new McpError(tr`Không có công cụ ${name}.`);
   const v = t.doc.version;

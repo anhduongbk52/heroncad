@@ -52,6 +52,6 @@ it('lệnh chạy bằng tiếng Anh', async () => {
   const { COMMANDS } = await import('../src/core/commands'); expect(COMMANDS.find(c => c.name === 'TRIM')!.label).toBe('Trim'); for (const c of COMMANDS) expect(VN.test(c.label + c.group), c.name).toBe(false);
 });
 it('cầu MCP trả lời theo ngôn ngữ', () => {
-  const req = createRequire(import.meta.url); process.env.VICAD_LANG = 'en';
-  try { const { TOOLS } = req('../electron/mcp-tools.cjs'); expect(TOOLS.length).toBeGreaterThan(10); expect(VN.test(JSON.stringify(TOOLS))).toBe(false); } finally { delete process.env.VICAD_LANG; }
+  const req = createRequire(import.meta.url); process.env.HERONCAD_LANG = 'en';
+  try { const { TOOLS } = req('../electron/mcp-tools.cjs'); expect(TOOLS.length).toBeGreaterThan(10); expect(VN.test(JSON.stringify(TOOLS))).toBe(false); } finally { delete process.env.HERONCAD_LANG; }
 });

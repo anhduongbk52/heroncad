@@ -1,4 +1,4 @@
-# Đóng góp cho VICAD
+# Đóng góp cho HeronCAD
 
 ## Chuẩn bị
 

@@ -87,7 +87,7 @@ export class Extras {
     const nums = (k: number) => head.filter(p => p[0] === k).map(p => parseFloat(p[1])), rows = nums(141), cols = nums(142);
     if (rows.length < R || cols.length < C) return null;
     const ov = head.slice(head.findIndex(p => p[0] === 96) + 1), o = (k: number) => { const v = parseFloat(ov.find(p => p[0] === k)?.[1] ?? ''); return Number.isFinite(v) ? v : undefined; }, style = this.styles.get(hd(head.find(p => p[0] === 342)?.[1] ?? '')) ?? stdStyle();
-    // AutoCAD từ 2008 ghi cờ biên ngược: 1 là ẩn; file đời trước, file VICAD và ODA ghi 1 là hiện. ODA nhận ra nhờ ghi màu trước cờ.
+    // AutoCAD từ 2008 ghi cờ biên ngược: 1 là ẩn; file đời trước, file HeronCAD và ODA ghi 1 là hiện. ODA nhận ra nhờ ghi màu trước cờ.
     const newer = !!this.entry(this.xdict(r), 'ACAD_XREC_ROUNDTRIP');
     let lost = 0;
     const parts: Pair[][] = [];

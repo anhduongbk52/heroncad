@@ -1,8 +1,8 @@
-# VICAD
+# HeronCAD
 
 *A 2D CAD app for technical drawing with AutoCAD-style commands: DXF and DWG, PDF plotting, English and Vietnamese UI (type `LANG` to switch), and a built-in MCP server so AI assistants can read and draw. TypeScript + Electron. Issues and pull requests in English are welcome.*
 
-Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD. Đọc và ghi DWG, DXF.
+Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD. Đọc và ghi DWG, DXF. Tên cũ là VICAD (*formerly VICAD*).
 
 ## Chạy
 
@@ -36,7 +36,7 @@ npm test       # kiểm thử
 |---|---|
 | Vẽ | L, PL (cung theo tâm, bán kính, hướng, góc), C (T: tiếp xúc 2 đường), A (tâm, điểm cuối, góc, dây cung, hướng, bán kính), REC (D: nhập rộng rồi cao, A: diện tích, R: xoay, F: bo góc, C: vát góc), POL, EL, PO, T, H (gạch mặt cắt), SPL (đường cong), XL (đường dựng hình), RAY, DO, REVCLOUD, BO, DIV, ME, TB (bảng: dán được từ Excel, bấm đúp để sửa) |
 | Khối | B (tạo), I (chèn), ATT (ô thuộc tính), ED (sửa giá trị), X (phân rã), BE (sửa khối, mọi chỗ chèn đổi theo; BS lưu, BC đóng; bấm đúp vào khối cũng được) |
-| Sao chép | CO (`A`: nhiều bản cách đều), NCOPY (chép nét nằm trong khối), Ctrl+C, COPYBASE (Ctrl+Shift+C, có điểm gốc), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, dán thành khối), PASTEORIG (đúng tọa độ cũ). Dán được sang cửa sổ VICAD khác |
+| Sao chép | CO (`A`: nhiều bản cách đều), NCOPY (chép nét nằm trong khối), Ctrl+C, COPYBASE (Ctrl+Shift+C, có điểm gốc), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, dán thành khối), PASTEORIG (đúng tọa độ cũ). Dán được sang cửa sổ HeronCAD khác |
 | Hiệu chỉnh | M, CO, RO, MI, SC, S, TR và EX (T: chọn biên, F: đường quét, C: khung quét, U: lùi), O (E: xóa gốc, L: layer, M: nhiều lần), F và CHA (T: không cắt cạnh, M: nhiều góc, Shift: góc nhọn), AR (R chữ nhật, PA theo đường, PO tròn), BR (điểm chọn là điểm ngắt thứ nhất), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (sửa gạch), DR (thứ tự trên dưới) |
 | Ghép hình | UNI (hợp), SU (trừ), IN (phần chung), XOR (bỏ phần chung). Vòng nằm trong thành lỗ; lệnh báo diện tích kết quả |
 | Vẽ kỹ thuật | DANHSO (đánh số chi tiết tăng dần, có đường dẫn), CATLIA (ký hiệu cắt lìa), CHUTHEODUONG (chữ theo đường, cung), TIEPTUYEN (hai đường tròn hoặc từ điểm), STAR, KHUNGBAO |
@@ -55,20 +55,20 @@ npm test       # kiểm thử
 
 ## MCP: để trợ lý AI đọc và vẽ
 
-VICAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở VICAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code:
+HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code:
 
 ```powershell
-claude mcp add --scope user vicad -- node "ĐƯỜNG_DẪN\VICAD\electron\mcp.cjs"
+claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
 ```
 
 Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` và `args` là đường dẫn tới `electron/mcp.cjs`. Cần Node.js 20 trở lên.
 
 | Công cụ | Việc |
 |---|---|
-| `vicad_drawings`, `vicad_info`, `vicad_query`, `vicad_view` | Xem bản vẽ đang mở, layer, khối, đối tượng, ảnh chụp |
-| `vicad_draw`, `vicad_update`, `vicad_delete`, `vicad_layer` | Vẽ, sửa, xóa, chỉnh layer bằng JSON |
-| `vicad_run`, `vicad_commands` | Chạy mọi lệnh vẽ như gõ ở dòng lệnh |
-| `vicad_new`, `vicad_open`, `vicad_save`, `vicad_pdf`, `vicad_undo` | File, xuất PDF, hoàn tác |
+| `heroncad_drawings`, `heroncad_info`, `heroncad_query`, `heroncad_view` | Xem bản vẽ đang mở, layer, khối, đối tượng, ảnh chụp |
+| `heroncad_draw`, `heroncad_update`, `heroncad_delete`, `heroncad_layer` | Vẽ, sửa, xóa, chỉnh layer bằng JSON |
+| `heroncad_run`, `heroncad_commands` | Chạy mọi lệnh vẽ như gõ ở dòng lệnh |
+| `heroncad_new`, `heroncad_open`, `heroncad_save`, `heroncad_pdf`, `heroncad_undo` | File, xuất PDF, hoàn tác |
 
 - Mỗi lần gọi là một bước Ctrl+Z; có lỗi thì bản vẽ được trả về như cũ. Dòng lệnh ghi lại việc AI đã làm.
 - AI không sửa khi bạn đang làm dở một lệnh trên cùng bản vẽ, và không ghi đè file đã có khi lưu sang tên mới.
@@ -87,7 +87,7 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 - Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - Layout, khung nhìn, tỷ lệ, biên cắt và layer ẩn theo khung được đọc và ghi trong DXF/DWG. Khung nhìn 3D bị bỏ qua và có báo; khung nhìn có hình xoay chỉ xem và in được.
-- DWG: đọc và ghi đều cần ODA File Converter (miễn phí, opendesign.com) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Không cần AutoCAD; AutoCAD chỉ được gọi khi máy không cài ODA. Chỉ có ở bản desktop. Khi ghi, DWG được đọc lại và đếm số đối tượng trước khi thay file.
+- DWG: đọc và ghi đều cần ODA File Converter (miễn phí, opendesign.com) trên máy để đổi qua DXF; HeronCAD tự gọi, làm trên bản sao. Không cần AutoCAD; AutoCAD chỉ được gọi khi máy không cài ODA. Chỉ có ở bản desktop. Khi ghi, DWG được đọc lại và đếm số đối tượng trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
 - F và CHA chưa bo được cung và đường tròn.
 - Chưa có: MLINE, GROUP, WIPEOUT; đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).

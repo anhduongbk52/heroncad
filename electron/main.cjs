@@ -1,4 +1,4 @@
-const { tr, setLang } = require('./lang.cjs');
+const { moveIn, tr, setLang } = require('./lang.cjs');
 const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
@@ -6,6 +6,8 @@ const path = require('node:path');
 
 const { spawn } = require('node:child_process');
 const { countEntities } = require('./dxfcount.cjs');
+
+moveIn(app.getPath('userData')); // trước khi Electron mở bộ nhớ của trang
 
 const filters = () => [{ name: tr('Bản vẽ DXF'), extensions: ['dxf'] }];
 // Chỉ ghi vào file người dùng đã chọn qua hộp thoại trong phiên này.
@@ -51,7 +53,7 @@ async function readWhole(f) { const b = await fs.readFile(f).catch(() => null); 
 async function convert(what, prepare, viaAcad, viaOda) {
   const c = await converters();
   if (!c.acad && !c.oda) throw new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc dùng DXF.`);
-  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'vicad-dwg-')), why = [];
+  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'heroncad-dwg-')), why = [];
   try {
     await fs.mkdir(path.join(dir, 'in')); await fs.mkdir(path.join(dir, 'out')); await prepare(path.join(dir, 'in'));
     for (const [tool, run] of c.oda ? [[c.oda, viaOda]] : [[c.acad, viaAcad]]) try {
@@ -66,7 +68,7 @@ async function convert(what, prepare, viaAcad, viaOda) {
 async function acadRun(tool, dir, input, lines) {
   const scr = path.join(dir, 'x.scr');
   await fs.writeFile(scr, [...lines, '_.QUIT', '_Y', ''].join('\r\n'), 'latin1');
-  await runTool(tool.exe, ['/i', path.join(dir, 'in', input), '/s', scr, '/l', 'en-US', '/isolate', 'VICAD', path.join(app.getPath('userData'), 'acad')], dir);
+  await runTool(tool.exe, ['/i', path.join(dir, 'in', input), '/s', scr, '/l', 'en-US', '/isolate', 'HeronCAD', path.join(app.getPath('userData'), 'acad')], dir);
 }
 const dwgToDxf = file => convert(tr('đọc'), dir => fs.copyFile(file, path.join(dir, 'ban_ve.dwg')), // chỉ làm trên bản sao
   async (t, dir) => { await acadRun(t, dir, 'ban_ve.dwg', ['(command "_.DXFOUT" (strcat (getvar "DWGPREFIX") "ra.dxf") "_V" "2018" "16")']); return readWhole(path.join(dir, 'in', 'ra.dxf')); },
@@ -140,8 +142,8 @@ ipcMain.handle('auto-find', async (_, skip) => {
 });
 ipcMain.handle('auto-drop', (_, id) => (isAuto(id) ? fs.rm(path.join(autoDir(), id), { force: true }) : undefined));
 
-// Bộ nhớ tạm của Windows với định dạng riêng, để dán sang cửa sổ VICAD khác
-const CLIP = 'electron application/osclipboard;format="vicad/drawing"';
+// Bộ nhớ tạm của Windows với định dạng riêng, để dán sang cửa sổ HeronCAD khác
+const CLIP = 'electron application/osclipboard;format="heroncad/drawing"';
 ipcMain.handle('clip-write', (_, s) => clipboard.write([new ClipboardItem({ [CLIP]: new Blob([String(s)]) })]));
 ipcMain.handle('clip-read', async () => {
   if (!(await clipboard.has(CLIP))) return null;
@@ -158,7 +160,7 @@ ipcMain.handle('plot', async (e, { html, w, h, name, mode }) => {
     out = r.filePath;
   }
   // Trang in nằm ở file tạm vì data URL giới hạn độ dài
-  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'vicad-')), page = path.join(dir, 'page.html');
+  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'heroncad-')), page = path.join(dir, 'page.html');
   const win = new BrowserWindow({ show: false, parent: winOf(e), webPreferences: { javascript: false, sandbox: true } });
   try {
     await fs.writeFile(page, html, 'utf8');
@@ -178,7 +180,7 @@ ipcMain.handle('plot', async (e, { html, w, h, name, mode }) => {
 
 /** In trang HTML thành PDF ở cửa sổ ẩn, không chạy script. */
 async function htmlToPdf(html, out) {
-  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'vicad-')), page = path.join(dir, 'page.html'), win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
+  const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'heroncad-')), page = path.join(dir, 'page.html'), win = new BrowserWindow({ show: false, webPreferences: { javascript: false, sandbox: true } });
   try { await fs.writeFile(page, html, 'utf8'); await win.loadFile(page); await fs.writeFile(out, await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }), { flag: 'wx' }); }
   finally { win.destroy(); await fs.rm(dir, { recursive: true, force: true }); }
 }

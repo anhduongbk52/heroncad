@@ -475,18 +475,18 @@ async function openFile(f: Picked): Promise<string> {
       await wait(tr`Đang dựng bản vẽ ${f.name}...`);
       const r = readDxf(decodeDxf(data)), bin = isBinary(data), lossy = Object.keys(r.skipped).length > 0 || Object.keys(r.converted).length > 0;
       // DWG, hoặc file có phần không giữ được: lần lưu đầu phải chọn nơi lưu để không ghi đè bản gốc
-      load(r.doc, { name: f.name, src: f.path, ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - VICAD$1') } : { target: { path: f.path, handle: f.handle } }) });
-      log(tr`Đã mở ${f.name}: ${r.doc.every().length} đối tượng.${bin ? tr(' Đây là DXF nhị phân; khi lưu, VICAD sẽ hỏi nơi lưu mới để giữ nguyên bản gốc.') : ''}`);
-      if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, VICAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
+      load(r.doc, { name: f.name, src: f.path, ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
+      log(tr`Đã mở ${f.name}: ${r.doc.every().length} đối tượng.${bin ? tr(' Đây là DXF nhị phân; khi lưu, HeronCAD sẽ hỏi nơi lưu mới để giữ nguyên bản gốc.') : ''}`);
+      if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
       return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : ''].filter(Boolean).join('\n');
     } finally { wait(null); }
 }
 const REOPEN = 'vicad.reopen';
-/** Nạp lại cửa sổ để đổi ngôn ngữ rồi mở lại các file. Còn bản vẽ chưa lưu thì để tới lần mở VICAD sau. */
+/** Nạp lại cửa sổ để đổi ngôn ngữ rồi mở lại các file. Còn bản vẽ chưa lưu thì để tới lần mở HeronCAD sau. */
 async function relaunch() {
   stash();
   const files = tabs.map(t => t.file.src ?? t.file.target?.path), blank = (t: Tab, i: number) => !files[i] && !t.doc.list().length;
-  if (tabs.some((t, i) => tabDirty(t) || t.active || (!files[i] && !blank(t, i)))) { await ask('Language / Ngôn ngữ', tr('Còn bản vẽ chưa lưu hoặc lệnh đang dở. Ngôn ngữ mới sẽ dùng từ lần mở VICAD sau.'), [['ok', tr('Đã hiểu')]]); return; }
+  if (tabs.some((t, i) => tabDirty(t) || t.active || (!files[i] && !blank(t, i)))) { await ask('Language / Ngôn ngữ', tr('Còn bản vẽ chưa lưu hoặc lệnh đang dở. Ngôn ngữ mới sẽ dùng từ lần mở HeronCAD sau.'), [['ok', tr('Đã hiểu')]]); return; }
   if ((await ask('Language / Ngôn ngữ', tr('Nạp lại cửa sổ để đổi ngôn ngữ? Các bản vẽ đang mở sẽ được mở lại.'), [['', tr('Để sau')], ['yes', tr('Nạp lại')]])) !== 'yes') return;
   sessionStorage.setItem(REOPEN, JSON.stringify(files.filter(Boolean)));
   if (autosave) autosave.reload(); else location.reload();
@@ -531,7 +531,7 @@ async function rescue() {
     const r = await autosave?.autoFind(seen).catch(() => null);
     if (!r) return;
     seen.push(r.id);
-    const a = await ask(tr('Khôi phục bản vẽ?'), tr`Lần trước VICAD bị tắt khi "${r.name}" chưa được lưu.\nBản tự lưu lúc ${new Date(r.time).toLocaleString(locale)}.`, [['drop', tr('Xóa bản này')], ['later', tr('Để sau')], ['yes', tr('Khôi phục')]]);
+    const a = await ask(tr('Khôi phục bản vẽ?'), tr`Lần trước HeronCAD bị tắt khi "${r.name}" chưa được lưu.\nBản tự lưu lúc ${new Date(r.time).toLocaleString(locale)}.`, [['drop', tr('Xóa bản này')], ['later', tr('Để sau')], ['yes', tr('Khôi phục')]]);
     if (a === 'drop') await autosave!.autoDrop(r.id);
     if (a !== 'yes') continue;
     try {
@@ -767,7 +767,7 @@ function refresh() {
   document.querySelectorAll<HTMLElement>('[data-cmd]').forEach(b => b.classList.toggle('on', b.dataset.cmd === h.active?.cmd.name));
   document.querySelectorAll<HTMLButtonElement>('[data-cmd=UNDO]').forEach(b => { b.disabled = !h.doc.canUndo; }); document.querySelectorAll<HTMLButtonElement>('[data-cmd=REDO]').forEach(b => { b.disabled = !h.doc.canRedo; });
   const dirty = h.doc.dirty || !!host?.doc.dirty;
-  $('filename').textContent = `${file.name}${host ? tr`, khối ${host.name}` : ''}${dirty ? tr(' (chưa lưu)') : ''}`; document.title = `${dirty ? '• ' : ''}${file.name} - VICAD`;
+  $('filename').textContent = `${file.name}${host ? tr`, khối ${host.name}` : ''}${dirty ? tr(' (chưa lưu)') : ''}`; document.title = `${dirty ? '• ' : ''}${file.name} - HeronCAD`;
   $('info').textContent = tr`${h.sel.size ? tr`Đang chọn ${h.sel.size} / ` : ''}${h.doc.list().length} đối tượng`;
   docTabs(); lay.update(); prompt(); track(); draw();
 }
@@ -819,4 +819,4 @@ document.documentElement.lang = lang; autosave?.setLang(lang);
 for (const [id, l] of [['tools', tr('Công cụ vẽ')], ['split-v', tr('Đổi bề rộng bảng')], ['split-h', tr('Đổi chiều cao bảng layer')]]) $(id).ariaLabel = l;
 ui(); status(); refresh(); input.focus(); reopen().then(rescue);
 log(tr('Gõ lệnh như trong AutoCAD (L, C, REC, TR, O...). Enter hoặc chuột phải để kết thúc, Esc để hủy.'));
-if (import.meta.env.DEV) Object.assign(window, { vicad: { h, view, load, readDxf, writeDxf, bbox, unit } });
+if (import.meta.env.DEV) Object.assign(window, { heroncad: { h, view, load, readDxf, writeDxf, bbox, unit } });
