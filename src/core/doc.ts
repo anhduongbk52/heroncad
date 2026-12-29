@@ -4,6 +4,8 @@ import { Entity, InsertS, Props, Shape, Color, bbox, styled } from './entities';
 import type { Box } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { BlockDef, makeAtts, same, uses } from './blocks';
+import { Layout, ViewportS, mkLayout, vpBox } from './vport';
+import { inBox } from './geom';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
 export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean }
@@ -16,19 +18,28 @@ export const LTYPES: Record<string, number[]> = {
   CONTINUOUS: [], DASHED: [12, -6], HIDDEN: [6, -3], CENTER: [30, -6, 6, -6], PHANTOM: [30, -6, 6, -6, 6, -6], DOT: [0, -5],
 };
 
-interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[] }
+interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
+interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean }
+/** Chỉ mục của một không gian: mô hình hoặc một layout. */
+interface Index { es: (Entity | undefined)[]; at: Map<number, number>; b: Float64Array; last: number }
+interface Space { list: Entity[] | null; ix: Index | null }
+export type Vp = Entity & ViewportS;
 
 export class Doc {
   private ents = new Map<number, Entity>();
   private cache: Entity[] | null = null;
-  /** Khung bao xếp theo thứ tự vẽ, để tìm đối tượng quanh con trỏ mà không phải mở từng đối tượng; ô trống có khung NaN. */
-  private ix: { es: (Entity | undefined)[]; at: Map<number, number>; b: Float64Array; last: number } | null = null;
+  /** Mỗi không gian một danh sách và khung bao xếp theo thứ tự vẽ, để tìm đối tượng quanh con trỏ mà không phải mở từng đối tượng; ô trống có khung NaN. */
+  private spaces = new Map<number, Space>();
+  private nextLayout = 2;
+  /** Tab đang mở: 0 là mô hình, còn lại là id layout. vp: khung nhìn đang làm việc bên trong. */
+  tab = 0; vp = 0;
   private uses: { of: Entity[]; n: Map<string, number> } | null = null;
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [] };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true };
+  /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
+  modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
   /** Kiểu chữ của bản vẽ, kể cả kiểu chưa dùng; textStyle là kiểu hiện hành cho chữ mới. */
   styles: TextStyle[] = [STANDARD];
@@ -49,23 +60,43 @@ export class Doc {
   get ltscale() { return this.st.ltscale; }
   get blocks() { return this.st.blocks; }
   block(name: string) { return this.st.blocks.find(b => same(b.name, name)); }
-  list(): Entity[] { return (this.cache ??= this.ix ? this.ix.es.filter((e): e is Entity => !!e) : [...this.ents.values()].sort((a, b) => a.id - b.id)); }
+  get layouts() { return this.st.layouts; }
+  get pslt() { return this.st.pslt; }
+  /** Layout đang mở; undefined khi ở tab Model. */
+  get layout() { return this.tab ? this.st.layouts.find(l => l.id === this.tab) : undefined; }
+  /** Khung nhìn đang làm việc bên trong. */
+  get port(): Vp | undefined { const e = this.vp ? this.ents.get(this.vp) : undefined; return e?.type === 'viewport' ? e : undefined; }
+  /** Không gian nhận đối tượng mới: 0 là mô hình. */
+  get space() { return this.vp ? 0 : this.tab; }
+  /** Đổi tab hoặc vào, ra khung nhìn. */
+  go(tab: number, vp = 0) { this.tab = this.st.layouts.some(l => l.id === tab) ? tab : 0; this.vp = 0; const e = vp && this.tab ? this.ents.get(vp) : undefined; if (e?.type === 'viewport' && e.sp === this.tab) this.vp = vp; }
+  private sp(k: number): Space { let s = this.spaces.get(k); if (!s) this.spaces.set(k, (s = { list: null, ix: null })); return s; }
+  /** Mọi đối tượng của bản vẽ, ở mô hình lẫn các layout. */
+  every(): Entity[] { return (this.cache ??= [...this.ents.values()].sort((a, b) => a.id - b.id)); }
+  /** Đối tượng của không gian đang làm việc, hoặc của không gian k. */
+  list(k = this.space): Entity[] { const s = this.sp(k); return (s.list ??= s.ix ? s.ix.es.filter((e): e is Entity => !!e) : this.every().filter(e => (e.sp ?? 0) === k)); }
+  viewports(tab = this.tab): Vp[] { return tab ? (this.list(tab).filter(e => e.type === 'viewport') as Vp[]) : []; }
+  /** Khung nhìn dưới điểm p của tờ giấy; khung nhỏ hơn được ưu tiên. */
+  portAt(p: { x: number; y: number }, tab = this.tab): Vp | undefined { return this.viewports(tab).filter(e => !e.off && inBox(vpBox(e), p)).sort((a, b) => a.w * a.h - b.w * b.h)[0]; }
   get(id: number) { return this.ents.get(id); }
   layer(name: string) { return this.st.layers.find(l => l.name === name) ?? this.st.layers[0]; }
+  /** Layer có hiện ở không gian đang làm việc không, kể cả bị ẩn riêng trong khung nhìn. */
+  private shown(k = this.space) { const f = k ? undefined : this.port?.frz; return new Map(this.st.layers.map(l => [l.name, l.visible && !f?.includes(l.name)])); }
   isVisible = (e: Entity) => this.layer(e.layer).visible;
-  isEditable = (e: Entity) => { const l = this.layer(e.layer); return l.visible && !l.locked; };
-  visible() {
-    const m = new Map(this.st.layers.map(l => [l.name, l.visible]));
-    return this.list().filter(e => m.get(e.layer) ?? true);
+  isEditable = (e: Entity) => { const l = this.layer(e.layer); return l.visible && !l.locked && !(this.vp && this.port?.frz?.includes(l.name)); };
+  visible(k = this.space) {
+    const m = this.shown(k);
+    return this.list(k).filter(e => m.get(e.layer) ?? true);
   }
-  private box(i: number, e: Entity | undefined) { const { b } = this.ix!; if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
+  private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
   /** Duyệt theo thứ tự vẽ các đối tượng đang hiện có khung bao chạm b (nới thêm tol); size là cạnh dài của khung bao. */
-  scan(b: Box, tol: number, f: (e: Entity, size: number) => void) {
-    if (!this.ix) { const es = this.list(); this.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }; es.forEach((e, i) => this.box(i, e)); }
-    const { es, b: v } = this.ix, on = new Map(this.st.layers.map(l => [l.name, l.visible])), x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
+  scan(b: Box, tol: number, f: (e: Entity, size: number) => void, k0 = this.space, on = this.shown(k0)) {
+    const s = this.sp(k0);
+    if (!s.ix) { const es = this.list(k0), ix: Index = (s.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }); es.forEach((e, i) => this.box(ix, i, e)); }
+    const { es, b: v } = s.ix, x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
     for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if (on.get(e.layer) ?? true) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
   }
-  near(b: Box, tol = 0): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }); return out; }
+  near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
   colorOf(e: Props): Color { return e.color || this.layer(e.cl ?? e.layer).color; }
   ltypeOf(e: Props): string { return (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? this.layer(e.layer).ltype; }
 
@@ -113,22 +144,23 @@ export class Doc {
     this.write(id, e);
   }
   private write(id: number, e: Entity | undefined) {
+    const s = this.sp((e ?? this.ents.get(id))?.sp ?? 0);
     if (e) this.ents.set(id, e); else this.ents.delete(id);
-    this.cache = null; this.version++;
-    const x = this.ix;
+    this.cache = s.list = null; this.version++;
+    const x = s.ix;
     if (!x) return;
     let i = x.at.get(id);
     if (i === undefined) {
       if (!e) return;
-      if (id < x.last) { this.ix = null; return; } // chen vào giữa thứ tự vẽ: dựng lại khi cần
+      if (id < x.last) { s.ix = null; return; } // chen vào giữa thứ tự vẽ: dựng lại khi cần
       i = x.es.length; x.at.set(id, i); x.last = id;
       if (4 * i + 4 > x.b.length) { const n = new Float64Array(x.b.length * 2); n.set(x.b); x.b = n; }
     }
-    x.es[i] = e; this.box(i, e);
+    x.es[i] = e; this.box(x, i, e);
   }
   private play(t: Tx, side: 0 | 1) {
     for (const [id, r] of t.ents) this.write(id, r[side]);
-    this.st = t.state[side]; this.version++;
+    this.st = t.state[side]; this.version++; this.go(this.tab, this.vp);
   }
   undo() { this.commit(); const t = this.undos.pop(); if (!t) return false; this.play(t, 0); this.redos.push(t); return true; }
   redo() { const t = this.redos.pop(); if (!t) return false; this.play(t, 1); this.undos.push(t); return true; }
@@ -149,7 +181,9 @@ export class Doc {
       const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype;
       if (color !== undefined) props.color = color;
       if (ltype !== undefined) props.ltype = ltype;
-      this.put(id, { ...s, ...props, id } as Entity);
+      const e = { ...this.lens(s), ...props, id } as Entity, k = this.space;
+      if (k) e.sp = k; else if ('sp' in e) delete e.sp;
+      this.put(id, e);
       return id;
     });
   }
@@ -158,6 +192,7 @@ export class Doc {
     const o = this.ents.get(id);
     if (!o) return;
     const e = { ...s, id, layer: o.layer } as Entity;
+    if (o.sp) e.sp = o.sp; else if ('sp' in e) delete e.sp;
     if (o.color !== undefined) e.color = o.color; else delete e.color;
     if (o.ltype !== undefined) e.ltype = o.ltype; else delete e.ltype;
     this.run(() => this.put(id, e));
@@ -198,7 +233,8 @@ export class Doc {
   relayer(name: string, to: string | null) {
     this.run(() => { this.swapLayer(name, to); this.setState({ layers: this.st.layers.filter(l => l.name !== name) }); });
   }
-  private swapLayer(name: string, to: string | null) {
+  /** moved: layer được đổi tên chứ không phải gộp vào layer khác. */
+  private swapLayer(name: string, to: string | null, moved = false) {
     const fix = (e: Entity): Entity | null => {
       if (e.layer === name && to === null) return null;
       const n = e.layer === name ? ({ ...e, layer: to! } as Entity) : e;
@@ -206,7 +242,7 @@ export class Doc {
       const att = to === null ? n.att.filter(a => a.layer !== name) : n.att.map(a => (a.layer === name ? { ...a, layer: to } : a));
       return { ...n, att: att.length ? att : undefined };
     };
-    for (const e of this.list()) { const n = fix(e); if (n !== e) this.put(e.id, n ?? undefined); }
+    for (const e of this.every()) { let n = fix(e); if (n?.type === 'viewport' && n.frz?.includes(name)) n = { ...n, frz: [...n.frz.filter(x => x !== name), ...(moved ? [to!] : [])] }; if (n !== e) this.put(e.id, n ?? undefined); }
     if (this.blocks.some(b => b.ents.some(e => fix(e) !== e))) this.mapDefs(d => (d.ents.some(e => fix(e) !== e) ? { ...d, ents: d.ents.map(fix).filter((e): e is Entity => !!e) } : null));
   }
   private setState(p: Partial<State>) { this.run(() => { this.st = { ...this.st, ...p }; this.version++; }); }
@@ -255,10 +291,10 @@ export class Doc {
       return r;
     };
     this.setState({ blocks: this.blocks.map(go) });
-    for (const e of this.list()) if (e.type === 'insert') { const n = go(e.def); if (n !== e.def) this.put(e.id, relink(e, n)); }
+    for (const e of this.every()) if (e.type === 'insert') { const n = go(e.def); if (n !== e.def) this.put(e.id, relink(e, n)); }
   }
   blockCount(name: string) {
-    const of = this.list();
+    const of = this.every();
     if (this.uses?.of !== of) { const n = new Map<string, number>(); for (const e of of) if (e.type === 'insert') { const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); } this.uses = { of, n }; }
     return this.uses!.n.get(name.toLowerCase()) ?? 0;
   }
@@ -268,6 +304,42 @@ export class Doc {
     if (by) return tr`Khối "${name}" đang nằm trong khối "${by.name}".`;
     this.setState({ blocks: this.blocks.filter(b => !same(b.name, name)) });
     return null;
+  }
+  /** Kích thước đặt trên giấy, đo hình thấy qua một khung nhìn: nhân ngược tỷ lệ để ra số đo thật. */
+  lens<T extends Shape>(s: T): T {
+    if (s.type !== 'dim' || s.lf !== undefined || !this.space || s.kind === 'angular') return s;
+    const v = this.portAt(s.p1), w = v && inBox(vpBox(v), s.p2) ? v : undefined;
+    return w && Math.abs(w.k - 1) > 1e-12 ? { ...s, lf: 1 / w.k } : s;
+  }
+  /** Đổi phần nhìn thấy của khung nhìn; các lần liên tiếp là một bước hoàn tác. */
+  look(id: number, s: ViewportS) {
+    if (this.tx) return this.replace(id, s);
+    this.begin(); this.tx!.look = id; this.replace(id, s); this.commit();
+    const b = this.undos.at(-1), a = this.undos.at(-2);
+    if (a && b?.look === id && a.look === id) { a.ents.get(id)![1] = b.ents.get(id)![1]; a.rev = b.rev; this.undos.pop(); }
+  }
+  setPslt(on: boolean) { this.setState({ pslt: on }); }
+  /** Thay toàn bộ danh sách layout khi đọc file. */
+  setLayouts(ls: Layout[]) { this.nextLayout = Math.max(0, ...ls.map(l => l.id)) + 1; this.setState({ layouts: ls }); }
+  layoutName(base = 'Layout', end = '') { let i = end ? 2 : 1; while (this.st.layouts.some(l => same(l.name, `${base}${i}${end}`))) i++; return `${base}${i}${end}`; }
+  /** Lý do tên layout không dùng được. */
+  badLayout(name: string, self = 0): string | null {
+    if (!name.trim() || /[<>/\\":;?*|,=`]/.test(name) || name.length > 255) return tr('Tên layout trống hoặc có ký tự không hợp lệ.');
+    return same(name, 'Model') || this.st.layouts.some(l => l.id !== self && same(l.name, name)) ? tr`Đã có layout "${name}".` : null;
+  }
+  addLayout(name: string, like?: Partial<Layout>): number {
+    const id = this.nextLayout++; this.setState({ layouts: [...this.st.layouts, { ...mkLayout(id, name), ...like, id, name }] });
+    return id;
+  }
+  updateLayout(id: number, p: Partial<Layout>) { this.setState({ layouts: this.st.layouts.map(l => (l.id === id ? { ...l, ...p, id } : l)) }); }
+  /** Chép layout kèm mọi đối tượng trên đó. */
+  copyLayout(id: number, name: string): number {
+    return this.run(() => { const l = this.st.layouts.find(l => l.id === id)!, n = this.addLayout(name, l); for (const e of this.list(id)) { const k = this.nextId++; this.put(k, { ...e, id: k, sp: n }); } return n; });
+  }
+  /** Luôn còn ít nhất một layout. */
+  removeLayout(id: number) {
+    this.run(() => { this.remove(this.list(id).map(e => e.id)); const rest = this.st.layouts.filter(l => l.id !== id); this.setState({ layouts: rest.length ? rest : [mkLayout(this.nextLayout++, 'Layout1')] }); });
+    this.go(this.tab, this.vp);
   }
   setLtscale(v: number) { if (v > 0) this.setState({ ltscale: v }); }
   setCurrent(name: string) { this.setState({ current: name }); }
@@ -279,7 +351,7 @@ export class Doc {
     }
     this.run(() => {
       this.setState({ layers: this.st.layers.map(l => (l.name === name ? { ...l, ...p } : l)), current: nn !== undefined && this.current === name ? nn : this.current });
-      if (nn !== undefined && nn !== name) this.swapLayer(name, nn);
+      if (nn !== undefined && nn !== name) this.swapLayer(name, nn, true);
     });
     return true;
   }
@@ -287,7 +359,7 @@ export class Doc {
   removeLayer(name: string): string | null {
     if (name === '0') return tr('Không xóa được layer 0.');
     if (name === this.current) return tr('Không xóa được layer hiện hành.');
-    if (this.list().some(e => e.layer === name)) return tr`Layer "${name}" còn đối tượng.`;
+    if (this.every().some(e => e.layer === name)) return tr`Layer "${name}" còn đối tượng.`;
     if (this.blocks.some(b => b.ents.some(e => e.layer === name))) return tr`Layer "${name}" đang được dùng trong khối.`;
     this.setState({ layers: this.st.layers.filter(l => l.name !== name) });
     return null;

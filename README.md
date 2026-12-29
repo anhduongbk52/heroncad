@@ -18,6 +18,7 @@ npm test       # kiểm thử
 - Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy, chuột phải tương đương Enter.
 - Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách.
 - Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
+- In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
 - Lăn chuột để phóng to, giữ nút giữa để kéo khung nhìn, nhấp đúp nút giữa để xem toàn bộ.
 - Quét trái sang phải chọn đối tượng nằm trọn trong khung, phải sang trái chọn cả đối tượng chạm khung. Shift để bỏ chọn.
 - Khi vẽ, gõ số vào ô cạnh con trỏ; Tab khóa ô đó và sang ô kế (dài/góc, rộng/cao, X/Y). F12 để tắt.
@@ -45,6 +46,7 @@ npm test       # kiểm thử
 | Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
 | Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
 | Layer | LA, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
+| Layout | LAYOUT (LO) tạo, chép, đổi tên, xóa; MVIEW (MV) khung nhìn chữ nhật, đa giác, từ đối tượng, 2/3/4 khung, khóa, bật tắt; VPSCALE tỷ lệ; VPLAYER ẩn layer riêng từng khung; MS, PS, MODEL, CHSPACE, PSLTSCALE, PAGESETUP; ZOOM nhận `1/50XP` |
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
 | Biến | DIMCEN, DIMTXT, DIMDEC, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK |
@@ -82,7 +84,8 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 ## Giới hạn hiện tại
 
-- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng AutoCAD thành khối `BANG_ACAD_n`; layout, xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
+- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng AutoCAD thành khối `BANG_ACAD_n`; xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
+- Layout, khung nhìn, tỷ lệ, biên cắt và layer ẩn theo khung được đọc và ghi trong DXF/DWG. Khung nhìn 3D bị bỏ qua và có báo; khung nhìn có hình xoay chỉ xem và in được.
 - DWG: đọc và ghi đều cần AutoCAD hoặc ODA File Converter (miễn phí) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Chỉ có ở bản desktop. Khi ghi bằng AutoCAD, số đối tượng được đếm lại trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
 - F và CHA chưa bo được cung và đường tròn.

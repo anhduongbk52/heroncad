@@ -10,9 +10,10 @@ import type { Styled, TextStyle } from './style';
 import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
 import { bands, inRing, isWide, ringPoly } from './width';
+import { ViewportS, vpLoop } from './vport';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
-export interface Props { layer: string; color?: Color; ltype?: string; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string }
+export interface Props { layer: string; color?: Color; ltype?: string; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
 export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }
@@ -34,19 +35,19 @@ export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy:
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string }
-export type { SplineS, LeadS };
-export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS;
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export type { SplineS, LeadS, ViewportS };
+export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
 export type Entity = Shape & Props & { id: number };
 
 export const TYPE_NAMES: Record<Shape['type'], string> = {
-  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'), leader: tr('Đường dẫn'),
+  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'), leader: tr('Đường dẫn'), viewport: tr('Khung nhìn', 'vp'),
 };
 
 export const line = (a: Pt, b: Pt): LineS => ({ type: 'line', a, b });
 export const poly = (ps: Pt[], closed = false): PolyS => ({ type: 'poly', closed, v: ps.map(p => ({ x: p.x, y: p.y, b: 0 })) });
 export const isClosed = (e: Shape) =>
-  e.type === 'circle' || ((e.type === 'poly' || e.type === 'spline') && e.closed) || (e.type === 'ellipse' && sweep(e.a0, e.a1) === TAU);
+  e.type === 'circle' || e.type === 'viewport' || ((e.type === 'poly' || e.type === 'spline') && e.closed) || (e.type === 'ellipse' && sweep(e.a0, e.a1) === TAU);
 
 /** Nửa chiều dài dùng khi tính toán với đường vô hạn. */
 export const FAR = 1e7;
@@ -58,6 +59,7 @@ export const uTol = (e: Shape) => (e.type === 'xline' ? 2e-14 : 1e-8);
 export function prims(e: Shape): Prim[] {
   switch (e.type) {
     case 'line': return [{ k: 's', a: e.a, b: e.b }];
+    case 'viewport': return prims({ type: 'poly', closed: true, v: vpLoop(e) });
     case 'xline': return [{ k: 's', a: e.ray ? e.p : add(e.p, mul(e.u, -FAR)), b: add(e.p, mul(e.u, FAR)), o: e.p, d: e.u }];
     case 'spline': return bezOf(e);
     case 'circle': return [{ k: 'a', c: e.c, r: e.r, a0: 0, sw: TAU }];
@@ -152,10 +154,11 @@ const fmt = (v: number, dec: number) => String(Number(v.toFixed(dec)));
 export const readable = (a: number) => { const n = norm(a); return n > Math.PI / 2 + 1e-6 && n <= Math.PI * 1.5 + 1e-6 ? n - Math.PI : n > Math.PI ? n - TAU : n; };
 
 export function dimValue(d: DimS): number {
-  if (d.kind === 'linear') return Math.abs(dot(sub(d.p2, d.p1), polar(pt(0, 0), 1, d.rot)));
   if (d.kind === 'angular') return (dimArc(d).sw * 180) / Math.PI;
-  if (d.kind === 'ordinate') return Math.abs(dot(sub(d.p1, d.p4!), polar(pt(0, 0), 1, d.rot)));
-  return dist(d.p1, d.p2);
+  const k = d.lf ?? 1;
+  if (d.kind === 'linear') return k * Math.abs(dot(sub(d.p2, d.p1), polar(pt(0, 0), 1, d.rot)));
+  if (d.kind === 'ordinate') return k * Math.abs(dot(sub(d.p1, d.p4!), polar(pt(0, 0), 1, d.rot)));
+  return k * dist(d.p1, d.p2);
 }
 /** Cung của kích thước góc, luôn ngược chiều kim đồng hồ và đi qua p3. */
 export function dimArc(d: DimS): ArcP {

@@ -35,7 +35,6 @@
   "Các bản vẽ đang mở": "Open drawings",
   "Liệt kê bản vẽ đang mở trong VICAD: mã, tên, đường dẫn, số đối tượng, đã lưu chưa, có lệnh đang dở không.": "List the drawings open in VICAD: id, name, path, object count, whether saved, whether a command is in progress.",
   "Thông tin bản vẽ": "Drawing information",
-  "Tổng quan một bản vẽ: khung bao, layer, khối, kiểu nét. Nên gọi trước khi vẽ hoặc sửa.": "Overview of a drawing: extents, layers, blocks, linetypes. Call this before drawing or editing.",
   "Đọc đối tượng": "Read objects",
   "Đọc đối tượng trong bản vẽ kèm id, tọa độ, chiều dài, diện tích, chữ, giá trị kích thước, nội dung bảng. Với bản vẽ lớn hãy gọi summary trước rồi lọc. Các điều kiện được kết hợp với nhau.": "Read objects in a drawing with id, coordinates, length, area, text, dimension values and table content. For large drawings call with summary first, then filter. Conditions are combined.",
   "Chỉ các id này": "Only these ids",
@@ -95,5 +94,7 @@
   "VICAD không trả lời.": "VICAD did not answer.",
   "VICAD chưa mở. Hãy nhờ người dùng mở VICAD rồi thử lại.": "VICAD is not running. Ask the user to open VICAD and try again.",
   "Không nối được với VICAD: {0}": "Cannot connect to VICAD: {0}",
-  "VICAD đã đóng giữa chừng.": "VICAD closed the connection."
+  "VICAD đã đóng giữa chừng.": "VICAD closed the connection.",
+  "Tổng quan một bản vẽ: khung bao, layer, khối, kiểu nét, layout và không gian đang làm việc (space: Model hoặc tên layout; vicad_draw vẽ vào đó, đổi bằng vicad_run LAYOUT, MODEL, MS, PS). Nên gọi trước khi vẽ hoặc sửa.": "Overview of a drawing: extents, layers, blocks, linetypes, layouts and the space in use (space: Model or a layout name; vicad_draw draws there, change it with vicad_run LAYOUT, MODEL, MS, PS). Call this before drawing or editing.",
+  "Tên layout cần in, đúng khổ giấy của layout; bỏ trống là in phần mô hình": "Name of the layout to plot at its own paper size; omit to plot model space"
 }

@@ -1,4 +1,7 @@
 /** Bảng layer, bảng thuộc tính và các ô chọn màu/kiểu nét. */
+import { lockVp, scaleVp } from '../core/commands7';
+import { parseScale, scaleText } from '../core/scale';
+import { reframe } from '../core/vport';
 import { retext, sizeLead } from '../core/leader';
 import { tr } from '../core/lang';
 import { evenWidth, setWidth } from '../core/width';
@@ -74,7 +77,7 @@ export function renderLayers(h: Runner, changed: () => void) {
     head(tr('Layer', 'tab'), 'minLayers', el('span', { style: 'display:flex' },
       el('button', { html: icon('plus'), title: tr('Thêm layer'), onclick: add }),
       el('button', { html: icon('trash'), title: tr('Xóa layer hiện hành'), onclick: () => {
-        const n = doc.current, bad = n === '0' ? tr('Không xóa được layer 0.') : doc.list().some(e => e.layer === n) ? tr`Layer "${n}" còn đối tượng.` : null;
+        const n = doc.current, bad = n === '0' ? tr('Không xóa được layer 0.') : doc.every().some(e => e.layer === n) ? tr`Layer "${n}" còn đối tượng.` : null;
         if (bad) h.log(bad, true); else { doc.begin(); doc.setCurrent('0'); doc.removeLayer(n); doc.commit(); changed(); }
       } }))),
     list,
@@ -108,6 +111,9 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'leader': return [[tr('Nội dung'), (e.text?.s ?? '').replace(/\n/g, '\\P'), ...(e.text ? [(s: string) => (s.trim() ? retext(e, { ...e.text!, s: s.replace(/\\P/g, '\n') }) : null)] : [])] as unknown as Field, ...(e.text ? [((f): Field => [f[0], f[1], v => { const r = f[2]!(v); return r && retext(e, r as TextS); }, f[3]])(styleField(e.text))] : []), n(tr('Cỡ chữ'), e.text?.h ?? e.z, pos(h => sizeLead(e, h))), n(tr('Cỡ mũi tên'), e.z, pos(z => ({ ...e, z }))),
       [tr('Đầu mũi tên'), !e.tip ? '' : e.tip === '_NONE' ? '_NONE' : e.tip, s => { const { tip, ...g } = e; return s ? { ...g, tip: s } : g; }, [['', tr('Mũi tên đặc')], ['_DOT', tr('Chấm tròn')], ['_DOTSMALL', tr('Chấm nhỏ')], ['_NONE', tr('Không có')], ...(e.tip && !['_DOT', '_DOTSMALL', '_NONE'].includes(e.tip) ? [[e.tip, e.tip] as [string, string]] : [])]],
       [tr('Kiểu đường'), e.curved ? '1' : '0', s => { const { curved, ...g } = e; return s === '1' ? { ...g, curved: true } : g; }, [['0', tr('Thẳng')], ['1', tr('Cong')]]], n(tr('Số mũi tên'), e.arms.reduce((k, a) => k + a.lines.length, 0))];
+    case 'viewport': { const u = doc.layouts.find(l => l.id === e.sp)?.u ?? 1, yes: [string, string][] = [['0', tr('Không')], ['1', tr('Có')]]; return [
+      [tr('Tỷ lệ'), scaleText(e.k * u), s => { const k = parseScale(s); return k && !e.lock ? scaleVp(e, k / u) : null; }], [tr('Khóa tỷ lệ'), e.lock ? '1' : '0', s => lockVp(e, s === '1'), yes], [tr('Đang bật'), e.off ? '0' : '1', s => { const { off, ...g } = e; return s === '1' ? g : { ...g, off: true }; }, yes],
+      n(tr('Bề rộng'), e.w, pos(w => reframe(e, { x0: e.c.x - w / 2, y0: e.c.y - e.h / 2, x1: e.c.x + w / 2, y1: e.c.y + e.h / 2 }))), n(tr('Chiều cao'), e.h, pos(h => reframe(e, { x0: e.c.x - e.w / 2, y0: e.c.y - h / 2, x1: e.c.x + e.w / 2, y1: e.c.y + h / 2 }))), ...(e.frz?.length ? [[tr('Layer đang ẩn'), e.frz.join(', ')] as Field] : [])]; }
     case 'dim': return [n(e.kind === 'angular' ? tr('Góc đo (độ)') : tr('Giá trị đo'), dimValue(e)), [tr('Chữ thay thế'), e.text ?? '', s => ({ ...e, text: s.trim() || undefined })], styleField(e), n(tr('Cỡ chữ'), e.h, pos(h => ({ ...e, h }))), n(tr('Số thập phân'), e.dec, d => (Number.isInteger(d) && d >= 0 && d <= 8 ? { ...e, dec: d } : null))];
   }
 }

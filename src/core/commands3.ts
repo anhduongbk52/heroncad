@@ -97,7 +97,7 @@ function* cLayDel(h: Runner): Cmd {
   const n = yield* askLayer(h, tr('Chọn đối tượng trên layer cần xóa'));
   if (!n) return;
   removable(h, n);
-  const c = h.doc.list().filter(e => e.layer === n).length, b = h.doc.blocks.filter(b => b.ents.some(e => e.layer === n)).length;
+  const c = h.doc.every().filter(e => e.layer === n).length, b = h.doc.blocks.filter(b => b.ents.some(e => e.layer === n)).length;
   if ((yield* askOpt(tr`Xóa layer "${n}" cùng ${c} đối tượng${b ? tr` và các nét của nó trong ${b} khối` : ''}?`, { Y: tr('Xóa'), N: tr('Không') }, 'N')) !== 'Y') return;
   h.doc.relayer(n, null); h.log(tr`Đã xóa layer ${n} và ${c} đối tượng. Ctrl+Z để lấy lại.`);
 }

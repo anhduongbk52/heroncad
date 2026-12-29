@@ -7,13 +7,16 @@ import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { Face, faceOf } from '../core/style';
-import type { Doc } from '../core/doc';
+import type { Doc, Vp } from '../core/doc';
+import { sheetOf, vpBox, vpLoop, vpSees } from '../core/vport';
 import { cssColor } from '../core/color';
 
 export const THEMES = {
   dark: { light: false, bg: '#15191d', minor: '#1c2126', major: '#272e34', ax: '#6b3a3a', ay: '#38603f', ink: '#e4e8eb', acc: '#f2b84b', sel: '#6fb7ff', hover: '#9fcfff', cut: '#ff6b5e', tip: '#2b3238e6', guide: '#6f8f6f' },
   light: { light: true, bg: '#fbfcfc', minor: '#eef1f3', major: '#dbe1e5', ax: '#dba3a3', ay: '#9cc5a5', ink: '#1d2429', acc: '#b46a00', sel: '#1672d0', hover: '#4b9be8', cut: '#d3321f', tip: '#ffffffee', guide: '#6f8f6f' },
 };
+/** Trang giấy luôn trắng trên nền xám, dù giao diện sáng hay tối. */
+export const SHEET = { ...THEMES.light, bg: '#ffffff' }, DESK = '#7c868d';
 export type Theme = (typeof THEMES)['dark'];
 /** Bộ màu khung vẽ; nền tự chọn thì mực, lưới và trục đổi theo độ sáng của nền. */
 export function canvasTheme(base: 'dark' | 'light', bg: string): Theme {
@@ -23,6 +26,7 @@ export function canvasTheme(base: 'dark' | 'light', bg: string): Theme {
   return { ...THEMES[light ? 'light' : 'dark'], bg, minor: mix(0.05), major: mix(0.12) };
 }
 
+type Map3 = { scale: number; ox: number; oy: number };
 const mctx = document.createElement('canvas').getContext('2d')!;
 const cssFont = (f: Face, px: number) => `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${px}px ${f.css}`;
 const caps = new Map<Face, number>();
@@ -47,22 +51,67 @@ export class View {
   private past: [number, number, number][] = [];
   toS = (p: Pt) => pt(p.x * this.scale + this.ox, this.oy - p.y * this.scale);
   toW = (p: Pt) => pt((p.x - this.ox) / this.scale, (this.oy - p.y) / this.scale);
-  get box(): Box { const a = this.toW(pt(0, this.h)), b = this.toW(pt(this.w, 0)); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; }
+  /** Tab và khung nhìn mà khung vẽ đang theo. Khi làm việc trong khung nhìn, scale/ox/oy là của mô hình còn paper là của tờ giấy. */
+  private tab = 0; private port?: Vp; private paper: Map3 | null = null;
+  private tabs = new Map<number, Map3 & { h: number }>();
+  /** Giới hạn phần cần vẽ, dùng cho hình bên trong khung nhìn. */
+  private lim?: Box;
+  private get map(): Map3 { return { scale: this.scale, ox: this.ox, oy: this.oy }; }
+  private set map(m: Map3) { this.scale = m.scale; this.ox = m.ox; this.oy = m.oy; }
+  private using(m: Map3): View { const v = new View(); v.theme = this.theme; v.w = this.w; v.h = this.h; v.map = m; return v; }
+  /** Khung vẽ theo tọa độ tờ giấy. */
+  get sheet(): View { return this.paper ? this.using(this.paper) : this; }
+  private inside(e: Vp, s: Map3 = this.paper!): Map3 { const k = s.scale * e.k; return { scale: k, ox: s.ox + e.c.x * s.scale - e.vc.x * k, oy: s.oy - e.c.y * s.scale + e.vc.y * k }; }
+  /** Theo tab và khung nhìn của bản vẽ. Trả về true khi tab này được mở lần đầu, cần thu phóng cho vừa. */
+  sync(doc: Doc): boolean {
+    const e = doc.port;
+    let first = false;
+    if (doc.tab !== this.tab) {
+      this.tabs.set(this.tab, { ...(this.paper ?? this.map), h: this.h }); this.tab = doc.tab; this.port = undefined; this.paper = null; this.past = [];
+      const m = this.tabs.get(doc.tab);
+      if (m) this.map = { ...m, oy: m.oy + this.h - m.h }; else first = true;
+      if (first && doc.layout) this.fit(sheetOf(doc.layout), 0.94);
+    }
+    if (e !== this.port) {
+      if (e?.id !== this.port?.id) this.past = [];
+      if (e) { this.paper ??= this.map; this.map = this.inside(e); } else { this.map = this.paper!; this.paper = null; }
+      this.port = e;
+    }
+    return first;
+  }
+  /** Thu phóng, kéo. Trong khung nhìn chưa khóa thì đổi hình trong khung; đã khóa thì cả tờ giấy di chuyển theo. */
+  nav(doc: Doc, f: (region?: Box) => void) {
+    const e = this.port, p = this.paper;
+    if (!e || !p) return f();
+    if (!e.lock) {
+      const s = this.sheet, b = vpBox(e), a = s.toS(pt(b.x0, b.y1)), z = s.toS(pt(b.x1, b.y0));
+      f({ x0: a.x, y0: a.y, x1: z.x, y1: z.y });
+      const k = this.scale / p.scale, cx = p.ox + e.c.x * p.scale, cy = p.oy - e.c.y * p.scale;
+      doc.look(e.id, { ...e, k, vc: pt((cx - this.ox) / this.scale, (this.oy - cy) / this.scale) }); this.port = doc.port;
+    } else { f(); const s = this.scale / e.k; this.paper = { scale: s, ox: this.ox - e.c.x * s + e.vc.x * this.scale, oy: this.oy + e.c.y * s - e.vc.y * this.scale }; }
+  }
+  /** Khung nhìn chưa khóa đang làm việc, và vị trí tờ giấy: để dời ảnh cũ cho đúng phần khi kéo. */
+  get spot() { return { sheet: this.paper ?? this.map, port: this.port, map: this.map }; }
+  resize(w: number, h: number, keep: boolean) { if (keep) { this.oy += h - this.h; if (this.paper) this.paper = { ...this.paper, oy: this.paper.oy + h - this.h }; } this.w = w; this.h = h; }
+  /** Về tab Model của một bản vẽ mới. */
+  blank() { this.tab = 0; this.port = undefined; this.paper = null; this.tabs = new Map(); this.past = []; }
+  get box(): Box { if (this.lim) return this.lim; const a = this.toW(pt(0, this.h)), b = this.toW(pt(this.w, 0)); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; }
   /** Trạng thái khung nhìn của một bản vẽ, kèm chiều cao lúc rời đi để bù khi cửa sổ đổi cỡ. */
-  save() { return { scale: this.scale, ox: this.ox, oy: this.oy, h: this.h, past: this.past }; }
-  restore(s: ReturnType<View['save']>) { this.scale = s.scale; this.ox = s.ox; this.oy = s.oy + this.h - s.h; this.past = s.past; }
+  save() { return { ...this.map, h: this.h, past: this.past, tab: this.tab, port: this.port, paper: this.paper, tabs: this.tabs }; }
+  restore(s: ReturnType<View['save']>) { this.scale = s.scale; this.ox = s.ox; this.oy = s.oy + this.h - s.h; this.past = s.past; this.tab = s.tab; this.port = s.port; this.tabs = s.tabs; this.paper = s.paper && { ...s.paper, oy: s.paper.oy + this.h - s.h }; }
   remember() { this.past.push([this.scale, this.ox, this.oy]); if (this.past.length > 50) this.past.shift(); }
   previous() { const p = this.past.pop(); if (p) [this.scale, this.ox, this.oy] = p; }
   zoom(at: Pt, k: number) {
     const s = Math.min(1e7, Math.max(1e-7, this.scale * k)), w = this.toW(at);
     this.scale = s; this.ox = at.x - w.x * s; this.oy = at.y + w.y * s;
   }
-  fit(b: Box, margin = 0.9) {
+  /** region: vùng trên màn hình cần lấp đầy, mặc định là cả khung vẽ. */
+  fit(b: Box, margin = 0.9, region: Box = { x0: 0, y0: 0, x1: this.w, y1: this.h }) {
     this.remember();
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-    const s = Math.min(bw > 0 ? this.w / bw : Infinity, bh > 0 ? this.h / bh : Infinity) * margin;
+    const s = Math.min(bw > 0 ? (region.x1 - region.x0) / bw : Infinity, bh > 0 ? (region.y1 - region.y0) / bh : Infinity) * margin;
     this.scale = Number.isFinite(s) ? Math.min(1e7, Math.max(1e-7, s)) : this.scale;
-    this.ox = this.w / 2 - ((b.x0 + b.x1) / 2) * this.scale; this.oy = this.h / 2 + ((b.y0 + b.y1) / 2) * this.scale;
+    this.ox = (region.x0 + region.x1) / 2 - ((b.x0 + b.x1) / 2) * this.scale; this.oy = (region.y0 + region.y1) / 2 + ((b.y0 + b.y1) / 2) * this.scale;
   }
   /** Bước lưới 1-2-5 sao cho các đường cách nhau ít nhất 14 px. */
   get grid() { const raw = 14 / this.scale, e = 10 ** Math.floor(Math.log10(raw)), m = raw / e; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e; }
@@ -140,16 +189,39 @@ export class View {
     c.beginPath(); for (const p of thin(e)) this.trace(c, p); c.stroke();
     c.setLineDash([]); c.lineWidth = 1; c.beginPath(); this.rings(c, e); c.fill(); c.stroke();
   }
+  /** k: số điểm ảnh của một đơn vị mẫu nét. */
   private dash(pat: number[] | undefined, k: number): number[] {
     if (!pat?.length) return [];
-    const d = pat.map(v => Math.abs(v) * k * this.scale), total = d.reduce((a, b) => a + b, 0);
+    const d = pat.map(v => Math.abs(v) * k), total = d.reduce((a, b) => a + b, 0);
     return total < 5 ? [] : d.map((v, i) => (pat[i] === 0 ? 1.2 : v));
   }
 
   /** Trả về số đối tượng đã vẽ. */
   render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }): number {
-    c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h);
-    if (o.grid) this.drawGrid(c);
+    const l = doc.layout;
+    if (!l) return this.space(c, doc, o, 0, doc.ltscale * this.scale);
+    if (this.paper) return this.sheet.render(c, doc, o);
+    const b = sheetOf(l), a = this.toS(pt(b.x0, b.y1)), z = this.toS(pt(b.x1, b.y0)), es = doc.viewports(l.id);
+    c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = DESK; c.fillRect(0, 0, this.w, this.h);
+    c.fillStyle = '#0004'; c.fillRect(a.x + 5, a.y + 5, z.x - a.x, z.y - a.y); c.fillStyle = '#ffffff'; c.fillRect(a.x, a.y, z.x - a.x, z.y - a.y);
+    let n = 0;
+    const at = this.box, on = doc.layers.map(x => [x.name, x.visible] as [string, boolean]);
+    for (const e of es) {
+      if (e.off || !overlap(vpBox(e), at)) continue;
+      const v = this.using(this.inside(e, this.map)), m = this.toS(e.c), sees = vpSees(e), s = v.box;
+      // Hình không xoay thì chỉ cần phần vừa nằm trong khung vừa nằm trên màn hình
+      v.lim = e.tw ? sees : { x0: Math.max(sees.x0, s.x0), y0: Math.max(sees.y0, s.y0), x1: Math.min(sees.x1, s.x1), y1: Math.min(sees.y1, s.y1) };
+      c.save(); c.beginPath(); this.path(c, { type: 'poly', closed: true, v: vpLoop(e) }); c.clip();
+      if (e.tw) { c.translate(m.x, m.y); c.rotate(-e.tw); c.translate(-m.x, -m.y); }
+      n += v.space(c, doc, { ...o, bare: true }, 0, doc.ltscale * (doc.pslt ? this.scale : v.scale), new Map(on.map(([k, x]) => [k, x && !e.frz?.includes(k)])));
+      c.restore();
+    }
+    return n + this.space(c, doc, { ...o, bare: true }, l.id, doc.ltscale * this.scale, new Map(on));
+  }
+  /** Vẽ một không gian. bare: không tô nền, không lưới; dk: số điểm ảnh của một đơn vị mẫu nét. */
+  private space(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean; bare?: boolean }, k0: number, dk: number, on?: Map<string, boolean>): number {
+    c.setLineDash([]); c.globalAlpha = 1;
+    if (!o.bare) { c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h); if (o.grid) this.drawGrid(c); }
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
     let key = '', open = false;
     const flush = () => { if (open) { c.stroke(); open = false; } };
@@ -159,14 +231,14 @@ export class View {
     const W = Math.ceil(this.w) + 12, seen = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
     const tone = (e: Entity) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
     const take = (e: Entity, size: number) => {
-      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if ((layers.get(k.layer) ?? doc.layers[0]).visible && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if ((on ? on.get(k.layer) ?? true : (layers.get(k.layer) ?? doc.layers[0]).visible) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
       const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
       if (x < -6 || x >= W - 6 || !(i >= 0 && i < seen.length) || seen[i]) return;
       seen[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
     };
-    doc.scan(vb, 5 / this.scale, take);
+    if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     for (const e of items) {
       const l = layers.get(e.layer) ?? doc.layers[0];
@@ -174,7 +246,7 @@ export class View {
       if (k !== key) {
         flush(); key = k;
         c.strokeStyle = c.fillStyle = tone(e);
-        c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], doc.ltscale));
+        c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk));
       }
       if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }

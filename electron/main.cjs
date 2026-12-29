@@ -79,7 +79,7 @@ async function dxfToDwg(text, ver, count) {
   return convert(tr('ghi'), dir => fs.writeFile(path.join(dir, 'ban_ve.dxf'), text, 'utf8'),
     async (t, dir) => {
       const at = n => path.join(dir, 'in', n);
-      await acadRun(t, dir, 'ban_ve.dxf', ['(setq ss (ssget "_X") f (open (strcat (getvar "DWGPREFIX") "dem.txt") "w"))', '(progn (write-line (itoa (if ss (sslength ss) 0)) f) (close f))', `(command "_.SAVEAS" "${ver}" (strcat (getvar "DWGPREFIX") "ra.dwg"))`]);
+      await acadRun(t, dir, 'ban_ve.dxf', ['(setq ss (ssget "_X" (quote ((-4 . "<NOT") (0 . "VIEWPORT") (-4 . "NOT>")))) f (open (strcat (getvar "DWGPREFIX") "dem.txt") "w"))', '(progn (write-line (itoa (if ss (sslength ss) 0)) f) (close f))', `(command "_.SAVEAS" "${ver}" (strcat (getvar "DWGPREFIX") "ra.dwg"))`]);
       const n = parseInt(await fs.readFile(at('dem.txt'), 'latin1').catch(() => ''), 10);
       if (n !== count) throw new Error(tr`chỉ nhận ${Number.isNaN(n) ? 0 : n} / ${count} đối tượng`);
       return good(at('ra.dwg'));

@@ -7,6 +7,7 @@ import { MORE3 } from './commands3';
 import { MORE4 } from './commands4';
 import { MORE5 } from './commands5';
 import { LEADERS } from './commands6';
+import { LAYOUTS } from './commands7';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
@@ -758,6 +759,7 @@ function* cBlock(h: Runner): Cmd {
   if (old && (yield* askOpt(tr`Khối "${old.name}" đã có. Định nghĩa lại và cập nhật mọi chỗ đã chèn?`, { Y: tr('Có'), N: tr('Không') }, 'N')) === 'N') return;
   const es = yield* select(h, tr('Chọn đối tượng tạo khối, Enter để tiếp tục'));
   if (!es.length) return;
+  if (es.some(e => e.type === 'viewport')) throw new O.OpError(tr('Khối không chứa được khung nhìn.'));
   const p = yield* askPt(tr('Điểm gốc của khối'));
   if (!isPt(p)) return;
   const err = h.doc.defineBlock({ name: old?.name ?? name, base: p, ents: es });
@@ -878,6 +880,7 @@ function* cZoom(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung nhìn, hoặc hệ số (2X, 0.5X)'), { noSnap: true, num: true, opts: { A: tr('Tất cả'), C: tr('Theo tâm'), E: tr('Toàn bộ'), O: tr('Đối tượng'), P: tr('Trước đó'), S: tr('Tỷ lệ'), W: tr('Khung') } });
   const by = (k: number) => { if (!(k > 0)) throw new O.OpError(tr('Hệ số phải lớn hơn 0.')); const b = h.view.box(), c = mid(pt(b.x0, b.y0), pt(b.x1, b.y1)), d = pt((b.x1 - b.x0) / 2 / k, (b.y1 - b.y0) / 2 / k); h.view.window(sub(c, d), add(c, d)); };
   if (!a) return;
+  if ('num' in a && a.xp) { const v = h.doc.port; if (!v) throw new O.OpError(tr('Hệ số XP chỉ dùng khi đang ở trong khung nhìn (MS).')); if (v.lock) throw new O.OpError(tr('Khung nhìn đang khóa tỷ lệ.')); return h.doc.look(v.id, { ...v, k: a.num }); }
   if ('num' in a) return by(a.num);
   let p: Pt | null = isPt(a) ? a : null;
   if (!isPt(a)) {
@@ -946,6 +949,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...MEASURE,
+  ...MORE, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

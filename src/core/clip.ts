@@ -17,7 +17,7 @@ export function extract(d: Doc, es: Entity[]): Doc {
   const n = new Doc();
   Object.assign(n.ltypes, d.ltypes); n.setLtscale(d.ltscale); n.styles = [...d.styles];
   for (const l of d.layers) if (l.name === '0') n.updateLayer('0', l); else n.addLayer(l);
-  for (const e of es) n.add(e as Shape, { layer: e.layer, color: e.color, ltype: e.ltype });
+  for (const e of es) if (e.type !== 'viewport') n.add(e as Shape, { layer: e.layer, color: e.color, ltype: e.ltype });
   n.textStyle = d.textStyle;
   return n;
 }
@@ -39,7 +39,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
   for (const n of used) { const l = c.layers.find(l => l.name === n); if (l) d.addLayer({ ...l, visible: true, locked: false }); }
   for (const [k, v] of Object.entries(c.ltypes)) d.ltypes[k] ??= v;
   const name = (n: string) => (d.layers.find(l => l.name === n) ?? d.layers.find(l => l.name.toLowerCase() === n.toLowerCase()))?.name ?? d.current;
-  return c.es.map(e => {
+  return c.es.filter(e => e.type !== 'viewport' || d.space).map(e => {
     const n = { ...e, layer: name(e.layer) } as Entity;
     if (n.type !== 'insert' || !generated(n.def)) return n;
     const own = d.block(n.def.name);

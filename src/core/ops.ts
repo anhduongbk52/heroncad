@@ -6,6 +6,7 @@ import {
 } from './geom';
 import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
+import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { cutSpline, fitSpline, mkSpline, movePoint } from './spline';
 import { FAR, uTol, xline, edges, Shape, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, inWindow } from './entities';
 
@@ -95,6 +96,7 @@ export function transform(e: Shape, m: Mat): Shape {
       // Lật cả hai trục tương đương xoay 180 độ, nên chỉ cần mang dấu ở sy
       return { ...e, p: M(e.p), sx, sy: g * Math.hypot(n.c, n.d), rot: norm(Math.atan2(n.b, n.a)), att: e.att?.map(a => transform(a, m)) };
     }
+    case 'viewport': return mapVp(e, M(e.c), k, ang(applyV(m, pt(1, 0))), flip);
     case 'leader': return mapLead(e, M, u => applyV(m, u), k, e.text && transform(e.text, m));
     case 'dim': return { ...e, p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: norm(ang(applyV(m, polar(pt(0, 0), 1, e.rot)))) };
   }
@@ -369,6 +371,7 @@ export function stretch(e: Shape, b: Box, d: Pt): Shape {
     case 'dim': if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : inBox(b, e.p1) && inBox(b, e.p2) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': return inWindow(e, b, false) ? transform(e, translate(d)) : e;
     case 'text': case 'point': return { ...e, p: mv(e.p) };
+    case 'viewport': return e.clip ? (inBox(b, e.c) ? transform(e, translate(d)) : e) : (() => { const g = vpGrips(e).slice(0, 4), hit = g.map(p => inBox(b, p)); if (hit.every(x => x)) return transform(e, translate(d)); const i = hit.indexOf(true); if (i < 0) return e; const two = (j: number) => hit[(i + j) % 4], side = two(1) ? i : two(3) ? (i + 3) % 4 : -1, q = g[side < 0 ? i : side], v = side < 0 ? d : side % 2 ? pt(d.x, 0) : pt(0, d.y); return moveVpGrip(e, side < 0 ? i : side, add(q, v)); })();
     case 'leader': return stretchLead(e, p => inBox(b, p), d);
     case 'hatch': return { ...e, loops: e.loops.map(v => v.map(mv)) };
     case 'xline': return { ...e, p: mv(e.p) };
@@ -389,6 +392,7 @@ export function grips(e: Shape): Pt[] {
     case 'dim': return e.kind === 'ordinate' ? [e.p1, e.p2] : [e.p1, e.p2, e.p3, ...(e.p4 ? [e.p4] : [])];
     case 'hatch': return [];
     case 'leader': return leadGrips(e);
+    case 'viewport': return vpGrips(e);
     case 'spline': return e.fit ?? e.c;
     default: return [e.p];
   }
@@ -413,6 +417,7 @@ export function moveGrip(e: Shape, i: number, p: Pt): Shape {
     case 'poly': return { ...e, v: e.v.map((v, k) => (k === i ? { ...v, x: p.x, y: p.y } : v)) };
     case 'hatch': return e;
     case 'leader': return moveLeadGrip(e, i, p);
+    case 'viewport': return moveVpGrip(e, i, p);
     case 'spline': return movePoint(e, i, p);
     case 'insert': return transform(e, translate(sub(p, e.p)));
     case 'dim': return { ...e, [['p1', 'p2', 'p3', 'p4'][i]]: p };

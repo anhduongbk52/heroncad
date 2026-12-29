@@ -9,7 +9,7 @@ export type G<T> = Generator<Req, T, Ans>;
 export type R<K extends Req['kind']> = Omit<Extract<Req, { kind: K }>, 'kind' | 'msg'>;
 export const deg = Math.PI / 180;
 
-export function* askPt(msg: string, o: R<'point'> = {}): G<Pt | { opt: string } | { num: number } | null> {
+export function* askPt(msg: string, o: R<'point'> = {}): G<Pt | { opt: string } | { num: number; xp?: boolean } | null> {
   const a = yield { kind: 'point', msg, ...o };
   return a && 'pt' in a ? a.pt : a && ('opt' in a || 'num' in a) ? a : null;
 }

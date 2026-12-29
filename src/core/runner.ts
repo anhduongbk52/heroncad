@@ -10,6 +10,9 @@ import { overlap } from './geom';
 import { Doc } from './doc';
 import { OpError } from './ops';
 import { SNAP_MODES, SnapMode } from './snap';
+import { parseScale } from './scale';
+import { mkVp, sheetOf } from './vport';
+import { boundsOf } from './ops';
 
 type Opts = Record<string, string>;
 export type Req =
@@ -19,7 +22,7 @@ export type Req =
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
   | { kind: 'text'; msg: string; def?: string };
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
-export type Ans = { pt: Pt } | { num: number } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
+export type Ans = { pt: Pt } | { num: number; /** Số gõ kèm XP: tỷ lệ so với giấy. */ xp?: boolean } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
 export type Cmd = Generator<Req, void, Ans>;
 export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string }
 export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box }
@@ -106,6 +109,19 @@ export class Runner {
   undo() { if (this.active) this.cancel(); if (!this.doc.undo()) this.log(tr('Không còn gì để hoàn tác.')); this.prune(); this.onChange(); }
   redo() { if (this.active) this.cancel(); if (!this.doc.redo()) this.log(tr('Không còn gì để làm lại.')); this.prune(); this.onChange(); }
 
+  /** Sang tab khác (0 là Model), hoặc vào khung nhìn vp của layout. Lần đầu mở một layout thì tạo sẵn một khung nhìn. */
+  go(tab: number, vp = 0) {
+    const d = this.doc;
+    if (d.tab === tab && d.vp === vp) return;
+    d.go(tab, vp); this.sel.clear();
+    const l = d.layout;
+    if (!l?.fresh) return;
+    const own = !this.active, s = sheetOf(l), g = 10 / l.u;
+    d.begin(); d.updateLayout(l.id, { fresh: undefined });
+    if (!d.viewports().length) d.add(mkVp({ x0: s.x0 + g, y0: s.y0 + g, x1: s.x1 - g, y1: s.y1 - g }, boundsOf(d.visible(0)), l.u));
+    if (own) d.commit();
+  }
+
   point(p: Pt) { if (this.req?.kind === 'point') { this.last = p; this.step({ pt: p }); } }
   pick(id: number, p: Pt, shift = false) { if (this.req?.kind === 'pick') this.step({ id, p, shift }); }
   /** Gọi sau khi người dùng vừa đổi tập chọn. */
@@ -134,6 +150,7 @@ export class Runner {
       if (p) return this.point(p);
       if (n !== null && r.num) return this.step({ num: n });
       if (r.num && /^(\d+\.?\d*|\.\d+)X$/.test(up)) return this.step({ num: parseFloat(up) }); // 2X khi thu phóng
+      if (r.num && /^[\d.]+(\/[\d.]+)?XP$/.test(up)) { const k = parseScale(up.slice(0, -2)); if (k) return this.step({ num: k, xp: true }); }
       if (n !== null && r.base) {
         if (dist(this.cursor, r.base) < 1e-9) return this.log(tr('Hãy đưa con trỏ về hướng cần vẽ rồi nhập khoảng cách.'), true);
         return this.point(add(r.base, mul(unit(sub(this.cursor, r.base)), n)));

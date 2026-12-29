@@ -7,11 +7,10 @@ import { faceOf } from './style';
 import { hatchSegs } from './hatch';
 import { boundsOf } from './ops';
 import { cssColor } from './color';
+import { SCALES, scaleText } from './scale';
+import { Layout, PAPERS, vpLoop, vpSees } from './vport';
 
-/** Khổ giấy đứng, mm. */
-export const PAPERS: Record<string, [number, number]> = { A4: [210, 297], A3: [297, 420], A2: [420, 594], A1: [594, 841], A0: [841, 1189] };
-/** Tỷ lệ chuẩn: mm trên giấy cho mỗi đơn vị bản vẽ (1 đơn vị = 1 mm). */
-export const SCALES: [string, number][] = [['10:1', 10], ['5:1', 5], ['2:1', 2], ['1:1', 1], ...[2, 5, 10, 20, 25, 50, 100, 200, 500, 1000].map((n): [string, number] => [`1:${n}`, 1 / n])];
+export { PAPERS, SCALES, scaleText };
 export interface PlotOpts {
   paper: string; landscape: boolean; margin: number;
   /** null = toàn bộ bản vẽ; ngược lại chỉ in phần trong khung. */
@@ -26,21 +25,10 @@ const LW = 0.25; // bề dày mặc định, mm
 const n = (v: number) => String(Number(v.toFixed(4)));
 const xml = (s: string) => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
 
-/** Trả về null khi không có gì để in. */
-export function plot(doc: Doc, o: PlotOpts): Plot | null {
-  const [a, b] = PAPERS[o.paper], w = o.landscape ? b : a, h = o.landscape ? a : b;
-  const area = o.window ?? boundsOf(doc.visible());
-  if (!area) return null;
-  const aw = w - 2 * o.margin, ah = h - 2 * o.margin, bw = area.x1 - area.x0, bh = area.y1 - area.y0;
-  const fit = Math.min(bw > 0 ? aw / bw : Infinity, bh > 0 ? ah / bh : Infinity);
-  const k = o.scale ?? (Number.isFinite(fit) ? fit : 1);
-  const ox = w / 2 - ((area.x0 + area.x1) / 2) * k, oy = h / 2 + ((area.y0 + area.y1) / 2) * k;
+interface Fit { ox: number; oy: number; k: number }
+/** Bộ vẽ một không gian ra SVG. dk: mm trên giấy của một đơn vị mẫu nét; frz: layer ẩn riêng trong khung nhìn. */
+function pen(doc: Doc, mono: boolean, { ox, oy, k }: Fit, seen: Box, dk: number, frz?: string[]) {
   const T = (p: Pt) => pt(ox + p.x * k, oy - p.y * k), P = (p: Pt) => { const q = T(p); return `${n(q.x)} ${n(q.y)}`; };
-
-  // Vùng in: trong lề, và trong khung chọn nếu có
-  const cw = Math.min(aw, o.window ? bw * k : aw), ch = Math.min(ah, o.window ? bh * k : ah);
-  const seen: Box = { x0: ((w - cw) / 2 - ox) / k, x1: ((w + cw) / 2 - ox) / k, y0: (oy - (h + ch) / 2) / k, y1: (oy - (h - ch) / 2) / k };
-
   const curve = (p: Prim, move: boolean): string => {
     let s = move ? `M${P(primAt(p, 0))}` : '';
     if (p.k === 's') return s + `L${P(p.b)}`;
@@ -59,8 +47,8 @@ export function plot(doc: Doc, o: PlotOpts): Plot | null {
   const layers = new Map(doc.layers.map(l => [l.name, l]));
   const draw = (e: Entity): string => {
     const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(doc.colorOf(e));
-    const col = o.mono || css === '#ffffff' ? '#000000' : css, lw = l.lw > 0 ? l.lw / 100 : LW; // trắng thành đen trên giấy
-    const pat = (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * doc.ltscale * k));
+    const col = mono || css === '#ffffff' ? '#000000' : css, lw = l.lw > 0 ? l.lw / 100 : LW; // trắng thành đen trên giấy
+    const pat = (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk));
     const dash = pat.reduce((x, y) => x + y, 0) >= 0.8 ? ` stroke-dasharray="${pat.map(n).join(' ')}"` : '';
     const path = (d: string, extra = '') => `<path d="${d}" stroke="${col}" stroke-width="${n(lw)}"${extra}/>`;
     if (e.type === 'text') return text(e.tag ? { ...e, s: e.tag } : e, col);
@@ -84,10 +72,44 @@ export function plot(doc: Doc, o: PlotOpts): Plot | null {
     }
     return path(prims(e as Shape).map((p, i) => curve(p, !i)).join('') + (((e as Shape).type === 'poly' || e.type === 'spline') && (e as unknown as PolyS).closed ? 'Z' : ''), dash);
   };
-  const es = flat(doc.visible()).filter(e => doc.isVisible(e) && printable(doc.layer(e.layer)) && overlap(bbox(e), seen, 1 / k));
-  const body = es.map(draw).join('\n');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-linejoin="round" font-family="Arial, 'Liberation Sans', sans-serif" style="white-space:pre"><clipPath id="area"><rect x="${n((w - cw) / 2 - 0.5)}" y="${n((h - ch) / 2 - 0.5)}" width="${n(cw + 1)}" height="${n(ch + 1)}"/></clipPath><g clip-path="url(#area)">${body}</g></svg>`;
+  return (es: Entity[]) => flat(es).filter(e => doc.isVisible(e) && !frz?.includes(e.layer) && printable(doc.layer(e.layer)) && overlap(bbox(e), seen, 1 / k)).map(draw).join('\n');
+}
+const svgOf = (w: number, h: number, id: string, clip: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-linejoin="round" font-family="Arial, 'Liberation Sans', sans-serif" style="white-space:pre"><clipPath id="${id}">${clip}</clipPath><g clip-path="url(#${id})">${body}</g></svg>`;
+
+/** Trang in của một layout: tờ giấy tỷ lệ 1:1, hình trong mỗi khung nhìn theo tỷ lệ của khung. */
+export function plotLayout(doc: Doc, l: Layout, mono: boolean): Plot {
+  const at: Fit = { ox: -l.o.x * l.u, oy: l.h + l.o.y * l.u, k: l.u }, own = pen(doc, mono, at, { x0: l.o.x, y0: l.o.y, x1: l.o.x + l.w / l.u, y1: l.o.y + l.h / l.u }, doc.ltscale * l.u);
+  const parts: string[] = [], es = doc.list(l.id);
+  for (const e of es) {
+    if (e.type !== 'viewport' || e.off) continue;
+    const k = e.k * l.u, cx = at.ox + e.c.x * l.u, cy = at.oy - e.c.y * l.u, sees = vpSees(e), on = new Map(doc.layers.map(x => [x.name, x.visible && !e.frz?.includes(x.name)])), kids: Entity[] = [], id = `v${l.id}_${e.id}`;
+    doc.scan(sees, 1 / k, x => { kids.push(x); }, 0, on);
+    const loop = prims({ type: 'poly', closed: true, v: vpLoop(e) }).flatMap(p => (p.k === 's' ? [p.a] : Array.from({ length: 64 }, (_, i) => primAt(p, i / 64)))).map(p => `${n(at.ox + p.x * l.u)},${n(at.oy - p.y * l.u)}`).join(' ');
+    const g = pen(doc, mono, { ox: cx - e.vc.x * k, oy: cy + e.vc.y * k, k }, sees, doc.pslt ? doc.ltscale * l.u : doc.ltscale * k, e.frz)(kids);
+    parts.push(`<clipPath id="${id}"><polygon points="${loop}"/></clipPath><g clip-path="url(#${id})">${e.tw ? `<g transform="rotate(${n((-e.tw * 180) / Math.PI)} ${n(cx)} ${n(cy)})">${g}</g>` : g}</g>`);
+  }
+  const w = Number(l.w.toFixed(2)), h = Number(l.h.toFixed(2));
+  return { svg: svgOf(w, h, `p${l.id}`, `<rect width="${w}" height="${h}"/>`, parts.join('\n') + own(es)), w, h, scale: 1, clipped: false };
+}
+
+/** Trả về null khi không có gì để in. */
+export function plot(doc: Doc, o: PlotOpts): Plot | null {
+  const [a, b] = PAPERS[o.paper], w = o.landscape ? b : a, h = o.landscape ? a : b;
+  const area = o.window ?? boundsOf(doc.visible());
+  if (!area) return null;
+  const aw = w - 2 * o.margin, ah = h - 2 * o.margin, bw = area.x1 - area.x0, bh = area.y1 - area.y0;
+  const fit = Math.min(bw > 0 ? aw / bw : Infinity, bh > 0 ? ah / bh : Infinity);
+  const k = o.scale ?? (Number.isFinite(fit) ? fit : 1);
+  const ox = w / 2 - ((area.x0 + area.x1) / 2) * k, oy = h / 2 + ((area.y0 + area.y1) / 2) * k;
+  // Vùng in: trong lề, và trong khung chọn nếu có
+  const cw = Math.min(aw, o.window ? bw * k : aw), ch = Math.min(ah, o.window ? bh * k : ah);
+  const seen: Box = { x0: ((w - cw) / 2 - ox) / k, x1: ((w + cw) / 2 - ox) / k, y0: (oy - (h + ch) / 2) / k, y1: (oy - (h - ch) / 2) / k };
+
+  const body = pen(doc, o.mono, { ox, oy, k }, seen, doc.ltscale * k)(doc.visible());
+  const svg = svgOf(w, h, 'area', `<rect x="${n((w - cw) / 2 - 0.5)}" y="${n((h - ch) / 2 - 0.5)}" width="${n(cw + 1)}" height="${n(ch + 1)}"/>`, body);
   return { svg, w, h, scale: k, clipped: bw * k > aw + 0.01 || bh * k > ah + 0.01 };
 }
-export const scaleText = (k: number) => { const s = SCALES.find(([, v]) => Math.abs(v / k - 1) < 1e-6); return s ? s[0] : k >= 1 ? `${Number(k.toFixed(2))}:1` : `1:${Number((1 / k).toFixed(2))}`; };
-export const plotHtml = (p: Plot, title: string) => `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${xml(title)}</title><style>@page{size:${p.w}mm ${p.h}mm;margin:0}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${p.svg}</body></html>`;
+export const plotHtml = (p: Plot | Plot[], title: string) => {
+  const ps = Array.isArray(p) ? p : [p];
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${xml(title)}</title><style>${ps.length > 1 ? ps.map((q, i) => `@page p${i}{size:${q.w}mm ${q.h}mm;margin:0}.p${i}{page:p${i};break-after:page}.p${i}:last-child{break-after:auto}`).join('') : `@page{size:${ps[0].w}mm ${ps[0].h}mm;margin:0}`}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${ps.length > 1 ? ps.map((q, i) => `<div class="p${i}">${q.svg}</div>`).join('') : ps[0].svg}</body></html>`;
+};

@@ -3,7 +3,8 @@ import { tr } from '../core/lang';
 import { CORE, Ctx, McpError } from '../core/mcp';
 import { Doc } from '../core/doc';
 import { boundsOf } from '../core/ops';
-import { PAPERS, plot, plotHtml, scaleText } from '../core/plot';
+import { sheetOf } from '../core/vport';
+import { PAPERS, plot, plotHtml, plotLayout, scaleText } from '../core/plot';
 import { THEMES, View } from './view';
 import { mcpOn } from './config';
 
@@ -18,7 +19,7 @@ type Bridge = Window & { desktop?: { onMcp?(f: (name: string, args: Record<strin
 const windowOf = (v: unknown) => { if (v === undefined || v === null) return null; if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === 'number' && Number.isFinite(n)) || v[0] === v[2] || v[1] === v[3]) throw new McpError(tr('"window" có dạng [x0, y0, x1, y1] và phải có diện tích.')); return { x0: Math.min(v[0], v[2]), y0: Math.min(v[1], v[3]), x1: Math.max(v[0], v[2]), y1: Math.max(v[1], v[3]) }; };
 /** Ảnh nền sáng, không lưới, để mô hình đọc rõ nét. */
 function shot(doc: Doc, a: Record<string, unknown>) {
-  const w = windowOf(a.window), b = w ?? boundsOf(doc.visible());
+  const w = windowOf(a.window), b = w ?? (doc.layout ? sheetOf(doc.layout) : boundsOf(doc.visible()));
   if (!b) throw new McpError(tr('Bản vẽ chưa có gì để xem.'));
   const W = Math.round(Math.min(2000, Math.max(200, typeof a.width === 'number' && Number.isFinite(a.width) ? a.width : 1200))), k = (b.y1 - b.y0) / Math.max(b.x1 - b.x0, 1e-9), H = Math.round(Math.min(W * 1.4, Math.max(W * 0.3, W * k)));
   const c = document.createElement('canvas'), v = new View(); c.width = W; c.height = H; v.w = W; v.h = H; v.theme = { ...THEMES.light, bg: '#ffffff' }; v.fit(b, w ? 1 : 0.94);
@@ -38,7 +39,9 @@ export async function handle(app: McpApp, name: string, a: Record<string, unknow
   if (name === 'vicad_pdf') {
     const paper = a.paper === undefined ? 'A4' : String(a.paper), scale = a.scale === undefined ? null : Number(a.scale);
     if (!(paper in PAPERS) || (scale !== null && !(scale > 0 && Number.isFinite(scale)))) throw new McpError(tr('Khổ giấy hoặc tỷ lệ không hợp lệ.'));
-    const p = plot(t.doc, { paper, landscape: a.landscape !== false, margin: 10, window: windowOf(a.window), scale, mono: a.mono !== false });
+    const lay = a.layout === undefined ? undefined : t.doc.layouts.find(l => l.name.toLowerCase() === String(a.layout).toLowerCase());
+    if (a.layout !== undefined && !lay) throw new McpError(tr`Không có layout "${a.layout}".`);
+    const p = lay ? plotLayout(t.doc, lay, a.mono !== false) : plot(t.doc, { paper, landscape: a.landscape !== false, margin: 10, window: windowOf(a.window), scale, mono: a.mono !== false });
     if (!p) throw new McpError(tr('Bản vẽ chưa có gì để in.'));
     app.log(tr`AI: xuất PDF ${a.path}.`);
     return { html: plotHtml(p, t.name), scale: scaleText(p.scale), clipped: p.clipped };

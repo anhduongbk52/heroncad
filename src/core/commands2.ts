@@ -5,6 +5,7 @@ import { cvSpline, fitSpline } from './spline';
 import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS, TYPE_NAMES, Vtx, arcShape, area, bbox, curveLen, dimArc, dimValue, isClosed, line, nearest, poly, prims, rays, styled } from './entities';
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
+import { scaleText } from './scale';
 import { G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip } from './ask';
 import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
@@ -533,7 +534,7 @@ export function describe(e: Entity, d: Doc): string {
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);
   else if (e.type === 'ellipse') more.push(tr`tâm ${at(e.c)}`); else if (e.type === 'xline') more.push(e.ray ? tr('tia') : tr('vô hạn'), tr`qua ${at(e.p)}`, tr`góc ${num(norm(ang(e.u)) / deg)}°`); else if (e.type === 'spline') more.push(e.fit ? tr`đi qua ${e.fit.length} điểm` : tr`${e.c.length} điểm điều khiển`, tr`bậc ${e.deg}`, e.closed ? tr('kín') : tr('hở')); else if (e.type === 'poly') more.push(tr`${e.v.length} đỉnh`, e.closed ? tr('kín') : tr('hở'), ...(isWide(e) ? [tr`bề rộng ${evenWidth(e) === null ? tr('thay đổi') : num(evenWidth(e)!)}`] : []));
   else if (e.type === 'text') more.push(`"${e.s}"`, tr`tại ${at(e.p)}`, tr`cao ${num(e.h)}`); else if (e.type === 'point') more.push(tr`tại ${at(e.p)}`);
-  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
+  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'viewport') more.push(tr`tỷ lệ ${scaleText(e.k * (d.layouts.find(l => l.id === e.sp)?.u ?? 1))}`, tr`khổ ${num(e.w)} × ${num(e.h)}`, ...(e.lock ? [tr('khóa tỷ lệ')] : []), ...(e.off ? [tr('đang tắt')] : [])); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
   if (L) more.push(tr`dài ${num(L)}`);
   if (S) more.push(tr`diện tích ${num(S)}`);
   return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype}` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
@@ -577,7 +578,7 @@ function* cLayUnlock(h: Runner): Cmd {
 function* cPurge(h: Runner): Cmd {
   const d = h.doc, blocks = d.blocks.length, layers = d.layers.length, styles = d.styles.length;
   for (let n = -1; n !== d.blocks.length;) { n = d.blocks.length; for (const b of [...d.blocks]) d.removeBlock(b.name); }
-  const all: Entity[] = [...d.list(), ...d.blocks.flatMap(b => b.ents)], atts = all.flatMap(e => (e.type === 'insert' ? ((e as InsertS).att ?? []) : [])), used = new Set(atts.map(a => a.layer));
+  const all: Entity[] = [...d.every(), ...d.blocks.flatMap(b => b.ents)], atts = all.flatMap(e => (e.type === 'insert' ? ((e as InsertS).att ?? []) : [])), used = new Set(atts.map(a => a.layer));
   for (const l of [...d.layers]) if (l.name.toLowerCase() !== 'defpoints' && !used.has(l.name)) d.removeLayer(l.name);
   const st = new Set([...all, ...atts].map(e => (e.type === 'leader' ? e.text?.st : 'st' in e ? e.st : undefined)));
   d.styles = d.styles.filter(s => s === d.textStyle || s.name === 'Standard' || st.has(s));
