@@ -45,7 +45,10 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
     if (name === 'heroncad_open') { a.path = full(a.path, ['.dxf', '.dwg']); if (!(await fs.stat(a.path).catch(() => null))?.isFile()) throw new Error(tr`Không có file ${a.path}.`); picked.add(a.path); }
     if (name === 'heroncad_save' && a.path !== undefined) { a.path = await fresh(a.path, ['.dxf', '.dwg']); allowed.add(a.path); }
     const to = name === 'heroncad_pdf' ? await fresh(a.path, ['.pdf']) : null;
+    const call = ['heroncad_ask', 'heroncad_command_save'].includes(name) && !win.isFocused(); // nháy nút trên thanh tác vụ, không giành tiêu điểm
+    if (call) win.flashFrame(true);
     const r = await ask(win, name, a);
+    if (call && !win.isDestroyed()) win.flashFrame(false);
     if (r.error) return r;
     if (to) { await pdf(r.result.html, to); return { result: { path: to, scale: r.result.scale, clipped: r.result.clipped } }; }
     if (r.result?.drawing) r.result.drawing = `${win.webContents.id}:${r.result.drawing}`;

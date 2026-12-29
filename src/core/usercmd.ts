@@ -40,14 +40,18 @@ function param(v: unknown, before: Param[]): Param {
   }
   return type === 'select' || type === 'pick' ? { key, prompt, type } : bad(tr`Kiểu tham số "${type}" không có. Dùng một trong: ${TYPES.join(', ')}.`);
 }
+export function parseParams(v: unknown): Param[] {
+  const ps: Param[] = [], raw = Array.isArray(v) ? v : [];
+  if (raw.length > 20) bad(tr('Tối đa 20 tham số.'));
+  for (const p of raw) ps.push(param(p, ps));
+  return ps;
+}
 /** Kiểm tra định nghĩa lệnh từ bên ngoài; taken: từ đã là lệnh có sẵn hoặc của lệnh khác. */
 export function parseCmd(v: unknown, taken: (w: string) => boolean = () => false): UserCmd {
   const o = (v && typeof v === 'object' ? v : {}) as J, name = String(o.name ?? '').trim().toUpperCase(), aliases = [...new Set((Array.isArray(o.aliases) ? o.aliases : []).map(a => String(a).trim().toUpperCase()))].filter(a => a !== name);
   if (aliases.length > 3) bad(tr('Tối đa 3 tên viết tắt.'));
   for (const w of [name, ...aliases]) { if (!WORD.test(w)) bad(tr`Tên lệnh "${w}" chỉ gồm chữ không dấu, số, - và _, bắt đầu bằng chữ.`); if (taken(w)) bad(tr`"${w}" đã là tên của một lệnh khác. Hãy chọn tên khác.`); }
-  const ps: Param[] = [], raw = Array.isArray(o.params) ? o.params : [];
-  if (raw.length > 20) bad(tr('Tối đa 20 tham số.'));
-  for (const p of raw) ps.push(param(p, ps));
+  const ps = parseParams(o.params);
   return { name, aliases, label: line(o, 'label', 60), description: text(o, 'description', 500), params: ps, code: text(o, 'code', 100000) };
 }
 /** Dạng JSON như lúc cài: đọc lại được bằng parseCmd. */
@@ -73,7 +77,7 @@ export function checkArgs(c: UserCmd, v: unknown): Args {
 }
 
 /** Hỏi lần lượt các tham số; null khi người dùng nhấn Enter ở chỗ bắt buộc phải nhập. mem giữ giá trị lần trước làm mặc định. */
-function* gather(h: Runner, c: UserCmd, mem: Args): G<Args | null> {
+export function* gather(h: Runner, c: Pick<UserCmd, 'params'>, mem: Args): G<Args | null> {
   const out: Args = {}, pts = new Map<string, Pt>();
   for (const p of c.params) {
     if (p.type === 'point') { const a = yield* askPt(p.prompt, p.base ? { base: pts.get(p.base) } : {}); if (!isPt(a)) return null; pts.set(p.key, a); out[p.key] = [a.x, a.y]; }

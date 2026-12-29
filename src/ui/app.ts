@@ -30,7 +30,7 @@ import { buildRibbon } from './ribbon';
 import { UserCmds } from './usercmd';
 import { runCode } from './sandbox';
 import { Script } from '../core/script';
-import type { Args, UserCmd } from '../core/usercmd';
+import { Args, UserCmd, gather } from '../core/usercmd';
 import { applyPrefs, prefs, splitter } from './prefs';
 import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
@@ -801,8 +801,26 @@ function propsBar() {
 }
 startMcp({
   user,
-  mem: () => h.mem, log: s => log(s),
-  tabs: () => { stash(); const open = document.querySelector('dialog[open]'); return tabs.map(t => ({ id: t.id, doc: t.host?.doc ?? t.doc, name: t.file.name, path: t.file.target?.path ?? t.file.src, dirty: tabDirty(t), current: t === cur, busy: t.host ? tr`đang sửa khối ${t.host.name}` : t.active ? tr`lệnh ${t.active.cmd.name}` : t === cur && open ? tr('đang mở một hộp thoại') : null })); },
+  mem: () => h.mem, log: (s, cls) => log(s, false, cls),
+  tabs: () => { stash(); const open = document.querySelector('dialog[open]'); return tabs.map(t => ({ id: t.id, doc: t.host?.doc ?? t.doc, name: t.file.name, path: t.file.target?.path ?? t.file.src, dirty: tabDirty(t), current: t === cur, busy: t.host ? tr`đang sửa khối ${t.host.name}` : t.active ? tr`lệnh ${t.active.cmd.name}` : t === cur && open ? tr('đang mở một hộp thoại') : null, sel: t.host ? [] : [...t.sel], view: t === cur && !t.host ? h.view.box() : null, prompt: t.active?.req.msg })); },
+  ask: (message, params) => new Promise(res => {
+    if (input.value.trim()) throw new Error(tr('Người dùng đang gõ dở ở dòng lệnh. Hãy thử lại sau.'));
+    let got: Args | null = null, mine: Runner['active'] = null;
+    // Lệnh có thể đang nằm chờ ở thẻ khác khi hết giờ
+    const late = setTimeout(() => { if (h.active === mine) return h.cancel(true); const t = tabs.find(t => t.active === mine); if (t) { t.active!.gen.return(); t.active = null; t.doc.commit(); } res(null); }, 240000);
+    log(tr`AI hỏi: ${message} (Esc để bỏ qua)`, false, 'ai');
+    if (params.some(p => p.type === 'select')) { h.prevSel = new Set(h.sel); h.sel.clear(); }
+    h.exec({ name: 'AI', aliases: [], label: tr('Trợ lý AI hỏi'), group: '' }, (function* () { try { got = yield* gather(h, { params }, {}); } finally { clearTimeout(late); res(got); } })());
+    mine = h.active; refresh(); draw(true); input.focus();
+  }),
+  show: (id, ids, b, select) => {
+    showTab(tabs.find(t => t.id === id)!);
+    const sp = ids.length ? h.doc.get(ids[0])!.sp ?? 0 : h.doc.space;
+    if (sp !== h.doc.space) h.go(sp);
+    if (select && ids.length) { h.prevSel = new Set(h.sel); h.sel = new Set(ids); h.prune(); }
+    const g = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1) * 0.25; h.view.window(pt(b.x0 - g, b.y0 - g), pt(b.x1 + g, b.y1 + g));
+    refresh(); draw(true);
+  },
   changed: t => { if (t.doc === h.doc) { h.prune(); refresh(); draw(true); } else docTabs(); },
   create: () => { newDoc(); return cur.id; },
   open: async p => {

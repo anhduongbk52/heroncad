@@ -1692,4 +1692,13 @@ export const EN: Record<string, string> = {
   "lệnh|Xóa": "Delete",
   "Chạy": "Run",
   "Chưa có lệnh nào. Hãy nhờ Claude, ví dụ: \"Tạo lệnh MATBICH vẽ mặt bích theo đường kính và số lỗ\". HeronCAD sẽ hỏi bạn trước khi cài.": "No commands yet. Ask Claude, for example: \"Create a FLANGE command that draws a flange from its diameter and number of holes\". HeronCAD asks you before installing.",
+  "Chỉ hỏi được trên bản vẽ người dùng đang mở. Dùng heroncad_show để đưa họ sang bản vẽ khác.": "You can only ask in the drawing the user has open. Use heroncad_show to take them to another drawing.",
+  "Cần \"message\" và ít nhất một mục trong \"params\".": "\"message\" and at least one entry in \"params\" are required.",
+  "Người dùng đã bỏ qua câu hỏi hoặc chưa trả lời. Hãy hỏi lại trong cuộc trò chuyện.": "The user dismissed the question or did not answer. Ask again in the conversation.",
+  "Các đối tượng nằm ở nhiều không gian khác nhau. Hãy chỉ từng nhóm.": "The objects are in different spaces. Point out one group at a time.",
+  "Cần \"ids\" hoặc \"window\".": "\"ids\" or \"window\" is required.",
+  "AI: chỉ {0} đối tượng.": "AI: pointed out {0} object(s).",
+  "Người dùng đang gõ dở ở dòng lệnh. Hãy thử lại sau.": "The user is typing on the command line. Try again later.",
+  "AI hỏi: {0} (Esc để bỏ qua)": "AI asks: {0} (Esc to skip)",
+  "Trợ lý AI hỏi": "AI assistant question",
 };

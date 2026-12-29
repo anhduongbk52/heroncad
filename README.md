@@ -66,6 +66,8 @@ Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` v�
 | Công cụ | Việc |
 |---|---|
 | `heroncad_drawings`, `heroncad_info`, `heroncad_query`, `heroncad_view` | Xem bản vẽ đang mở, layer, khối, đối tượng, ảnh chụp |
+| `heroncad_context` | AI biết bạn đang chọn gì, xem vùng nào, vừa tự sửa gì: chọn một hình rồi nói "sửa cái này" |
+| `heroncad_ask`, `heroncad_show` | AI nhờ bạn bấm điểm, chọn đối tượng ngay trên bản vẽ (Esc để bỏ qua), hoặc phóng tới và chọn sẵn chỗ cần bạn xem |
 | `heroncad_draw`, `heroncad_update`, `heroncad_delete`, `heroncad_layer` | Vẽ, sửa, xóa, chỉnh layer bằng JSON |
 | `heroncad_run`, `heroncad_commands` | Chạy mọi lệnh vẽ như gõ ở dòng lệnh |
 | `heroncad_code` | AI tự viết JavaScript chạy ngay trong HeronCAD: tính toán, lặp, vẽ theo tham số, sửa hàng loạt. Chạy trong vùng cách ly (không mạng, không file), cả lượt là một bước hoàn tác, lỗi thì bản vẽ giữ nguyên |

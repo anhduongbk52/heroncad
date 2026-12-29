@@ -148,6 +148,18 @@ export class Doc {
   back(n: number) { const t = this.tx; while (t && t.log.length > n) { const [id, e] = t.log.pop()!; t.ents.get(id)![1] = e; this.write(id, e); } }
   /** Đang đọc file: chưa có gì để hoàn tác nên không ghi lại từng bước. settle() kết thúc việc này. */
   loading = false;
+  /** Đang ghi thay cho trợ lý AI. */
+  private byAi = false;
+  /** Đối tượng người dùng đã đụng tới từ lần trợ lý xem gần nhất, kèm bản trước đó. */
+  private touched = new Map<number, Entity | undefined>();
+  asAi<T>(f: () => T): T { this.byAi = true; try { return f(); } finally { this.byAi = false; } }
+  /** Người dùng đã thêm, sửa, xóa gì từ lần gọi trước; gọi xong thì tính lại từ đầu. */
+  userEdits() {
+    const added: Entity[] = [], changed: Entity[] = [], deleted: Entity[] = [];
+    for (const [id, o] of this.touched) { const e = this.ents.get(id); if (e === o) continue; if (!o) added.push(e!); else if (e) changed.push(e); else deleted.push(o); }
+    this.touched.clear();
+    return { added, changed, deleted };
+  }
   /** Đang giữa một lệnh. */
   get inTx() { return !!this.tx; }
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
@@ -195,6 +207,7 @@ export class Doc {
   }
   private write(id: number, e: Entity | undefined) {
     const s = this.sp((e ?? this.ents.get(id))?.sp ?? 0);
+    if (!this.loading && !this.byAi && !this.touched.has(id)) this.touched.set(id, this.ents.get(id));
     if (e) this.ents.set(id, e); else this.ents.delete(id);
     this.cache = s.list = null; this.version++;
     const x = s.ix;
@@ -419,5 +432,5 @@ export class Doc {
     return null;
   }
   /** Xóa lịch sử sau khi nạp file. */
-  settle() { this.loading = false; this.commit(); this.undos = []; this.redos = []; this.saved = 0; }
+  settle() { this.loading = false; this.commit(); this.undos = []; this.redos = []; this.saved = 0; this.touched.clear(); }
 }
