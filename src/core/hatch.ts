@@ -1,4 +1,5 @@
 /** Mẫu gạch mặt cắt và cách sinh nét gạch trong biên. */
+import { tr } from './lang';
 import { bare } from './width';
 import { Pt, TAU, add, dot, mul, perp, polar, primAt, pt, boxOf, Box, inBox } from './geom';
 import type { HatchS, Vtx } from './entities';
@@ -8,15 +9,15 @@ import { bulgePrim } from './geom';
 export interface HatchLine { a: number; p: Pt; d: Pt; dash: number[] }
 type Raw = [deg: number, x: number, y: number, dx: number, dy: number, ...dash: number[]]; // dx, dy theo hướng nét
 export const PATTERNS: Record<string, { label: string; rows: Raw[] }> = {
-  SOLID: { label: 'Tô đặc', rows: [] },
-  ANSI31: { label: 'Gạch chéo (kim loại)', rows: [[45, 0, 0, 0, 3.175]] },
-  ANSI32: { label: 'Gạch chéo đôi (thép)', rows: [[45, 0, 0, 0, 9.525], [45, 4.49013, 0, 0, 9.525]] },
-  ANSI33: { label: 'Gạch liền và đứt (đồng)', rows: [[45, 0, 0, 0, 6.35], [45, 4.49013, 0, 0, 6.35, 3.175, -1.5875]] },
-  ANSI37: { label: 'Gạch ô chéo (cách điện)', rows: [[45, 0, 0, 0, 3.175], [135, 0, 0, 0, 3.175]] },
-  LINE: { label: 'Gạch ngang', rows: [[0, 0, 0, 0, 3.175]] },
-  NET: { label: 'Ô vuông', rows: [[0, 0, 0, 0, 3.175], [90, 0, 0, 0, 3.175]] },
-  BRICK: { label: 'Gạch xây', rows: [[0, 0, 0, 0, 6.35], [90, 0, 0, 6.35, 6.35, 6.35, -6.35]] },
-  DOTS: { label: 'Chấm', rows: [[0, 0, 0, 0.79375, 1.5875, 0, -1.5875]] },
+  SOLID: { label: tr('Tô đặc'), rows: [] },
+  ANSI31: { label: tr('Gạch chéo (kim loại)'), rows: [[45, 0, 0, 0, 3.175]] },
+  ANSI32: { label: tr('Gạch chéo đôi (thép)'), rows: [[45, 0, 0, 0, 9.525], [45, 4.49013, 0, 0, 9.525]] },
+  ANSI33: { label: tr('Gạch liền và đứt (đồng)'), rows: [[45, 0, 0, 0, 6.35], [45, 4.49013, 0, 0, 6.35, 3.175, -1.5875]] },
+  ANSI37: { label: tr('Gạch ô chéo (cách điện)'), rows: [[45, 0, 0, 0, 3.175], [135, 0, 0, 0, 3.175]] },
+  LINE: { label: tr('Gạch ngang'), rows: [[0, 0, 0, 0, 3.175]] },
+  NET: { label: tr('Ô vuông'), rows: [[0, 0, 0, 0, 3.175], [90, 0, 0, 0, 3.175]] },
+  BRICK: { label: tr('Gạch xây'), rows: [[0, 0, 0, 0, 6.35], [90, 0, 0, 6.35, 6.35, 6.35, -6.35]] },
+  DOTS: { label: tr('Chấm'), rows: [[0, 0, 0, 0.79375, 1.5875, 0, -1.5875]] },
 };
 const spin = (p: Pt, a: number) => pt(p.x * Math.cos(a) - p.y * Math.sin(a), p.x * Math.sin(a) + p.y * Math.cos(a));
 export const patternLines = (name: string, scale: number, angle: number): HatchLine[] => (PATTERNS[name]?.rows ?? []).map(([deg, x, y, dx, dy, ...dash]) => {

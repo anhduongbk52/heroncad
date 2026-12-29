@@ -43,7 +43,7 @@ const ICONS: Record<string, string> = {
   COPYCLIP: p('M9 9h11v12H9zM5 15H4V3h11v2'), CUTCLIP: p('M6 3l9 13M18 3 9 16') + '<circle cx="7" cy="18.500" r="2.500"/><circle cx="17" cy="18.500" r="2.500"/>',
   PASTECLIP: p('M8 5H5v16h14V5h-3M8 3h8v4H8zM8 12h8M8 16h5'), SELECTALL: p('M4 4h16v16H4z', 'dash') + p('M8 8h8v8H8z'),
   ZOOM: '<circle cx="10" cy="10" r="6.500"/>' + p('M15 15l6 6M7 10h6M10 7v6'), ZOOMEXTENTS: p('M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5') + p('M8 9h8v6H8z', 'dim'),
-  THEME: '<circle cx="12" cy="12" r="8.500"/>' + '<path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>', PANELS: p('M3 4h18v16H3zM14 4v16M17 9h1.500M17 13h1.500'), TOOLBAR: p('M3 4h18v16H3zM9 4v16M5.500 8h1M5.500 12h1M5.500 16h1'),
+  LANGUAGE: '<circle cx="12" cy="12" r="8.500"/>' + p('M3.500 12h17M12 3.500c5 5 5 12 0 17M12 3.500c-5 5-5 12 0 17', 'dim'), THEME: '<circle cx="12" cy="12" r="8.500"/>' + '<path d="M12 3.500a8.500 8.500 0 0 1 0 17z" fill="currentColor"/>', PANELS: p('M3 4h18v16H3zM14 4v16M17 9h1.500M17 13h1.500'), TOOLBAR: p('M3 4h18v16H3zM9 4v16M5.500 8h1M5.500 12h1M5.500 16h1'),
   UNION: p('M9 3a6.500 6.500 0 0 0 0 13 6.500 6.500 0 1 0 6-8.500A6.500 6.500 0 0 0 9 3z'), SUBTRACT: p('M15 7.500A6.500 6.500 0 1 0 9 16a6.500 6.500 0 0 1 6-8.500z') + p('M15 7.500a6.500 6.500 0 1 1-6 8.500', 'dash'),
   INTERSECT: '<circle class="dim" cx="9" cy="9.500" r="6"/><circle class="dim" cx="15" cy="14.500" r="6"/>' + p('M15 8.500a6 6 0 0 1-6 7 6 6 0 0 1 6-7z'), XOR: '<circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/>' + p('M12 7v10', 'dash'),
   STAR: p('M12 3l2.600 6 6.400.500-5 4.200 1.600 6.300L12 16.500 6.400 20 8 13.700 3 9.500 9.400 9z'), CLIP: p('M6 6h12v12H6z', 'dash') + p('M6 15l9-9M9 18l9-9') + p('M2 19l4-4M18 9l4-4', 'dim'),

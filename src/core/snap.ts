@@ -1,4 +1,5 @@
 /** Bắt điểm đối tượng. */
+import { tr } from './lang';
 import { ArcP, Prim, Pt, Seg, norm, same, dist, sub, add, mul, unit, polar, ang, primAt, primNearest, intersect, onPrim, overlap, len, dot, cross, primTangent, TAU } from './geom';
 import { expand } from './blocks';
 import { Shape, centroid, edges, isClosed, prims, bbox, dimGeo } from './entities';
@@ -6,20 +7,20 @@ import { Shape, centroid, edges, isClosed, prims, bbox, dimGeo } from './entitie
 export type SnapMode = 'end' | 'mid' | 'cen' | 'gce' | 'node' | 'quad' | 'int' | 'ext' | 'ins' | 'per' | 'tan' | 'near' | 'app' | 'par';
 /** Các kiểu bắt điểm theo thứ tự và tên gõ của AutoCAD; bit là giá trị trong biến OSMODE. */
 export const SNAP_MODES: { id: SnapMode; name: string; word: string; bit: number; hint: string }[] = [
-  { id: 'end', name: 'Điểm cuối', word: 'END', bit: 1, hint: 'Đầu mút đoạn thẳng, cung, đỉnh đa tuyến' },
-  { id: 'mid', name: 'Trung điểm', word: 'MID', bit: 2, hint: 'Giữa đoạn thẳng, cung, cạnh đa tuyến' },
-  { id: 'cen', name: 'Tâm', word: 'CEN', bit: 4, hint: 'Tâm đường tròn, cung, elip' },
-  { id: 'gce', name: 'Trọng tâm hình kín', word: 'GCE', bit: 1024, hint: 'Trọng tâm đa tuyến kín và spline kín' },
-  { id: 'node', name: 'Điểm nút', word: 'NOD', bit: 8, hint: 'Đối tượng điểm, gốc kích thước, điểm đi qua của spline' },
-  { id: 'quad', name: 'Điểm 1/4', word: 'QUA', bit: 16, hint: 'Bốn điểm 0°, 90°, 180°, 270° của đường tròn, elip' },
-  { id: 'int', name: 'Giao điểm', word: 'INT', bit: 32, hint: 'Chỗ hai đường cắt nhau' },
-  { id: 'ext', name: 'Kéo dài', word: 'EXT', bit: 4096, hint: 'Dừng con trỏ ở đầu mút tới khi hiện dấu cộng, rồi đi theo phương kéo dài; gõ số để lấy khoảng cách từ đầu mút' },
-  { id: 'ins', name: 'Điểm chèn', word: 'INS', bit: 64, hint: 'Điểm chèn của khối và chữ' },
-  { id: 'per', name: 'Vuông góc', word: 'PER', bit: 128, hint: 'Chân đường vuông góc hạ từ điểm trước' },
-  { id: 'tan', name: 'Tiếp tuyến', word: 'TAN', bit: 256, hint: 'Điểm tiếp xúc kẻ từ điểm trước' },
-  { id: 'near', name: 'Gần nhất', word: 'NEA', bit: 512, hint: 'Điểm bất kỳ trên đường, gần con trỏ nhất' },
-  { id: 'app', name: 'Giao kéo dài', word: 'APP', bit: 2048, hint: 'Chỗ hai đường sẽ cắt nhau nếu kéo dài' },
-  { id: 'par', name: 'Song song', word: 'PAR', bit: 8192, hint: 'Dừng con trỏ trên một đoạn thẳng, rồi kéo từ điểm trước theo hướng song song với nó' },
+  { id: 'end', name: tr('Điểm cuối', 'snap'), word: 'END', bit: 1, hint: tr('Đầu mút đoạn thẳng, cung, đỉnh đa tuyến') },
+  { id: 'mid', name: tr('Trung điểm'), word: 'MID', bit: 2, hint: tr('Giữa đoạn thẳng, cung, cạnh đa tuyến') },
+  { id: 'cen', name: tr('Tâm'), word: 'CEN', bit: 4, hint: tr('Tâm đường tròn, cung, elip') },
+  { id: 'gce', name: tr('Trọng tâm hình kín'), word: 'GCE', bit: 1024, hint: tr('Trọng tâm đa tuyến kín và spline kín') },
+  { id: 'node', name: tr('Điểm nút'), word: 'NOD', bit: 8, hint: tr('Đối tượng điểm, gốc kích thước, điểm đi qua của spline') },
+  { id: 'quad', name: tr('Điểm 1/4'), word: 'QUA', bit: 16, hint: tr('Bốn điểm 0°, 90°, 180°, 270° của đường tròn, elip') },
+  { id: 'int', name: tr('Giao điểm'), word: 'INT', bit: 32, hint: tr('Chỗ hai đường cắt nhau') },
+  { id: 'ext', name: tr('Kéo dài', 'snap'), word: 'EXT', bit: 4096, hint: tr('Dừng con trỏ ở đầu mút tới khi hiện dấu cộng, rồi đi theo phương kéo dài; gõ số để lấy khoảng cách từ đầu mút') },
+  { id: 'ins', name: tr('Điểm chèn'), word: 'INS', bit: 64, hint: tr('Điểm chèn của khối và chữ') },
+  { id: 'per', name: tr('Vuông góc'), word: 'PER', bit: 128, hint: tr('Chân đường vuông góc hạ từ điểm trước') },
+  { id: 'tan', name: tr('Tiếp tuyến'), word: 'TAN', bit: 256, hint: tr('Điểm tiếp xúc kẻ từ điểm trước') },
+  { id: 'near', name: tr('Gần nhất'), word: 'NEA', bit: 512, hint: tr('Điểm bất kỳ trên đường, gần con trỏ nhất') },
+  { id: 'app', name: tr('Giao kéo dài'), word: 'APP', bit: 2048, hint: tr('Chỗ hai đường sẽ cắt nhau nếu kéo dài') },
+  { id: 'par', name: tr('Song song', 'snap'), word: 'PAR', bit: 8192, hint: tr('Dừng con trỏ trên một đoạn thẳng, rồi kéo từ điểm trước theo hướng song song với nó') },
 ];
 export const SNAP_NAMES = Object.fromEntries(SNAP_MODES.map(m => [m.id, m.name])) as Record<SnapMode, string>;
 /** OSMODE mặc định của AutoCAD: 4133. */

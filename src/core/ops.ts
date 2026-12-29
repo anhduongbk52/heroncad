@@ -1,4 +1,5 @@
 /** Các phép hiệu chỉnh hình học. Hàm trả về hình mới, ném OpError kèm lý do khi không làm được. */
+import { tr } from './lang';
 import {
   Pt, Prim, ArcP, TAU, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, cross, mid, norm, sweep, same, len,
   primAt, primParam, primTangent, onPrim, intersect, bulgePrim, circle3, Box, inBox, boxOf,
@@ -156,9 +157,9 @@ export function trimAt(e: Shape, q: Pt, cutters: Shape[]): { keep: Shape[]; cut:
 /** Ngắt đối tượng, bỏ phần giữa hai điểm (hình tròn: ngược chiều kim đồng hồ từ a tới b). */
 export function breakAt(e: Shape, a: Pt, b: Pt): Shape[] {
   const ha = nearest(e, a), hb = nearest(e, b);
-  if (!ha || !hb) throw new OpError('Không ngắt được loại đối tượng này.');
+  if (!ha || !hb) throw new OpError(tr('Không ngắt được loại đối tượng này.'));
   if (isClosed(e)) {
-    if (Math.abs(ha.u - hb.u) < 1e-8) throw new OpError('Hình kín cần hai điểm ngắt khác nhau.');
+    if (Math.abs(ha.u - hb.u) < 1e-8) throw new OpError(tr('Hình kín cần hai điểm ngắt khác nhau.'));
     return [subCurve(e, hb.u, ha.u)];
   }
   const n = prims(e).length, lo = Math.min(ha.u, hb.u), hi = Math.max(ha.u, hb.u), out: Shape[] = [];
@@ -211,7 +212,7 @@ export function sideOf(e: Shape, q: Pt): number {
 export function offset(e: Shape, d: number): Shape {
   if (e.type === 'line') { const n = mul(perp(unit(sub(e.b, e.a))), d); return line(add(e.a, n), add(e.b, n)); }
   if (e.type === 'circle' || e.type === 'arc') {
-    if (e.r - d <= 1e-9) throw new OpError('Khoảng cách lớn hơn bán kính.');
+    if (e.r - d <= 1e-9) throw new OpError(tr('Khoảng cách lớn hơn bán kính.'));
     return e.type === 'circle' ? { type: 'circle', c: e.c, r: e.r - d } : { type: 'arc', c: e.c, r: e.r - d, a0: e.a0, a1: e.a1 };
   }
   if (e.type === 'xline') return { ...e, p: add(e.p, mul(perp(e.u), d)) };
@@ -220,18 +221,18 @@ export function offset(e: Shape, d: number): Shape {
     let T0 = pt(1, 0), T1 = T0;
     bs.forEach((b, i) => { for (let j = i ? 1 : 0; j <= N; j++) {
       const t = primTangent(b, j / N), q = add(primAt(b, j / N), mul(perp(t), d));
-      if (!P.length) T0 = t; else if (dot(sub(q, P[P.length - 1]), t) <= 0) throw new OpError('Khoảng cách lớn hơn bán kính cong của hình.');
+      if (!P.length) T0 = t; else if (dot(sub(q, P[P.length - 1]), t) <= 0) throw new OpError(tr('Khoảng cách lớn hơn bán kính cong của hình.'));
       P.push(q); T1 = t;
     } });
     if (shut) P[P.length - 1] = P[0];
     const r = fitSpline(P, shut, shut ? undefined : [T0, T1]);
-    if (!r) throw new OpError('Không tạo được đường song song.');
+    if (!r) throw new OpError(tr('Không tạo được đường song song.'));
     const { fit, ...g } = r;
     return g;
   }
-  if (e.type !== 'poly') throw new OpError('Chưa hỗ trợ tạo song song cho loại đối tượng này.');
+  if (e.type !== 'poly') throw new OpError(tr('Chưa hỗ trợ tạo song song cho loại đối tượng này.'));
   const keep = (prims(e) as (Extract<Prim, { k: 's' | 'a' }>)[]).map((p, i) => ({ p, w: widAt(e.v[i]) })).filter(({ p }) => p.k !== 's' || dist(p.a, p.b) > 1e-9), src = keep.map(x => x.p);
-  const tooFar = () => new OpError('Khoảng cách quá lớn so với hình.');
+  const tooFar = () => new OpError(tr('Khoảng cách quá lớn so với hình.'));
   const off = src.map((p): Extract<Prim, { k: 's' | 'a' }> => {
     if (p.k === 's') { const n = mul(perp(unit(sub(p.b, p.a))), d); return { k: 's', a: add(p.a, n), b: add(p.b, n) }; }
     const r = (p as ArcP).r - Math.sign(p.sw) * d;
@@ -265,12 +266,12 @@ export function offset(e: Shape, d: number): Shape {
 /** a: góc vát đo từ cạnh thứ nhất. */
 export type Corner = { r: number } | { d1: number; d2: number } | { d1: number; a: number };
 /** Khoảng vát trên cạnh thứ hai khi góc giữa hai cạnh là th. */
-const second = (c: Exclude<Corner, { r: number }>, th: number) => { if ('d2' in c) return c.d2; if (c.a + th >= Math.PI - 1e-9) throw new OpError('Góc vát quá lớn so với góc giữa hai cạnh.'); return (c.d1 * Math.sin(c.a)) / Math.sin(c.a + th); };
+const second = (c: Exclude<Corner, { r: number }>, th: number) => { if ('d2' in c) return c.d2; if (c.a + th >= Math.PI - 1e-9) throw new OpError(tr('Góc vát quá lớn so với góc giữa hai cạnh.')); return (c.d1 * Math.sin(c.a)) / Math.sin(c.a + th); };
 /** Bo/vát góc tại x, giữ phía f1 và f2. Trả về hai điểm tiếp giáp và độ phình của đoạn nối. */
 function corner(x: Pt, f1: Pt, f2: Pt, c: Corner): { t1: Pt; t2: Pt; b: number } {
   const u1 = unit(sub(f1, x)), u2 = unit(sub(f2, x)), th = Math.acos(Math.max(-1, Math.min(1, dot(u1, u2))));
   const l = 'r' in c ? c.r / Math.tan(th / 2) : 0, l1 = 'r' in c ? l : c.d1, l2 = 'r' in c ? l : second(c, th);
-  if (l1 > dist(f1, x) + 1e-9 || l2 > dist(f2, x) + 1e-9) throw new OpError('r' in c ? 'Bán kính quá lớn.' : 'Khoảng vát quá lớn.');
+  if (l1 > dist(f1, x) + 1e-9 || l2 > dist(f2, x) + 1e-9) throw new OpError('r' in c ? tr('Bán kính quá lớn.') : tr('Khoảng vát quá lớn.'));
   const g = cross(u1, u2) < 0 ? 1 : -1;
   return { t1: add(x, mul(u1, l1)), t2: add(x, mul(u2, l2)), b: 'r' in c && c.r > 0 ? g * Math.tan((Math.PI - th) / 4) : 0 };
 }
@@ -284,7 +285,7 @@ export function arcFromBulge(a: Pt, b: Pt, bulge: number): ArcS | LineS {
 
 export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner): { l1: LineS; l2: LineS; join: Shape | null } {
   const x = intersect(prims(l1)[0], prims(l2)[0], true, true)[0];
-  if (!x) throw new OpError('Hai đoạn thẳng song song.');
+  if (!x) throw new OpError(tr('Hai đoạn thẳng song song.'));
   const far = (l: LineS, q: Pt) => {
     const p = nearest(l, q)!.p, d = same(p, x) ? sub(mid(l.a, l.b), x) : sub(p, x);
     return dot(sub(l.a, x), d) > dot(sub(l.b, x), d) ? l.a : l.b;
@@ -297,8 +298,8 @@ export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner): { 
 /** Bo/vát đỉnh thứ i của đa tuyến (hai cạnh kề phải thẳng). flip: cạnh thứ nhất là cạnh sau đỉnh. */
 export function cornerPoly(e: PolyS, i: number, c: Corner, flip = false): PolyS {
   const n = e.v.length, h = (i - 1 + n) % n, j = (i + 1) % n;
-  if (!e.closed && (i <= 0 || i >= n - 1)) throw new OpError('Đầu mút không có góc để xử lý.');
-  if (e.v[h].b || e.v[i].b) throw new OpError('Chỉ xử lý được góc giữa hai cạnh thẳng.');
+  if (!e.closed && (i <= 0 || i >= n - 1)) throw new OpError(tr('Đầu mút không có góc để xử lý.'));
+  if (e.v[h].b || e.v[i].b) throw new OpError(tr('Chỉ xử lý được góc giữa hai cạnh thẳng.'));
   const k = flip ? corner(e.v[i], e.v[j], e.v[h], c) : null, { t1, t2, b } = k ? { t1: k.t2, t2: k.t1, b: -k.b } : corner(e.v[i], e.v[h], e.v[j], c);
   if (same(t1, t2)) return e;
   return { ...e, v: [...e.v.slice(0, i), { ...t1, b, ...wid(e.v[h].w1, e.v[i].w0) }, { ...t2, b: 0, ...widAt(e.v[i]) }, ...e.v.slice(i + 1)] };
@@ -321,7 +322,7 @@ export const reversed = (v: Vtx[]): Vtx[] => v.map((_, i) => { const k = v.lengt
 export function join(es: Shape[]): { poly: PolyS; used: number[] } {
   const parts = es.map(toVerts), used = [0];
   let v = parts[0];
-  if (!v) throw new OpError('Đối tượng đầu tiên không nối được.');
+  if (!v) throw new OpError(tr('Đối tượng đầu tiên không nối được.'));
   for (let found = true; found;) {
     found = false;
     for (let i = 1; i < parts.length; i++) {
@@ -337,7 +338,7 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
       if (same(v[0], v[v.length - 1], T)) return { poly: { type: 'poly', closed: true, v: v.slice(0, -1) }, used };
     }
   }
-  if (used.length < 2) throw new OpError('Không có đầu mút nào chạm nhau.');
+  if (used.length < 2) throw new OpError(tr('Không có đầu mút nào chạm nhau.'));
   return { poly: { type: 'poly', closed: false, v }, used };
 }
 

@@ -1,9 +1,10 @@
 /** Lọc chọn đối tượng theo thuộc tính (QSELECT, FILTER). */
+import { tr } from './lang';
 import { Color, Entity, area, curveLen, dimValue } from './entities';
 import type { Doc } from './doc';
 
 export type Prop = 'r' | 'len' | 'area' | 'h' | 'val';
-export const PROPS: [Prop, string][] = [['r', 'Bán kính'], ['len', 'Chiều dài'], ['area', 'Diện tích'], ['h', 'Chiều cao chữ'], ['val', 'Giá trị kích thước']];
+export const PROPS: [Prop, string][] = [['r', tr('Bán kính')], ['len', tr('Chiều dài')], ['area', tr('Diện tích')], ['h', tr('Chiều cao chữ')], ['val', tr('Giá trị kích thước')]];
 /** Ô để trống nghĩa là không xét. color/ltype 'BYLAYER' = theo layer. */
 export interface Criteria { type?: Entity['type']; layer?: string; color?: Color | 'BYLAYER'; ltype?: string; block?: string; text?: string; prop?: Prop; op?: '=' | '>' | '<'; num?: number }
 const measure = (e: Entity, p: Prop): number | null => {

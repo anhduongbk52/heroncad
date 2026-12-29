@@ -46,7 +46,7 @@ it('gộp hoàn tác giữ đúng bước của người dùng', () => { const d
 const kill: (() => void)[] = []; afterAll(() => kill.forEach(f => f()));
 it('cầu stdio nói đúng giao thức', async () => {
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\vicad-test-${process.pid}` : `/tmp/vicad-test-${process.pid}.sock`;
-  const p = spawn(process.execPath, ['electron/mcp.cjs'], { env: { ...process.env, VICAD_PIPE: pipe } }), got = new Map<unknown, any>(), wait: Record<string, (v: any) => void> = {}; let buf = ''; kill.push(() => p.kill());
+  const p = spawn(process.execPath, ['electron/mcp.cjs'], { env: { ...process.env, VICAD_PIPE: pipe, VICAD_LANG: 'vi' } }), got = new Map<unknown, any>(), wait: Record<string, (v: any) => void> = {}; let buf = ''; kill.push(() => p.kill());
   p.stdout.on('data', x => { buf += x; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); got.set(m.id, m); wait[m.id]?.(m); } });
   const ask = (id: number, method: string, params?: object) => new Promise<any>(r => { wait[id] = r; p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
   const i = await ask(1, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '1' } }); expect(i.result).toMatchObject({ protocolVersion: '2025-06-18', serverInfo: { name: 'vicad' }, capabilities: { tools: {} } }); p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');

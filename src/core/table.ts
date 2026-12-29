@@ -1,4 +1,5 @@
 /** Bảng: một khối gồm lưới đường kẻ và chữ, sửa lại được bằng cách đọc ngược từ hình. */
+import { tr } from './lang';
 import { Pt, pt } from './geom';
 import { Entity, InsertS, LINE_GAP, Shape, TextS, metrics, line, styled } from './entities';
 import { STANDARD, TextStyle } from './style';
@@ -75,10 +76,10 @@ export function* tableCmd(h: Runner, t: TableData, edit?: number): G<void> {
     const alone = d.blockCount(old.def.name) === 1, def = tableDef(alone ? old.def.name : freeName(d, 'BANG'), t, d.textStyle);
     d.defineBlock(def);
     if (!alone) d.replace(old.id, { ...old, def: d.block(def.name)! });
-    h.log(`Đã cập nhật bảng ${t.rows.length} hàng, ${t.cols.length} cột.`);
+    h.log(tr`Đã cập nhật bảng ${t.rows.length} hàng, ${t.cols.length} cột.`);
     return;
   }
   const def = tableDef(freeName(d, 'BANG'), t, d.textStyle), mk = (p: Pt): InsertS => ({ type: 'insert', def, p, sx: 1, sy: 1, rot: 0 });
-  const p = yield* askPt('Góc trên bên trái của bảng', { preview: q => [mk(q)] });
+  const p = yield* askPt(tr('Góc trên bên trái của bảng'), { preview: q => [mk(q)] });
   if (isPt(p)) d.add(mk(p));
 }

@@ -1,4 +1,5 @@
 /** Hộp thoại khung bản vẽ và khung tên. */
+import { tr } from '../core/lang';
 import type { Entity, InsertS, Shape } from '../core/entities';
 import { FIELDS, FRAME_SCALES, FrameOpts, fitFrame, frameOf, valuesOf } from '../core/frame';
 import { PAPERS, scaleText } from '../core/plot';
@@ -22,7 +23,7 @@ export function frameDialog(h: Runner, run: (o: FrameOpts) => void) {
   if (o.scale !== null && !scales.some(([v]) => v === cur)) scales.unshift([cur, scaleText(o.scale)]);
   const inputs = new Map(FIELDS.filter(f => !f.auto).map(f => [f.tag, el('input', { value: vals[f.tag] ?? '' })]));
   const field = (tag: string) => el('label', {}, el('span', {}, FIELDS.find(f => f.tag === tag)!.label), inputs.get(tag)!);
-  const who = (tag: string, label: string) => { inputs.get(`NGAY_${tag}`)!.placeholder = 'Ngày'; inputs.get(`NGAY_${tag}`)!.ariaLabel = `Ngày (${label.toLowerCase()})`; return el('div', { className: 'who' }, field(tag), inputs.get(`NGAY_${tag}`)!); };
+  const who = (tag: string, label: string) => { inputs.get(`NGAY_${tag}`)!.placeholder = tr('Ngày'); inputs.get(`NGAY_${tag}`)!.ariaLabel = tr`Ngày (${label.toLowerCase()})`; return el('div', { className: 'who' }, field(tag), inputs.get(`NGAY_${tag}`)!); };
   const go = (at: boolean) => {
     const out: Record<string, string> = { ...vals };
     for (const [t, i] of inputs) out[t] = i.value.trim();
@@ -30,17 +31,17 @@ export function frameDialog(h: Runner, run: (o: FrameOpts) => void) {
     if (!was) Object.assign(mem, { paper: o.paper, landscape: o.landscape });
     d.close(); run({ ...o, vals: out, pick: at, ...(was && { edit: sel!.id }) });
   };
-  const d = el('dialog', { className: 'plot frame' }, el('h2', {}, was ? 'Sửa khung tên' : 'Khung bản vẽ và khung tên'), el('div', { className: 'plot-body' },
+  const d = el('dialog', { className: 'plot frame' }, el('h2', {}, was ? tr('Sửa khung tên') : tr('Khung bản vẽ và khung tên')), el('div', { className: 'plot-body' },
     el('div', { className: 'plot-form' },
-      pick('Khổ giấy', Object.entries(PAPERS).map(([k, [w, x]]) => [k, `${k} (${w} × ${x})`]), o.paper, v => (o.paper = v)), pick('Hướng giấy', [['1', 'Ngang'], ['', 'Đứng']], o.landscape ? '1' : '', v => (o.landscape = !!v)),
-      pick('Tỷ lệ', [['fit', 'Vừa bản vẽ'], ...scales], cur, v => (o.scale = v === 'fit' ? null : +v)), info),
+      pick(tr('Khổ giấy'), Object.entries(PAPERS).map(([k, [w, x]]) => [k, `${k} (${w} × ${x})`]), o.paper, v => (o.paper = v)), pick(tr('Hướng giấy'), [['1', tr('Ngang', 'giấy')], ['', tr('Đứng', 'giấy')]], o.landscape ? '1' : '', v => (o.landscape = !!v)),
+      pick(tr('Tỷ lệ'), [['fit', tr('Vừa bản vẽ')], ...scales], cur, v => (o.scale = v === 'fit' ? null : +v)), info),
     el('div', { className: 'plot-form' }, field('TEN_BAN_VE'), field('TEN_BAN_VE_2'), field('SO_BAN_VE'), field('CONG_TY'),
-      el('div', { className: 'pair' }, field('VAT_LIEU'), field('KHOI_LUONG'), field('LAN_SUA'), field('TO_SO')), who('THIET_KE', 'Thiết kế'), who('VE', 'Vẽ'), who('KIEM_TRA', 'Kiểm tra'), who('DUYET', 'Duyệt'))),
-    el('form', { method: 'dialog' }, el('button', {}, 'Đóng'), el('button', { type: 'button', onclick: () => go(true) }, 'Chọn vị trí...'), el('button', { type: 'button', className: 'main', onclick: () => go(false) }, was ? 'Cập nhật' : 'Đặt quanh bản vẽ')));
+      el('div', { className: 'pair' }, field('VAT_LIEU'), field('KHOI_LUONG'), field('LAN_SUA'), field('TO_SO')), who('THIET_KE', tr('Thiết kế')), who('VE', tr('Vẽ', 'khung tên')), who('KIEM_TRA', tr('Kiểm tra')), who('DUYET', tr('Duyệt')))),
+    el('form', { method: 'dialog' }, el('button', {}, tr('Đóng')), el('button', { type: 'button', onclick: () => go(true) }, tr('Chọn vị trí...')), el('button', { type: 'button', className: 'main', onclick: () => go(false) }, was ? tr('Cập nhật') : tr('Đặt quanh bản vẽ'))));
   function update() {
     const f = fitFrame(h.doc, o.paper, o.landscape, o.scale);
     info.classList.toggle('warn', !f.fits);
-    info.textContent = f.fits ? `Tỷ lệ ${scaleText(f.scale)}, tính 1 đơn vị bản vẽ = 1 mm.` : `Tỷ lệ ${scaleText(f.scale)}: bản vẽ không nằm gọn trong khung.`;
+    info.textContent = f.fits ? tr`Tỷ lệ ${scaleText(f.scale)}, tính 1 đơn vị bản vẽ = 1 mm.` : tr`Tỷ lệ ${scaleText(f.scale)}: bản vẽ không nằm gọn trong khung.`;
   }
   d.onclose = () => d.remove();
   document.body.append(d); update(); d.showModal(); inputs.get('TEN_BAN_VE')!.focus();

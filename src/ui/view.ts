@@ -144,7 +144,8 @@ export class View {
     return total < 5 ? [] : d.map((v, i) => (pat[i] === 0 ? 1.2 : v));
   }
 
-  render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }) {
+  /** Trả về số đối tượng đã vẽ. */
+  render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }): number {
     c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h);
     if (o.grid) this.drawGrid(c);
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
@@ -152,17 +153,24 @@ export class View {
     const flush = () => { if (open) { c.stroke(); open = false; } };
     c.lineCap = 'butt'; c.lineJoin = 'round';
     const items: Entity[] = [];
-    const take = (e: Entity) => {
-      if (!(layers.get(e.layer) ?? doc.layers[0]).visible || !overlap(bbox(e), vb, 5 / this.scale)) return;
-      if (e.type === 'insert') { for (const k of expand(e)) take(k); } else items.push(e);
+    // Đối tượng nhỏ hơn một điểm ảnh chỉ còn là một chấm; mỗi điểm ảnh chấm một lần là đủ
+    const W = Math.ceil(this.w) + 12, seen = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
+    const tone = (e: Entity) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const take = (e: Entity, size: number) => {
+      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if ((layers.get(k.layer) ?? doc.layers[0]).visible && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
+      const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
+      if (x < -6 || x >= W - 6 || !(i >= 0 && i < seen.length) || seen[i]) return;
+      seen[i] = 1; const t = tone(e), d = dots.get(t); if (d) d.push(x, y); else dots.set(t, [x, y]);
     };
-    for (const e of doc.list()) take(e);
+    doc.scan(vb, 5 / this.scale, take);
+    for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     for (const e of items) {
-      const l = layers.get(e.layer) ?? doc.layers[0], b = bbox(e);
+      const l = layers.get(e.layer) ?? doc.layers[0];
       const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = o.lw && l.lw > 0 ? Math.max(1, l.lw * 0.0378) : 1, k = `${col}|${lt}|${lw}`;
       if (k !== key) {
         flush(); key = k;
-        const css = cssColor(col); c.strokeStyle = c.fillStyle = this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css;
+        c.strokeStyle = c.fillStyle = tone(e);
         c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], doc.ltscale));
       }
       if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
@@ -170,12 +178,12 @@ export class View {
       else if (e.type === 'dim') { flush(); c.setLineDash([]); this.dim(c, dimGeo(e)); key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
-        if (e.type !== 'point' && Math.max(b.x1 - b.x0, b.y1 - b.y0) * this.scale < 1) { const s = this.toS(pt(b.x0, b.y0)); c.moveTo(s.x, s.y); c.lineTo(s.x + 1, s.y); }
-        else if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }
+        if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }
         else this.path(c, e);
       }
     }
     flush();
+    return items.length;
   }
   private drawGrid(c: CanvasRenderingContext2D) {
     const g = this.grid, b = this.box;

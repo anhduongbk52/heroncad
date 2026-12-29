@@ -1,3 +1,4 @@
+const { tr, setLang } = require('./lang.cjs');
 const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
@@ -5,23 +6,25 @@ const path = require('node:path');
 
 const { spawn } = require('node:child_process');
 
-const filters = [{ name: 'Bản vẽ DXF', extensions: ['dxf'] }];
+const filters = () => [{ name: tr('Bản vẽ DXF'), extensions: ['dxf'] }];
 // Chỉ ghi vào file người dùng đã chọn qua hộp thoại trong phiên này.
 const allowed = new Set(), picked = new Set();
 /** Các cửa sổ bản vẽ, dùng gần nhất đứng đầu. */
 let drawWins = [];
 const isDwg = f => /\.dwg$/i.test(f);
+ipcMain.on('reload', e => e.sender.reload()); // trang tự nạp lại bị will-navigate chặn
+ipcMain.on('lang', (_, l) => setLang(l, app.getPath('userData')));
 const winOf = e => BrowserWindow.fromWebContents(e.sender);
 
 ipcMain.handle('open', async e => {
-  const r = await dialog.showOpenDialog(winOf(e), { filters: [{ name: 'Bản vẽ DWG, DXF', extensions: ['dwg', 'dxf'] }, ...filters], properties: ['openFile', 'multiSelections'] });
+  const r = await dialog.showOpenDialog(winOf(e), { filters: [{ name: tr('Bản vẽ DWG, DXF'), extensions: ['dwg', 'dxf'] }, ...filters()], properties: ['openFile', 'multiSelections'] });
   if (r.canceled) return [];
   r.filePaths.forEach(f => picked.add(f));
   return r.filePaths.map(f => ({ path: f, name: path.basename(f) }));
 });
 /** Đọc một file đã chọn; DWG được đổi sang DXF. */
 ipcMain.handle('read', async (_, file) => {
-  if (!picked.has(file)) throw new Error('File chưa được chọn qua hộp thoại.');
+  if (!picked.has(file) && !allowed.has(file)) throw new Error(tr('File chưa được chọn qua hộp thoại.'));
   const r = isDwg(file) ? await dwgToDxf(file) : { data: await fs.readFile(file) };
   if (!isDwg(file)) allowed.add(file); // DWG gốc chỉ bị ghi đè khi người dùng tự chọn nó lúc lưu
   return { by: r.by, data: r.data.buffer.slice(r.data.byteOffset, r.data.byteOffset + r.data.byteLength) };
@@ -37,7 +40,7 @@ async function converters() {
   return { acad: newest(out.acad), oda: newest(out.oda) };
 }
 const runTool = (exe, args, cwd, ms = 240000) => new Promise((res, rej) => {
-  const p = spawn(exe, args, { cwd, stdio: 'ignore', windowsHide: true }), t = setTimeout(() => { p.kill(); rej(new Error('quá thời gian')); }, ms);
+  const p = spawn(exe, args, { cwd, stdio: 'ignore', windowsHide: true }), t = setTimeout(() => { p.kill(); rej(new Error(tr('quá thời gian'))); }, ms);
   p.on('error', e => { clearTimeout(t); rej(e); });
   p.on('exit', c => { clearTimeout(t); res(c); });
 });
@@ -46,16 +49,16 @@ async function readWhole(f) { const b = await fs.readFile(f).catch(() => null); 
 /** Chạy lần lượt AutoCAD rồi ODA trong một thư mục tạm; mỗi bước trả về nội dung file, null nếu không đạt. */
 async function convert(what, prepare, viaAcad, viaOda) {
   const c = await converters();
-  if (!c.acad && !c.oda) throw new Error(`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc AutoCAD, hoặc dùng DXF.`);
+  if (!c.acad && !c.oda) throw new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc AutoCAD, hoặc dùng DXF.`);
   const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'vicad-dwg-')), why = [];
   try {
     await fs.mkdir(path.join(dir, 'in')); await fs.mkdir(path.join(dir, 'out')); await prepare(path.join(dir, 'in'));
     for (const [tool, run] of [[c.acad, viaAcad], [c.oda, viaOda]]) if (tool) try {
       const data = await run(tool, dir);
       if (data) return { data, by: tool.name };
-      why.push(`${tool.name} không ${what} được file`);
+      why.push(tr`${tool.name} không ${what} được file`);
     } catch (e) { why.push(`${tool.name}: ${e.message}`); }
-    throw new Error(`Không ${what} được DWG (${why.join('; ')}).`);
+    throw new Error(tr`Không ${what} được DWG (${why.join('; ')}).`);
   } finally { fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {}); }
 }
 /** Chạy script trên file input. DWGPREFIX tránh ghi đường dẫn có dấu vào script; /isolate để không đụng cấu hình AutoCAD của người dùng. */
@@ -64,7 +67,7 @@ async function acadRun(tool, dir, input, lines) {
   await fs.writeFile(scr, [...lines, '_.QUIT', '_Y', ''].join('\r\n'), 'latin1');
   await runTool(tool.exe, ['/i', path.join(dir, 'in', input), '/s', scr, '/l', 'en-US', '/isolate', 'VICAD', path.join(app.getPath('userData'), 'acad')], dir);
 }
-const dwgToDxf = file => convert('đọc', dir => fs.copyFile(file, path.join(dir, 'ban_ve.dwg')), // chỉ làm trên bản sao
+const dwgToDxf = file => convert(tr('đọc'), dir => fs.copyFile(file, path.join(dir, 'ban_ve.dwg')), // chỉ làm trên bản sao
   async (t, dir) => { await acadRun(t, dir, 'ban_ve.dwg', ['(command "_.DXFOUT" (strcat (getvar "DWGPREFIX") "ra.dxf") "_V" "2018" "16")']); return readWhole(path.join(dir, 'in', 'ra.dxf')); },
   async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), 'ACAD2018', 'DXF', '0', '1', 'ban_ve.dwg'], dir); return readWhole(path.join(dir, 'out', 'ban_ve.dxf')); });
 
@@ -73,25 +76,25 @@ const VERS = { 2018: 'AC1032', 2013: 'AC1027', 2010: 'AC1024', 2007: 'AC1021', 2
 async function dxfToDwg(text, ver, count) {
   if (!VERS[ver]) ver = '2018';
   const good = async f => { const b = await fs.readFile(f).catch(() => null); return b && b.length > 1000 && b.subarray(0, 6).toString('latin1') === VERS[ver] ? b : null; };
-  return convert('ghi', dir => fs.writeFile(path.join(dir, 'ban_ve.dxf'), text, 'utf8'),
+  return convert(tr('ghi'), dir => fs.writeFile(path.join(dir, 'ban_ve.dxf'), text, 'utf8'),
     async (t, dir) => {
       const at = n => path.join(dir, 'in', n);
       await acadRun(t, dir, 'ban_ve.dxf', ['(setq ss (ssget "_X") f (open (strcat (getvar "DWGPREFIX") "dem.txt") "w"))', '(progn (write-line (itoa (if ss (sslength ss) 0)) f) (close f))', `(command "_.SAVEAS" "${ver}" (strcat (getvar "DWGPREFIX") "ra.dwg"))`]);
       const n = parseInt(await fs.readFile(at('dem.txt'), 'latin1').catch(() => ''), 10);
-      if (n !== count) throw new Error(`chỉ nhận ${Number.isNaN(n) ? 0 : n} / ${count} đối tượng`);
+      if (n !== count) throw new Error(tr`chỉ nhận ${Number.isNaN(n) ? 0 : n} / ${count} đối tượng`);
       return good(at('ra.dwg'));
     },
     async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), `ACAD${ver}`, 'DWG', '0', '1', 'ban_ve.dxf'], dir); return good(path.join(dir, 'out', 'ban_ve.dwg')); });
 }
 /** Hỏi nơi lưu; loại file theo đuôi của tên gợi ý. */
 ipcMain.handle('save-path', async (e, name) => {
-  const dwg = { name: 'Bản vẽ DWG', extensions: ['dwg'] }, r = await dialog.showSaveDialog(winOf(e), { filters: isDwg(name) ? [dwg, ...filters] : [...filters, dwg], defaultPath: name });
+  const dwg = { name: tr('Bản vẽ DWG'), extensions: ['dwg'] }, r = await dialog.showSaveDialog(winOf(e), { filters: isDwg(name) ? [dwg, ...filters()] : [...filters(), dwg], defaultPath: name });
   if (r.canceled) return null;
   allowed.add(r.filePath);
   return { path: r.filePath, name: path.basename(r.filePath) };
 });
 ipcMain.handle('save', async (_, { path: file, text, backup, ver, count }) => {
-  if (!allowed.has(file)) throw new Error('Nơi lưu chưa được chọn qua hộp thoại.');
+  if (!allowed.has(file)) throw new Error(tr('Nơi lưu chưa được chọn qua hộp thoại.'));
   const out = isDwg(file) ? await dxfToDwg(text, String(ver), count) : { data: text };
   // Ghi ra file tạm rồi đổi tên để không làm hỏng bản cũ nếu ghi dở dang
   const tmp = `${file}.${process.pid}.tmp`;
@@ -101,7 +104,7 @@ ipcMain.handle('save', async (_, { path: file, text, backup, ver, count }) => {
     await fs.rename(tmp, file);
   } catch (e) {
     await fs.rm(tmp, { force: true }).catch(() => {});
-    throw ['EPERM', 'EBUSY', 'EACCES'].includes(e.code) ? new Error('File đang mở ở chương trình khác hoặc không có quyền ghi. Hãy đóng nó hoặc lưu sang tên khác.') : e;
+    throw ['EPERM', 'EBUSY', 'EACCES'].includes(e.code) ? new Error(tr('File đang mở ở chương trình khác hoặc không có quyền ghi. Hãy đóng nó hoặc lưu sang tên khác.')) : e;
   }
   return { path: file, name: path.basename(file), by: out.by };
 });
@@ -140,7 +143,7 @@ ipcMain.handle('clip-read', async () => {
 });
 
 ipcMain.handle('plot', async (e, { html, w, h, name, mode }) => {
-  if (!(w > 0 && h > 0)) throw new Error('Khổ giấy không hợp lệ');
+  if (!(w > 0 && h > 0)) throw new Error(tr('Khổ giấy không hợp lệ'));
   let out;
   if (mode === 'pdf') {
     const r = await dialog.showSaveDialog(winOf(e), { filters: [{ name: 'PDF', extensions: ['pdf'] }], defaultPath: name });
@@ -176,7 +179,7 @@ async function htmlToPdf(html, out) {
 function openWindow() {
   const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs') } });
   win.webContents.on('will-prevent-unload', ev => {
-    const k = dialog.showMessageBoxSync(win, { type: 'warning', buttons: ['Lưu', 'Không lưu', 'Hủy'], defaultId: 0, cancelId: 2, noLink: true, message: 'Lưu các thay đổi trước khi đóng?', detail: 'Nếu không lưu, các thay đổi trong bản vẽ chưa lưu sẽ mất.' });
+    const k = dialog.showMessageBoxSync(win, { type: 'warning', buttons: [tr('Lưu'), tr('Không lưu'), tr('Hủy')], defaultId: 0, cancelId: 2, noLink: true, message: tr('Lưu các thay đổi trước khi đóng?'), detail: tr('Nếu không lưu, các thay đổi trong bản vẽ chưa lưu sẽ mất.') });
     if (k === 1) ev.preventDefault();
     if (k === 0) win.webContents.send('save-all'); // giao diện lưu xong sẽ tự đóng cửa sổ
   });

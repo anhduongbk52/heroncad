@@ -1,4 +1,5 @@
 /** Phía cửa sổ của MCP: ghép phần lõi với thẻ bản vẽ, file và ảnh chụp. */
+import { tr } from '../core/lang';
 import { CORE, Ctx, McpError } from '../core/mcp';
 import { Doc } from '../core/doc';
 import { boundsOf } from '../core/ops';
@@ -14,40 +15,40 @@ export interface McpApp {
 }
 type Bridge = Window & { desktop?: { onMcp?(f: (name: string, args: Record<string, unknown>) => Promise<unknown>): void } };
 
-const windowOf = (v: unknown) => { if (v === undefined || v === null) return null; if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === 'number' && Number.isFinite(n)) || v[0] === v[2] || v[1] === v[3]) throw new McpError('"window" có dạng [x0, y0, x1, y1] và phải có diện tích.'); return { x0: Math.min(v[0], v[2]), y0: Math.min(v[1], v[3]), x1: Math.max(v[0], v[2]), y1: Math.max(v[1], v[3]) }; };
+const windowOf = (v: unknown) => { if (v === undefined || v === null) return null; if (!Array.isArray(v) || v.length !== 4 || !v.every(n => typeof n === 'number' && Number.isFinite(n)) || v[0] === v[2] || v[1] === v[3]) throw new McpError(tr('"window" có dạng [x0, y0, x1, y1] và phải có diện tích.')); return { x0: Math.min(v[0], v[2]), y0: Math.min(v[1], v[3]), x1: Math.max(v[0], v[2]), y1: Math.max(v[1], v[3]) }; };
 /** Ảnh nền sáng, không lưới, để mô hình đọc rõ nét. */
 function shot(doc: Doc, a: Record<string, unknown>) {
   const w = windowOf(a.window), b = w ?? boundsOf(doc.visible());
-  if (!b) throw new McpError('Bản vẽ chưa có gì để xem.');
+  if (!b) throw new McpError(tr('Bản vẽ chưa có gì để xem.'));
   const W = Math.round(Math.min(2000, Math.max(200, typeof a.width === 'number' && Number.isFinite(a.width) ? a.width : 1200))), k = (b.y1 - b.y0) / Math.max(b.x1 - b.x0, 1e-9), H = Math.round(Math.min(W * 1.4, Math.max(W * 0.3, W * k)));
   const c = document.createElement('canvas'), v = new View(); c.width = W; c.height = H; v.w = W; v.h = H; v.theme = { ...THEMES.light, bg: '#ffffff' }; v.fit(b, w ? 1 : 0.94);
   v.render(c.getContext('2d')!, doc, { grid: false, lw: false });
   const x = v.box; return { image: c.toDataURL('image/png').split(',')[1], shown: [x.x0, x.y0, x.x1, x.y1].map(n => Number(n.toFixed(3))), pixels: [W, H] };
 }
-const TITLES: Record<string, string> = { vicad_draw: 'vẽ', vicad_update: 'sửa', vicad_delete: 'xóa', vicad_run: 'chạy lệnh', vicad_layer: 'sửa layer', vicad_undo: 'hoàn tác' };
+const TITLES: Record<string, string> = { vicad_draw: tr('vẽ'), vicad_update: tr('sửa'), vicad_delete: tr('xóa'), vicad_run: tr('chạy lệnh'), vicad_layer: tr('sửa layer'), vicad_undo: tr('hoàn tác') };
 export async function handle(app: McpApp, name: string, a: Record<string, unknown>): Promise<unknown> {
-  if (!mcpOn()) throw new McpError('Người dùng đã tắt kết nối AI trong VICAD (lệnh OP, trang AI).');
+  if (!mcpOn()) throw new McpError(tr('Người dùng đã tắt kết nối AI trong VICAD (lệnh OP, trang AI).'));
   const ts = app.tabs();
   if (name === 'vicad_drawings') return ts.map(({ doc, busy, path, ...t }) => ({ ...t, ...(path && { path }), entities: doc.list().length, ...(busy && { busy }) }));
-  if (name === 'vicad_new') { const id = app.create(); app.log('AI: mở bản vẽ mới.'); return { drawing: id }; }
-  if (name === 'vicad_open') { const r = await app.open(String(a.path)); app.log(`AI: mở ${a.path}.`); return { drawing: r.id, ...(r.notes && { notes: r.notes }) }; }
+  if (name === 'vicad_new') { const id = app.create(); app.log(tr('AI: mở bản vẽ mới.')); return { drawing: id }; }
+  if (name === 'vicad_open') { const r = await app.open(String(a.path)); app.log(tr`AI: mở ${a.path}.`); return { drawing: r.id, ...(r.notes && { notes: r.notes }) }; }
   const t = a.drawing === undefined ? ts.find(x => x.current) : ts.find(x => x.id === a.drawing);
-  if (!t) throw new McpError(`Không có bản vẽ "${a.drawing}" trong cửa sổ này. Xem vicad_drawings.`);
+  if (!t) throw new McpError(tr`Không có bản vẽ "${a.drawing}" trong cửa sổ này. Xem vicad_drawings.`);
   if (name === 'vicad_view') return shot(t.doc, a);
   if (name === 'vicad_pdf') {
     const paper = a.paper === undefined ? 'A4' : String(a.paper), scale = a.scale === undefined ? null : Number(a.scale);
-    if (!(paper in PAPERS) || (scale !== null && !(scale > 0 && Number.isFinite(scale)))) throw new McpError('Khổ giấy hoặc tỷ lệ không hợp lệ.');
+    if (!(paper in PAPERS) || (scale !== null && !(scale > 0 && Number.isFinite(scale)))) throw new McpError(tr('Khổ giấy hoặc tỷ lệ không hợp lệ.'));
     const p = plot(t.doc, { paper, landscape: a.landscape !== false, margin: 10, window: windowOf(a.window), scale, mono: a.mono !== false });
-    if (!p) throw new McpError('Bản vẽ chưa có gì để in.');
-    app.log(`AI: xuất PDF ${a.path}.`);
+    if (!p) throw new McpError(tr('Bản vẽ chưa có gì để in.'));
+    app.log(tr`AI: xuất PDF ${a.path}.`);
     return { html: plotHtml(p, t.name), scale: scaleText(p.scale), clipped: p.clipped };
   }
-  if (t.busy && (name === 'vicad_save' || CORE[name]?.write)) throw new McpError(`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
-  if (name === 'vicad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(`AI: lưu ${to}.`); return { path: to }; }
+  if (t.busy && (name === 'vicad_save' || CORE[name]?.write)) throw new McpError(tr`Người dùng đang làm dở trên bản vẽ này: ${t.busy}. Hãy đợi hoặc nhờ họ nhấn Esc.`);
+  if (name === 'vicad_save') { const to = await app.save(t.id, a.path as string | undefined); app.log(tr`AI: lưu ${to}.`); return { path: to }; }
   const c = CORE[name];
-  if (!c) throw new McpError(`Không có công cụ ${name}.`);
+  if (!c) throw new McpError(tr`Không có công cụ ${name}.`);
   const v = t.doc.version;
-  try { const r = c.run({ doc: t.doc, mem: app.mem() }, a); if (c.write && t.doc.version !== v) app.log(`AI: ${TITLES[name]}${Array.isArray(a.steps) ? ` ${String(a.steps[0])}` : ''}${t.current ? '' : ` ở ${t.name}`}. Ctrl+Z để hoàn tác.`); return r; }
+  try { const r = c.run({ doc: t.doc, mem: app.mem() }, a); if (c.write && t.doc.version !== v) app.log(tr`AI: ${TITLES[name]}${Array.isArray(a.steps) ? ` ${String(a.steps[0])}` : ''}${t.current ? '' : tr` ở ${t.name}`}. Ctrl+Z để hoàn tác.`); return r; }
   finally { if (t.doc.version !== v) app.changed(t); }
 }
 export function startMcp(app: McpApp) { (window as Bridge).desktop?.onMcp?.((n, a) => handle(app, n, a)); }

@@ -1,14 +1,15 @@
 /** Mở/lưu file: qua Electron nếu có, ngược lại dùng API của trình duyệt. */
+import { tr } from '../core/lang';
 /** File đã chọn, chưa đọc. by: chương trình đã đổi DWG sang DXF. */
 export interface Picked { name: string; path?: string; handle?: FileHandle; dwg: boolean; read(): Promise<{ data: ArrayBuffer; by?: string }> }
 interface FileHandle { name: string; getFile(): Promise<File>; createWritable(): Promise<{ write(s: string): Promise<void>; close(): Promise<void> }> }
 export interface PlotJob { html: string; w: number; h: number; name: string; mode: 'pdf' | 'print' }
 /** Bản tự lưu còn lại từ lần chạy bị tắt đột ngột. */
 export interface Rescue { id: string; name: string; time: number; text: string }
-interface Desktop { autoWrite(a: { tab: number; name: string; text: string }): Promise<void>; autoClear(tab: number): Promise<void>; autoFind(skip: string[]): Promise<Rescue | null>; autoDrop(id: string): Promise<void>; clipWrite(s: string): Promise<void>; clipRead(): Promise<string | null>; plot(j: PlotJob): Promise<{ name: string } | null>; open(): Promise<{ path: string; name: string }[]>; read(path: string): Promise<{ data: ArrayBuffer; by?: string }>; onSaveAll(f: () => void): void; savePath(name: string): Promise<{ path: string; name: string } | null>; save(a: { path: string; text: string; backup: boolean; ver: string; count: number }): Promise<{ path: string; name: string; by?: string }> }
+interface Desktop { setLang(l: string): void; reload(): void; autoWrite(a: { tab: number; name: string; text: string }): Promise<void>; autoClear(tab: number): Promise<void>; autoFind(skip: string[]): Promise<Rescue | null>; autoDrop(id: string): Promise<void>; clipWrite(s: string): Promise<void>; clipRead(): Promise<string | null>; plot(j: PlotJob): Promise<{ name: string } | null>; open(): Promise<{ path: string; name: string }[]>; read(path: string): Promise<{ data: ArrayBuffer; by?: string }>; onSaveAll(f: () => void): void; savePath(name: string): Promise<{ path: string; name: string } | null>; save(a: { path: string; text: string; backup: boolean; ver: string; count: number }): Promise<{ path: string; name: string; by?: string }> }
 type W = Window & { desktop?: Desktop; showOpenFilePicker?: (o: object) => Promise<FileHandle[]>; showSaveFilePicker?: (o: object) => Promise<FileHandle> };
 const w = window as W;
-const types = [{ description: 'Bản vẽ DXF', accept: { 'application/dxf': ['.dxf'] } }];
+const types = [{ description: tr('Bản vẽ DXF'), accept: { 'application/dxf': ['.dxf'] } }];
 /** Bộ nhớ tạm chung giữa các cửa sổ, chỉ có khi chạy bản desktop. */
 export const clipOut = async (s: () => string) => { if (w.desktop) await w.desktop.clipWrite(s()); };
 export const clipIn = async () => (w.desktop ? w.desktop.clipRead() : null);

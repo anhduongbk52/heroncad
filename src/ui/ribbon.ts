@@ -1,4 +1,5 @@
 /** Ribbon: tab, nhóm lệnh và thanh truy cập nhanh. */
+import { tr } from '../core/lang';
 import type { Command } from '../core/runner';
 import { el } from './dom';
 import { icon } from './icons';
@@ -6,18 +7,18 @@ import { icon } from './icons';
 interface Group { title: string; big?: string[]; small?: string[]; slot?: string }
 /** big: nút lớn có nhãn bên dưới; small: ba hàng nút nhỏ; slot: id vùng do nơi khác vẽ. */
 export const TABS: { name: string; groups: Group[] }[] = [
-  { name: 'Tệp', groups: [{ title: 'Bản vẽ', big: ['NEW', 'OPEN', 'SAVE', 'SAVEAS', 'CLOSE'] }, { title: 'Xuất', big: ['PLOT'] }] },
-  { name: 'Trang chủ', groups: [
-    { title: 'Vẽ', big: ['LINE', 'PLINE', 'CIRCLE', 'ARC'], small: ['RECTANG', 'POLYGON', 'ELLIPSE', 'POINT', 'TEXT', 'DIMLINEAR', 'HATCH', 'INSERT', 'BLOCK', 'SPLINE', 'XLINE', 'RAY'] },
-    { title: 'Hiệu chỉnh', small: ['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'STRETCH', 'TRIM', 'EXTEND', 'OFFSET', 'FILLET', 'CHAMFER', 'ARRAY', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE'] },
-    { title: 'Nét vẽ hiện hành', big: ['MATCHPROP'], slot: 'props-bar' },
+  { name: tr('Tệp'), groups: [{ title: tr('Bản vẽ'), big: ['NEW', 'OPEN', 'SAVE', 'SAVEAS', 'CLOSE'] }, { title: tr('Xuất'), big: ['PLOT'] }] },
+  { name: tr('Trang chủ'), groups: [
+    { title: tr('Vẽ'), big: ['LINE', 'PLINE', 'CIRCLE', 'ARC'], small: ['RECTANG', 'POLYGON', 'ELLIPSE', 'POINT', 'TEXT', 'DIMLINEAR', 'HATCH', 'INSERT', 'BLOCK', 'SPLINE', 'XLINE', 'RAY'] },
+    { title: tr('Hiệu chỉnh'), small: ['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'STRETCH', 'TRIM', 'EXTEND', 'OFFSET', 'FILLET', 'CHAMFER', 'ARRAY', 'BREAK', 'JOIN', 'EXPLODE', 'ERASE'] },
+    { title: tr('Nét vẽ hiện hành'), big: ['MATCHPROP'], slot: 'props-bar' },
   ] },
-  { name: 'Chú thích', groups: [{ title: 'Chữ', big: ['TEXT', 'DDEDIT', 'TABLE'] }, { title: 'Kích thước', big: ['DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER'], small: ['QDIM', 'DIMORDINATE', 'TOLERANCE', 'DIMCONTINUE', 'DIMBASELINE', 'DIMSTYLE'] }, { title: 'Tâm và ghi chú', small: ['DIMCENTER', 'CENTERMARK', 'CENTERLINE', 'LEADER', 'REVCLOUD', 'STYLE'] }] },
-  { name: 'Chèn', groups: [{ title: 'Khối', big: ['INSERT', 'BLOCK', 'BEDIT', 'ATTDEF', 'EXPLODE'] }, { title: 'Bảng', big: ['TABLE'] }, { title: 'Mặt cắt', big: ['HATCH', 'HATCHEDIT'] }, { title: 'Khung bản vẽ', big: ['KHUNGTEN', 'PLOT'] }] },
-  { name: 'Công cụ', groups: [{ title: 'Đo', small: ['DIST', 'MEASUREANGLE', 'MEASURERADIUS', 'AREA', 'LIST', 'ID'] }, { title: 'Tìm và chọn', small: ['QSELECT', 'SELECTSIMILAR', 'FIND'] }, { title: 'Vẽ thêm', small: ['DIVIDE', 'MEASURE', 'BOUNDARY', 'DONUT'] }, { title: 'Hiệu chỉnh thêm', small: ['ALIGN', 'LENGTHEN', 'PEDIT', 'DRAWORDER', 'OVERKILL', 'PURGE'] }, { title: 'Sao chép và dán', small: ['COPYCLIP', 'COPYBASE', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG', 'PASTEBLOCK', 'NCOPY'] }] },
-  { name: 'Nâng cao', groups: [{ title: 'Ghép hình', big: ['UNION', 'SUBTRACT', 'INTERSECT', 'XOR'] }, { title: 'Vẽ kỹ thuật', small: ['NUMBER', 'BREAKLINE', 'TEXTALONG', 'LINETAN', 'STAR', 'BOUNDINGBOX'] }, { title: 'Cắt và chia', small: ['AUTOTRIM', 'BREAKGAP', 'CLIP', 'SPLITEQUAL', 'ADDVERTEX', 'DELVERTEX'] }, { title: 'Sắp xếp', small: ['ALIGNOBJ', 'MOVEROTATE', 'SCALETEXT'] }, { title: 'Chọn', small: ['SELCHAIN', 'INVERTSEL'] }, { title: 'Tính và thống kê', small: ['MASSPROP', 'SUMLENGTH', 'DISTOBJ', 'BLOCKLIST'] }] },
-  { name: 'Layer', groups: [{ title: 'Hiện và ẩn', big: ['LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON'] }, { title: 'Hiện hành và khóa', big: ['LAYMCUR', 'LAYLCK', 'LAYULK'] }, { title: 'Chuyển và gộp', big: ['LAYMCH', 'LAYMRG', 'LAYDEL'] }] },
-  { name: 'Xem', groups: [{ title: 'Khung nhìn', big: ['ZOOMEXTENTS', 'ZOOM', 'PAN'] }, { title: 'Vẽ chính xác', big: ['OSNAP'] }, { title: 'Nét', big: ['LTSCALE'] }, { title: 'Giao diện', big: ['OPTIONS', 'THEME', 'PANELS', 'TOOLBAR'] }] },
+  { name: tr('Chú thích'), groups: [{ title: tr('Chữ'), big: ['TEXT', 'DDEDIT', 'TABLE'] }, { title: tr('Kích thước'), big: ['DIMLINEAR', 'DIMALIGNED', 'DIMANGULAR', 'DIMRADIUS', 'DIMDIAMETER'], small: ['QDIM', 'DIMORDINATE', 'TOLERANCE', 'DIMCONTINUE', 'DIMBASELINE', 'DIMSTYLE'] }, { title: tr('Tâm và ghi chú'), small: ['DIMCENTER', 'CENTERMARK', 'CENTERLINE', 'LEADER', 'REVCLOUD', 'STYLE'] }] },
+  { name: tr('Chèn'), groups: [{ title: tr('Khối'), big: ['INSERT', 'BLOCK', 'BEDIT', 'ATTDEF', 'EXPLODE'] }, { title: tr('Bảng'), big: ['TABLE'] }, { title: tr('Mặt cắt'), big: ['HATCH', 'HATCHEDIT'] }, { title: tr('Khung bản vẽ'), big: ['KHUNGTEN', 'PLOT'] }] },
+  { name: tr('Công cụ'), groups: [{ title: tr('Đo'), small: ['DIST', 'MEASUREANGLE', 'MEASURERADIUS', 'AREA', 'LIST', 'ID'] }, { title: tr('Tìm và chọn'), small: ['QSELECT', 'SELECTSIMILAR', 'FIND'] }, { title: tr('Vẽ thêm'), small: ['DIVIDE', 'MEASURE', 'BOUNDARY', 'DONUT'] }, { title: tr('Hiệu chỉnh thêm'), small: ['ALIGN', 'LENGTHEN', 'PEDIT', 'DRAWORDER', 'OVERKILL', 'PURGE'] }, { title: tr('Sao chép và dán'), small: ['COPYCLIP', 'COPYBASE', 'CUTCLIP', 'PASTECLIP', 'PASTEORIG', 'PASTEBLOCK', 'NCOPY'] }] },
+  { name: tr('Nâng cao'), groups: [{ title: tr('Ghép hình'), big: ['UNION', 'SUBTRACT', 'INTERSECT', 'XOR'] }, { title: tr('Vẽ kỹ thuật'), small: ['NUMBER', 'BREAKLINE', 'TEXTALONG', 'LINETAN', 'STAR', 'BOUNDINGBOX'] }, { title: tr('Cắt và chia'), small: ['AUTOTRIM', 'BREAKGAP', 'CLIP', 'SPLITEQUAL', 'ADDVERTEX', 'DELVERTEX'] }, { title: tr('Sắp xếp'), small: ['ALIGNOBJ', 'MOVEROTATE', 'SCALETEXT'] }, { title: tr('Chọn'), small: ['SELCHAIN', 'INVERTSEL'] }, { title: tr('Tính và thống kê'), small: ['MASSPROP', 'SUMLENGTH', 'DISTOBJ', 'BLOCKLIST'] }] },
+  { name: tr('Layer', 'tab'), groups: [{ title: tr('Hiện và ẩn'), big: ['LAYER', 'LAYISO', 'LAYUNISO', 'LAYOFF', 'LAYON'] }, { title: tr('Hiện hành và khóa'), big: ['LAYMCUR', 'LAYLCK', 'LAYULK'] }, { title: tr('Chuyển và gộp'), big: ['LAYMCH', 'LAYMRG', 'LAYDEL'] }] },
+  { name: tr('Xem'), groups: [{ title: tr('Khung nhìn'), big: ['ZOOMEXTENTS', 'ZOOM', 'PAN'] }, { title: tr('Vẽ chính xác'), big: ['OSNAP'] }, { title: tr('Nét'), big: ['LTSCALE'] }, { title: tr('Giao diện'), big: ['OPTIONS', 'LANGUAGE', 'THEME', 'PANELS', 'TOOLBAR'] }] },
 ];
 const QUICK = ['NEW', 'OPEN', 'SAVE', 'PLOT', 'UNDO', 'REDO'];
 

@@ -1,5 +1,7 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
-import { Entity, InsertS, Props, Shape, Color, styled } from './entities';
+import { tr } from './lang';
+import { Entity, InsertS, Props, Shape, Color, bbox, styled } from './entities';
+import type { Box } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { BlockDef, makeAtts, same, uses } from './blocks';
 
@@ -20,6 +22,9 @@ interface State { layers: Layer[]; current: string; ltscale: number; blocks: Blo
 export class Doc {
   private ents = new Map<number, Entity>();
   private cache: Entity[] | null = null;
+  /** Khung bao xếp theo thứ tự vẽ, để tìm đối tượng quanh con trỏ mà không phải mở từng đối tượng; ô trống có khung NaN. */
+  private ix: { es: (Entity | undefined)[]; at: Map<number, number>; b: Float64Array; last: number } | null = null;
+  private uses: { of: Entity[]; n: Map<string, number> } | null = null;
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
@@ -44,7 +49,7 @@ export class Doc {
   get ltscale() { return this.st.ltscale; }
   get blocks() { return this.st.blocks; }
   block(name: string) { return this.st.blocks.find(b => same(b.name, name)); }
-  list(): Entity[] { return (this.cache ??= [...this.ents.values()].sort((a, b) => a.id - b.id)); }
+  list(): Entity[] { return (this.cache ??= this.ix ? this.ix.es.filter((e): e is Entity => !!e) : [...this.ents.values()].sort((a, b) => a.id - b.id)); }
   get(id: number) { return this.ents.get(id); }
   layer(name: string) { return this.st.layers.find(l => l.name === name) ?? this.st.layers[0]; }
   isVisible = (e: Entity) => this.layer(e.layer).visible;
@@ -53,6 +58,14 @@ export class Doc {
     const m = new Map(this.st.layers.map(l => [l.name, l.visible]));
     return this.list().filter(e => m.get(e.layer) ?? true);
   }
+  private box(i: number, e: Entity | undefined) { const { b } = this.ix!; if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
+  /** Duyệt theo thứ tự vẽ các đối tượng đang hiện có khung bao chạm b (nới thêm tol); size là cạnh dài của khung bao. */
+  scan(b: Box, tol: number, f: (e: Entity, size: number) => void) {
+    if (!this.ix) { const es = this.list(); this.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }; es.forEach((e, i) => this.box(i, e)); }
+    const { es, b: v } = this.ix, on = new Map(this.st.layers.map(l => [l.name, l.visible])), x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
+    for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if (on.get(e.layer) ?? true) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
+  }
+  near(b: Box, tol = 0): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }); return out; }
   colorOf(e: Props): Color { return e.color || this.layer(e.cl ?? e.layer).color; }
   ltypeOf(e: Props): string { return (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? this.layer(e.layer).ltype; }
 
@@ -102,6 +115,16 @@ export class Doc {
   private write(id: number, e: Entity | undefined) {
     if (e) this.ents.set(id, e); else this.ents.delete(id);
     this.cache = null; this.version++;
+    const x = this.ix;
+    if (!x) return;
+    let i = x.at.get(id);
+    if (i === undefined) {
+      if (!e) return;
+      if (id < x.last) { this.ix = null; return; } // chen vào giữa thứ tự vẽ: dựng lại khi cần
+      i = x.es.length; x.at.set(id, i); x.last = id;
+      if (4 * i + 4 > x.b.length) { const n = new Float64Array(x.b.length * 2); n.set(x.b); x.b = n; }
+    }
+    x.es[i] = e; this.box(i, e);
   }
   private play(t: Tx, side: 0 | 1) {
     for (const [id, r] of t.ents) this.write(id, r[side]);
@@ -206,11 +229,16 @@ export class Doc {
   }
   /** Tạo hoặc định nghĩa lại khối; mọi chỗ đã chèn được cập nhật, giữ giá trị thuộc tính. Trả về lý do nếu không được. */
   defineBlock(def: BlockDef): string | null {
-    if (uses(def, def.name)) return 'Khối không thể chứa chính nó.';
+    if (uses(def, def.name)) return tr('Khối không thể chứa chính nó.');
     this.run(() => {
       if (!this.block(def.name)) return this.setState({ blocks: [...this.blocks, def] });
       this.mapDefs(d => (same(d.name, def.name) ? def : null));
     });
+    // Khối con chưa có trong bản vẽ (thường là khối ẩn danh) phải được ghi nhận, nếu không khi lưu sẽ mất hình
+    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { for (const e of d.ents) if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
+    walk(def);
+    const extra = [...inner.values()].filter(d => !this.block(d.name));
+    if (extra.length) this.setState({ blocks: [...this.blocks, ...extra] });
     return null;
   }
   /** Thay định nghĩa theo f (null = giữ, chỉ cập nhật khối con) rồi nối lại mọi tham chiếu. */
@@ -228,11 +256,15 @@ export class Doc {
     this.setState({ blocks: this.blocks.map(go) });
     for (const e of this.list()) if (e.type === 'insert') { const n = go(e.def); if (n !== e.def) this.put(e.id, relink(e, n)); }
   }
-  blockCount(name: string) { return this.list().filter(e => e.type === 'insert' && same(e.def.name, name)).length; }
+  blockCount(name: string) {
+    const of = this.list();
+    if (this.uses?.of !== of) { const n = new Map<string, number>(); for (const e of of) if (e.type === 'insert') { const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); } this.uses = { of, n }; }
+    return this.uses!.n.get(name.toLowerCase()) ?? 0;
+  }
   removeBlock(name: string): string | null {
-    if (this.blockCount(name)) return `Khối "${name}" đang được dùng trong bản vẽ.`;
+    if (this.blockCount(name)) return tr`Khối "${name}" đang được dùng trong bản vẽ.`;
     const by = this.blocks.find(b => uses(b, name));
-    if (by) return `Khối "${name}" đang nằm trong khối "${by.name}".`;
+    if (by) return tr`Khối "${name}" đang nằm trong khối "${by.name}".`;
     this.setState({ blocks: this.blocks.filter(b => !same(b.name, name)) });
     return null;
   }
@@ -252,10 +284,10 @@ export class Doc {
   }
   /** Trả về lý do nếu không xóa được. */
   removeLayer(name: string): string | null {
-    if (name === '0') return 'Không xóa được layer 0.';
-    if (name === this.current) return 'Không xóa được layer hiện hành.';
-    if (this.list().some(e => e.layer === name)) return `Layer "${name}" còn đối tượng.`;
-    if (this.blocks.some(b => b.ents.some(e => e.layer === name))) return `Layer "${name}" đang được dùng trong khối.`;
+    if (name === '0') return tr('Không xóa được layer 0.');
+    if (name === this.current) return tr('Không xóa được layer hiện hành.');
+    if (this.list().some(e => e.layer === name)) return tr`Layer "${name}" còn đối tượng.`;
+    if (this.blocks.some(b => b.ents.some(e => e.layer === name))) return tr`Layer "${name}" đang được dùng trong khối.`;
     this.setState({ layers: this.st.layers.filter(l => l.name !== name) });
     return null;
   }

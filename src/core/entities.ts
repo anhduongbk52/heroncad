@@ -1,4 +1,5 @@
 /** Kiểu đối tượng bản vẽ và các truy vấn hình học trên chúng. */
+import { tr } from './lang';
 import {
   Pt, Prim, ArcP, Box, TAU, len, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, sweep, mid, primAt, primNearest, primLen,
   bulgePrim, bezDeriv, boxOf, boxSegs, inBox, overlap, intersect, ellAt, norm, cross,
@@ -38,7 +39,7 @@ export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS
 export type Entity = Shape & Props & { id: number };
 
 export const TYPE_NAMES: Record<Shape['type'], string> = {
-  line: 'Đoạn thẳng', circle: 'Đường tròn', arc: 'Cung tròn', ellipse: 'Elip', poly: 'Đa tuyến', spline: 'Đường cong spline', xline: 'Đường dựng hình', point: 'Điểm', text: 'Chữ', dim: 'Kích thước', hatch: 'Gạch mặt cắt', insert: 'Khối',
+  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'),
 };
 
 export const line = (a: Pt, b: Pt): LineS => ({ type: 'line', a, b });
@@ -232,6 +233,15 @@ function calcBox(e: Shape): Box {
   for (const p of prims(e)) {
     ps.push(primAt(p, 0), primAt(p, 1));
     if (p.k === 's') continue;
+    if (p.k === 'b' && !p.w && p.c.length === 4) { // bậc 3: đạo hàm là phương trình bậc hai
+      for (const ax of ['x', 'y'] as const) {
+        const [q0, q1, q2, q3] = p.c.map(q => q[ax]), a = q3 - 3 * q2 + 3 * q1 - q0, b = q0 - 2 * q1 + q2, c = q1 - q0, D = b * b - a * c;
+        if (D < 0) continue;
+        const r = -(b + (b < 0 ? -1 : 1) * Math.sqrt(D)); // dạng tránh trừ hai số gần nhau
+        for (const t of [r / a, c / r]) if (t > 0 && t < 1) ps.push(primAt(p, t));
+      }
+      continue;
+    }
     if (p.k === 'b') { // cực trị theo từng trục
       const N = 24;
       for (const ax of ['x', 'y'] as const) {

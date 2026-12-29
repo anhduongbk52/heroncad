@@ -2,6 +2,7 @@
  * Bộ máy lệnh. Mỗi lệnh là một generator: `yield` một yêu cầu (điểm, chọn, số...) và nhận câu trả lời
  * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
  */
+import { tr } from './lang';
 import { Box, Pt, add, dist, mul, pt, polar, sub, unit } from './geom';
 import { Entity, Shape, hitDist, bbox, nearest } from './entities';
 import { isWide } from './width';
@@ -65,7 +66,7 @@ export class Runner {
 
   start(word: string) {
     const c = this.find(word);
-    if (!c) { this.log(`Không có lệnh "${word}".`, true); return; }
+    if (!c) { this.log(tr`Không có lệnh "${word}".`, true); return; }
     this.cancel(true);
     this.lastCmd = c.name;
     if (c.act) { c.act(); this.onChange(); return; }
@@ -87,7 +88,7 @@ export class Runner {
       if (r.done) this.finish(); else cur.req = r.value;
     } catch (e) {
       if (e instanceof OpError) this.log(e.message, true);
-      else { this.log('Lỗi nội bộ, đã hủy thay đổi của lệnh: ' + (e as Error).message, true); console.error(e); this.doc.rollback(); }
+      else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); this.doc.rollback(); }
       this.finish();
     }
     this.onChange();
@@ -97,13 +98,13 @@ export class Runner {
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
   cancel(keepSel = false) {
-    if (this.active) { const g = this.active.gen; g.return(); this.finish(); this.log('*Hủy*'); }
+    if (this.active) { const g = this.active.gen; g.return(); this.finish(); this.log(tr('*Hủy*')); }
     else if (!keepSel) this.sel.clear();
     this.snapOnce = null;
     this.onChange();
   }
-  undo() { if (this.active) this.cancel(); if (!this.doc.undo()) this.log('Không còn gì để hoàn tác.'); this.prune(); this.onChange(); }
-  redo() { if (this.active) this.cancel(); if (!this.doc.redo()) this.log('Không còn gì để làm lại.'); this.prune(); this.onChange(); }
+  undo() { if (this.active) this.cancel(); if (!this.doc.undo()) this.log(tr('Không còn gì để hoàn tác.')); this.prune(); this.onChange(); }
+  redo() { if (this.active) this.cancel(); if (!this.doc.redo()) this.log(tr('Không còn gì để làm lại.')); this.prune(); this.onChange(); }
 
   point(p: Pt) { if (this.req?.kind === 'point') { this.last = p; this.step({ pt: p }); } }
   pick(id: number, p: Pt, shift = false) { if (this.req?.kind === 'pick') this.step({ id, p, shift }); }
@@ -122,8 +123,8 @@ export class Runner {
       if (up === 'ALL') { for (const e of this.doc.list()) if (this.doc.isEditable(e)) this.sel.add(e.id); return this.selected(); }
       const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
       if (up === 'L') { const e = this.doc.visible().filter(e => this.doc.isEditable(e)).at(-1); if (e) this.sel.add(e.id); return this.selected(); }
-      if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log('Chưa có nhóm chọn trước đó.', true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
-      return this.log('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước).', true);
+      if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
+      return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước).'), true);
     }
     if (!s) return this.step(null);
     if (r.opts && up in r.opts) return this.step({ opt: up });
@@ -134,22 +135,21 @@ export class Runner {
       if (n !== null && r.num) return this.step({ num: n });
       if (r.num && /^(\d+\.?\d*|\.\d+)X$/.test(up)) return this.step({ num: parseFloat(up) }); // 2X khi thu phóng
       if (n !== null && r.base) {
-        if (dist(this.cursor, r.base) < 1e-9) return this.log('Hãy đưa con trỏ về hướng cần vẽ rồi nhập khoảng cách.', true);
+        if (dist(this.cursor, r.base) < 1e-9) return this.log(tr('Hãy đưa con trỏ về hướng cần vẽ rồi nhập khoảng cách.'), true);
         return this.point(add(r.base, mul(unit(sub(this.cursor, r.base)), n)));
       }
       if (up in SNAP_WORDS) { this.snapOnce = SNAP_WORDS[up]; return this.onChange(); }
-      return this.log(`Không hiểu "${s}". Nhập điểm dạng x,y hoặc @dx,dy hoặc @dài<góc.`, true);
+      return this.log(tr`Không hiểu "${s}". Nhập điểm dạng x,y hoặc @dx,dy hoặc @dài<góc.`, true);
     }
     if (n !== null && r.num) return this.step({ num: n });
-    this.log(`Giá trị "${s}" không hợp lệ.`, true);
+    this.log(tr`Giá trị "${s}" không hợp lệ.`, true);
   }
 
   /** Đối tượng gần q nhất trong dung sai. */
   hit(q: Pt, tol: number, editable = true): Entity | null {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
-    for (const e of this.doc.visible()) {
+    for (const e of this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
       if (editable && !this.doc.isEditable(e)) continue;
-      if (!overlap(bbox(e), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) continue;
       const d = hitDist(e, q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn

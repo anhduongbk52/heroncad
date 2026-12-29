@@ -37,7 +37,7 @@ svg .dot { fill: var(--accent); stroke: none; } svg .dim { opacity: .5; } svg .d
 .small { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; font-size: 12px; white-space: nowrap; } .small svg { width: 20px; height: 20px; }
 #ribbon .on, #tools .on, #ribbon .on:hover { background: var(--accent); color: var(--on-acc); } #ribbon .on .dot { fill: var(--on-acc); }
 #ribbon [aria-pressed=true] { background: var(--raise); box-shadow: inset 0 -2px var(--accent); }
-#props-bar { display: grid; gap: 4px; align-content: center; } #props-bar label { display: grid; grid-template-columns: 44px 130px; align-items: center; color: var(--mute); font-size: 12px; } #props-bar label button { justify-self: start; padding: 3px 5px; } #props-bar select { padding: 1px 4px; }
+#props-bar { display: grid; gap: 4px; align-content: center; } #props-bar label { display: grid; grid-template-columns: minmax(44px, auto) 130px; column-gap: 6px; align-items: center; color: var(--mute); font-size: 12px; } #props-bar label button { justify-self: start; padding: 3px 5px; } #props-bar select { padding: 1px 4px; }
 .no-ribbon #ribbon, .no-side #side, .no-tools #tools { display: none; }
 @media (max-width: 1420px) { .tight .lb { display: none; } .tight .small { padding: 0 6px; } }
 select, input { background: var(--bg); border: 1px solid var(--edge); border-radius: 3px; padding: 3px 6px; min-width: 0; }

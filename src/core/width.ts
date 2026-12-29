@@ -34,7 +34,7 @@ function calc(e: PolyS): Pt[][] {
   const sides = prims(e).map((p, i) => {
     const { w0 = 0, w1 = 0 } = e.v[i], a = primAt(p, 0), z = primAt(p, 1);
     if ((!w0 && !w1) || dist(a, z) < 1e-9) return null;
-    const n = p.k === 'a' ? Math.max(2, Math.ceil(Math.abs(p.sw) / 0.03)) : 1, L: Pt[] = [], R: Pt[] = [];
+    const n = p.k === 'a' ? 2 * Math.ceil(Math.abs(p.sw) / 0.06) : 1, L: Pt[] = [], R: Pt[] = [];
     for (let k = 0; k <= n; k++) { const s = k / n, m = mul(perp(primTangent(p, s)), (w0 + (w1 - w0) * s) / 2), q = primAt(p, s); L.push(add(q, m)); R.push(sub(q, m)); }
     return { L, R, w0, w1, z, t: primTangent(p, 0), len: dist(a, z), flat: p.k === 's' };
   });

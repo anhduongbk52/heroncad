@@ -1,4 +1,5 @@
 /** Khối (block): định nghĩa dùng chung, mỗi lần chèn chỉ giữ vị trí, tỷ lệ, góc và giá trị thuộc tính. */
+import { tr } from './lang';
 import type { AttS, Entity, InsertS, Props, Shape, TextS } from './entities';
 import type { Pt } from './geom';
 import { pt, mul } from './geom';
@@ -62,4 +63,4 @@ export function makeAtts(e: InsertS, val: (tag: string, def: string) => string):
 export const uses = (d: BlockDef, name: string): boolean => d.ents.some(e => e.type === 'insert' && (same(e.def.name, name) || uses(e.def, name)));
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Lý do tên khối không hợp lệ, hoặc null. */
-export const badName = (n: string) => (!n.trim() ? 'Tên khối không được trống.' : /[<>/\\":;?*|=,`]/.test(n) ? 'Tên khối không được chứa < > / \\ " : ; ? * | = , `' : null);
+export const badName = (n: string) => (!n.trim() ? tr('Tên khối không được trống.') : /[<>/\\":;?*|=,`]/.test(n) ? tr('Tên khối không được chứa < > / \\ " : ; ? * | = , `') : null);

@@ -1,4 +1,5 @@
 /** Khung bản vẽ và khung tên: khối có thuộc tính, vẽ theo milimét trên giấy rồi phóng theo tỷ lệ bản vẽ. */
+import { tr } from './lang';
 import { Box, Pt, add, mid, mul, pt, sub } from './geom';
 import { AttS, Entity, InsertS, Shape, TextS, line, metrics, poly } from './entities';
 import { BlockDef, makeAtts } from './blocks';
@@ -17,14 +18,14 @@ const THICK = 'KHUNG_TEN', THIN = 'KHUNG_TEN_MANH', SHEET = 'KHUNG_GIAY';
 const LAYERS: Layer[] = [{ ...mkLayer(THICK), lw: 70 }, { ...mkLayer(THIN), lw: 25 }, { ...mkLayer(SHEET, 8), noPlot: true }];
 
 export interface Field { tag: string; label: string; /** Vị trí trong khung tên, mm, tính từ góc trái dưới. */ x: number; y: number; w: number; h: number; ha: 0 | 1; auto?: boolean }
-const row = (i: number, tag: string, who: string): Field[] => [{ tag, label: who, x: 23.5, y: 38.5 - 7 * i, w: 25, h: 2.5, ha: 0 }, { tag: `NGAY_${tag}`, label: `Ngày (${who.toLowerCase()})`, x: 72.5, y: 38.5 - 7 * i, w: 14, h: 2.5, ha: 1 }];
+const row = (i: number, tag: string, who: string): Field[] => [{ tag, label: who, x: 23.5, y: 38.5 - 7 * i, w: 25, h: 2.5, ha: 0 }, { tag: `NGAY_${tag}`, label: tr`Ngày (${who.toLowerCase()})`, x: 72.5, y: 38.5 - 7 * i, w: 14, h: 2.5, ha: 1 }];
 export const FIELDS: Field[] = [
-  { tag: 'TEN_BAN_VE', label: 'Tên bản vẽ', x: 130, y: 28.5, w: 95, h: 5, ha: 1 }, { tag: 'TEN_BAN_VE_2', label: 'Tên, dòng 2', x: 130, y: 20.5, w: 95, h: 5, ha: 1 },
-  { tag: 'SO_BAN_VE', label: 'Số bản vẽ', x: 106, y: 5, w: 49, h: 5, ha: 1 }, { tag: 'CONG_TY', label: 'Công ty', x: 130, y: 42, w: 95, h: 4, ha: 1 },
-  { tag: 'VAT_LIEU', label: 'Vật liệu', x: 25, y: 5, w: 47, h: 3.5, ha: 1 }, { tag: 'KHOI_LUONG', label: 'Khối lượng', x: 65, y: 5, w: 27, h: 3.5, ha: 1 },
-  { tag: 'LAN_SUA', label: 'Lần sửa', x: 138, y: 5, w: 10.5, h: 3.5, ha: 1 }, { tag: 'TY_LE', label: 'Tỷ lệ', x: 151, y: 5, w: 12.5, h: 3.5, ha: 1, auto: true },
-  { tag: 'KHO_GIAY', label: 'Khổ', x: 163, y: 5, w: 8.5, h: 3.5, ha: 1, auto: true }, { tag: 'TO_SO', label: 'Tờ', x: 174, y: 5, w: 10.5, h: 3.5, ha: 1 },
-  ...row(0, 'THIET_KE', 'Thiết kế'), ...row(1, 'VE', 'Vẽ'), ...row(2, 'KIEM_TRA', 'Kiểm tra'), ...row(3, 'DUYET', 'Duyệt'),
+  { tag: 'TEN_BAN_VE', label: tr('Tên bản vẽ'), x: 130, y: 28.5, w: 95, h: 5, ha: 1 }, { tag: 'TEN_BAN_VE_2', label: tr('Tên, dòng 2'), x: 130, y: 20.5, w: 95, h: 5, ha: 1 },
+  { tag: 'SO_BAN_VE', label: tr('Số bản vẽ'), x: 106, y: 5, w: 49, h: 5, ha: 1 }, { tag: 'CONG_TY', label: tr('Công ty'), x: 130, y: 42, w: 95, h: 4, ha: 1 },
+  { tag: 'VAT_LIEU', label: tr('Vật liệu'), x: 25, y: 5, w: 47, h: 3.5, ha: 1 }, { tag: 'KHOI_LUONG', label: tr('Khối lượng'), x: 65, y: 5, w: 27, h: 3.5, ha: 1 },
+  { tag: 'LAN_SUA', label: tr('Lần sửa'), x: 138, y: 5, w: 10.5, h: 3.5, ha: 1 }, { tag: 'TY_LE', label: tr('Tỷ lệ'), x: 151, y: 5, w: 12.5, h: 3.5, ha: 1, auto: true },
+  { tag: 'KHO_GIAY', label: tr('Khổ'), x: 163, y: 5, w: 8.5, h: 3.5, ha: 1, auto: true }, { tag: 'TO_SO', label: tr('Tờ'), x: 174, y: 5, w: 10.5, h: 3.5, ha: 1 },
+  ...row(0, 'THIET_KE', tr('Thiết kế')), ...row(1, 'VE', tr('Vẽ', 'khung tên')), ...row(2, 'KIEM_TRA', tr('Kiểm tra')), ...row(3, 'DUYET', tr('Duyệt')),
 ];
 
 const size = (paper: string, landscape: boolean) => { const [a, b] = PAPERS[paper]; return landscape ? { w: b, h: a } : { w: a, h: b }; };
@@ -59,9 +60,9 @@ export function frameDef(paper: string, landscape: boolean): BlockDef {
   for (const y of [42, 35, 28, 21]) S(0, y, 80, y);
   for (const x of [22, 50, 65]) S(x, 14, x, H);
   for (const x of [50, 132, 144, 158, 168]) S(x, 0, x, 14);
-  T('Chức danh', 11, 45.5); T('Họ và tên', 36, 45.5); T('Chữ ký', 57.5, 45.5); T('Ngày', 72.5, 45.5);
-  ['Thiết kế', 'Vẽ', 'Kiểm tra', 'Duyệt'].forEach((s, i) => T(s, 1.5, 38.5 - 7 * i, 2.5, 0));
-  for (const [s, x] of [['Vật liệu', 0], ['Khối lượng', 50], ['Số bản vẽ', 80], ['Lần sửa', 132], ['Tỷ lệ', 144], ['Khổ', 158], ['Tờ', 168]] as [string, number][]) T(s, x + 1, 11.7, 2, 0);
+  T(tr('Chức danh'), 11, 45.5); T(tr('Họ và tên'), 36, 45.5); T(tr('Chữ ký'), 57.5, 45.5); T(tr('Ngày'), 72.5, 45.5);
+  [tr('Thiết kế'), tr('Vẽ', 'khung tên'), tr('Kiểm tra'), tr('Duyệt')].forEach((s, i) => T(s, 1.5, 38.5 - 7 * i, 2.5, 0));
+  for (const [s, x] of [[tr('Vật liệu'), 0], [tr('Khối lượng'), 50], [tr('Số bản vẽ'), 80], [tr('Lần sửa'), 132], [tr('Tỷ lệ'), 144], [tr('Khổ'), 158], [tr('Tờ'), 168]] as [string, number][]) T(s, x + 1, 11.7, 2, 0);
   for (const f of FIELDS) put({ type: 'text', p: pt(tx + f.x, ty + f.y), h: f.h, rot: 0, s: '', ha: f.ha, va: 2, st: STYLE, tag: f.tag, prompt: f.label } as TextS, THIN);
   return { name: frameName(paper, landscape), base: pt(0, 0), ents };
 }
@@ -111,7 +112,7 @@ export function* frameCmd(h: Runner, o: FrameOpts): G<void> {
   const def = d.block(frameName(o.paper, o.landscape)) ?? frameDef(o.paper, o.landscape);
   const vals = { ...o.vals, TY_LE: scaleText(fit.scale), KHO_GIAY: o.paper }, mk = (p: Pt) => frameInsert(def, p, k, vals);
   let p: Pt = fit.p;
-  if (o.pick) { const a = yield* askPt('Góc trái dưới của tờ giấy', { preview: q => [mk(q)] }); if (!isPt(a)) return; p = a; }
+  if (o.pick) { const a = yield* askPt(tr('Góc trái dưới của tờ giấy'), { preview: q => [mk(q)] }); if (!isPt(a)) return; p = a; }
   else if (was && Math.abs(was.k - k) < 1e-9 * k) p = pt(was.box.x0, was.box.y0);
   for (const l of LAYERS) d.addLayer(l);
   if (!d.block(def.name)) d.styles.some(s => s.name === STYLE.name) || d.styles.push(STYLE);
@@ -120,6 +121,6 @@ export function* frameCmd(h: Runner, o: FrameOpts): G<void> {
     d.replace(old.id, { ...mk(p), def: d.block(def.name)! });
     if (old.def.name !== def.name) d.removeBlock(old.def.name);
   } else d.add(mk(p), { layer: THICK });
-  h.log(`Khung ${o.paper} ${o.landscape ? 'ngang' : 'đứng'}, tỷ lệ ${vals.TY_LE}.${!o.pick && !fit.fits ? ' Bản vẽ lớn hơn khung: hãy chọn khổ giấy lớn hơn hoặc tỷ lệ nhỏ hơn.' : ''}`, !o.pick && !fit.fits);
-  if (Math.abs(k - 1) > 1e-9 && !old) h.log(`Để chữ kích thước in ra cao 2.5 mm ở tỷ lệ này, đặt DIMTXT = ${Number((2.5 * k).toFixed(4))}.`);
+  h.log(tr`Khung ${o.paper} ${o.landscape ? tr('ngang') : tr('đứng')}, tỷ lệ ${vals.TY_LE}.${!o.pick && !fit.fits ? tr(' Bản vẽ lớn hơn khung: hãy chọn khổ giấy lớn hơn hoặc tỷ lệ nhỏ hơn.') : ''}`, !o.pick && !fit.fits);
+  if (Math.abs(k - 1) > 1e-9 && !old) h.log(tr`Để chữ kích thước in ra cao 2.5 mm ở tỷ lệ này, đặt DIMTXT = ${Number((2.5 * k).toFixed(4))}.`);
 }

@@ -1,4 +1,5 @@
 /** Cấu hình bắt điểm: ký hiệu, hộp thoại và menu nhanh. */
+import { tr } from '../core/lang';
 import { DEFAULT_MODES, SNAP_MODES, SnapMode } from '../core/snap';
 import { el } from './dom';
 
@@ -52,21 +53,21 @@ export function osnapDialog(done: () => void) {
   const on = el('input', { type: 'checkbox', checked: osnap.on }), tip = el('input', { type: 'checkbox', checked: osnap.tip });
   const boxes = SNAP_MODES.map(m => ({ m, c: el('input', { type: 'checkbox', checked: active.has(m.id) }) }));
   const put = (f: (id: SnapMode) => boolean) => boxes.forEach(({ m, c }) => { c.checked = f(m.id); });
-  const demo = el('canvas', { width: 64, height: 64, title: 'Xem trước ký hiệu và vùng bắt' });
+  const demo = el('canvas', { width: 64, height: 64, title: tr('Xem trước ký hiệu và vùng bắt') });
   const range = (label: string, v: number, min: number, max: number) => { const i = el('input', { type: 'range', min: String(min), max: String(max), value: String(v), oninput: () => { o.textContent = i.value; show(); } }), o = el('output', {}, String(v)); return { i, row: el('label', { className: 'range' }, el('span', {}, label), i, o) }; };
-  const aper = range('Vùng bắt (px)', osnap.aper, 5, 30), mark = range('Cỡ ký hiệu (px)', osnap.mark, 3, 14);
+  const aper = range(tr('Vùng bắt (px)'), osnap.aper, 5, 30), mark = range(tr('Cỡ ký hiệu (px)'), osnap.mark, 3, 14);
   function show() {
     const c = demo.getContext('2d')!, s = getComputedStyle(document.documentElement), a = +aper.i.value; c.clearRect(0, 0, 64, 64);
     c.lineWidth = 1; c.strokeStyle = s.getPropertyValue('--mute'); c.beginPath(); c.arc(32, 32, a, 0, 7); c.stroke();
     c.lineWidth = 2; c.strokeStyle = s.getPropertyValue('--accent').trim() || '#f2b84b'; glyph(c, 'end', 32, 32, +mark.i.value);
   }
   const btn = (t: string, f: () => void) => el('button', { type: 'button', onclick: f }, t);
-  const d = el('dialog', { className: 'osnap' }, el('h2', {}, 'Cấu hình bắt điểm'),
-    el('label', { className: 'check' }, on, 'Bật bắt điểm (F3)'),
+  const d = el('dialog', { className: 'osnap' }, el('h2', {}, tr('Cấu hình bắt điểm')),
+    el('label', { className: 'check' }, on, tr('Bật bắt điểm (F3)')),
     el('div', { className: 'modes' }, ...boxes.map(({ m, c }) => el('label', { title: m.hint }, c, sign(m.id), el('span', {}, m.name), el('kbd', {}, m.word)))),
-    el('div', { className: 'quick' }, btn('Chọn hết', () => put(() => true)), btn('Bỏ hết', () => put(() => false)), btn('Mặc định của AutoCAD', () => put(id => DEFAULT_MODES.includes(id)))),
-    el('div', { className: 'look' }, el('div', {}, aper.row, mark.row, el('label', { className: 'check' }, tip, 'Hiện tên kiểu bắt cạnh con trỏ')), demo),
-    el('form', { method: 'dialog' }, el('button', { value: '' }, 'Hủy'), el('button', { value: 'ok', className: 'main' }, 'Đồng ý')));
+    el('div', { className: 'quick' }, btn(tr('Chọn hết'), () => put(() => true)), btn(tr('Bỏ hết'), () => put(() => false)), btn(tr('Mặc định của AutoCAD'), () => put(id => DEFAULT_MODES.includes(id)))),
+    el('div', { className: 'look' }, el('div', {}, aper.row, mark.row, el('label', { className: 'check' }, tip, tr('Hiện tên kiểu bắt cạnh con trỏ'))), demo),
+    el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), el('button', { value: 'ok', className: 'main' }, tr('Đồng ý'))));
   d.onclose = () => {
     d.remove();
     if (d.returnValue === 'ok') { saveOsnap({ on: on.checked, tip: tip.checked, aper: +aper.i.value, mark: +mark.i.value, modes: boxes.filter(b => b.c.checked).map(b => b.m.id) }); done(); }
@@ -81,6 +82,6 @@ export function osnapMenu(box: HTMLElement, o: { once?: (m: SnapMode | 'none') =
     const c = el('input', { type: 'checkbox', checked: active.has(m.id), onchange: () => { saveOsnap({ modes: SNAP_MODES.map(x => x.id).filter(id => (id === m.id ? c.checked : active.has(id))) }); c.blur(); o.changed(); } });
     return el('label', { title: m.hint }, c, sign(m.id), m.name);
   };
-  box.replaceChildren(...SNAP_MODES.map(item), el('hr'), ...(o.once ? [el('button', { type: 'button', onclick: () => { o.close(); o.once!('none'); } }, 'Không bắt điểm', el('kbd', {}, 'NON'))] : []),
-    el('button', { type: 'button', onclick: () => { o.close(); o.open(); } }, 'Cấu hình...', el('kbd', {}, 'OS')));
+  box.replaceChildren(...SNAP_MODES.map(item), el('hr'), ...(o.once ? [el('button', { type: 'button', onclick: () => { o.close(); o.once!('none'); } }, tr('Không bắt điểm'), el('kbd', {}, 'NON'))] : []),
+    el('button', { type: 'button', onclick: () => { o.close(); o.open(); } }, tr('Cấu hình...'), el('kbd', {}, 'OS')));
 }

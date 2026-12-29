@@ -10,18 +10,18 @@ export function bezOf(e: SplineS): BezP[] {
   let out = cache.get(e);
   if (out) return out;
   out = [];
-  const { deg: p, knots: U, c } = e, W = e.w ?? c.map(() => 1), n = c.length;
+  const { deg: p, knots: U, c } = e, W = e.w ?? c.map(() => 1), n = c.length, X = new Float64Array(p + 1), Y = new Float64Array(p + 1), Z = new Float64Array(p + 1);
   for (let k = p; k < n; k++) {
     const u = U[k], v = U[k + 1];
     if (!(v - u > 1e-12 * Math.max(1, Math.abs(v)))) continue;
     const q: Pt[] = [], w: number[] = [];
     for (let j = 0; j <= p; j++) {
-      const d = Array.from({ length: p + 1 }, (_, i) => { const m = k - p + i; return [c[m].x * W[m], c[m].y * W[m], W[m]]; });
+      for (let i = 0; i <= p; i++) { const m = k - p + i; X[i] = c[m].x * W[m]; Y[i] = c[m].y * W[m]; Z[i] = W[m]; }
       for (let r = 1; r <= p; r++) {
         const t = r <= p - j ? u : v;
-        for (let i = p; i >= r; i--) { const m = i + k - p, a = (t - U[m]) / (U[m + p - r + 1] - U[m]); d[i] = d[i].map((x, z) => d[i - 1][z] + (x - d[i - 1][z]) * a); }
+        for (let i = p; i >= r; i--) { const m = i + k - p, a = (t - U[m]) / (U[m + p - r + 1] - U[m]); X[i] = X[i - 1] + (X[i] - X[i - 1]) * a; Y[i] = Y[i - 1] + (Y[i] - Y[i - 1]) * a; Z[i] = Z[i - 1] + (Z[i] - Z[i - 1]) * a; }
       }
-      q.push({ x: d[p][0] / d[p][2], y: d[p][1] / d[p][2] }); w.push(d[p][2]);
+      q.push({ x: X[p] / Z[p], y: Y[p] / Z[p] }); w.push(Z[p]);
     }
     out.push({ k: 'b', c: q, ...(e.w && { w }) });
   }
@@ -35,7 +35,9 @@ export function mkSpline(deg: number, knots: number[], c: Pt[], w?: number[], fi
   if (w && w.every(x => Math.abs(x - w![0]) < 1e-12)) w = undefined;
   const e: SplineS = { type: 'spline', deg, knots, c, closed: false, ...(w && { w }), ...(fit && { fit }) }, b = bezOf(e);
   if (!b.length) return null;
-  return { ...e, closed: c.length > 2 && same(primAt(b[0], 0), primAt(b[b.length - 1], 1)) && (b.length > 1 || deg > 2) };
+  const out = { ...e, closed: c.length > 2 && same(primAt(b[0], 0), primAt(b[b.length - 1], 1)) && (b.length > 1 || deg > 2) };
+  cache.set(out, b);
+  return out;
 }
 
 /** Nối các Bezier liền nhau thành một spline. */

@@ -1,4 +1,5 @@
 /** Hộp thoại in và xuất PDF. */
+import { tr } from '../core/lang';
 import type { Box } from '../core/geom';
 import type { Doc } from '../core/doc';
 import { PAPERS, Plot, PlotOpts, SCALES, plot, plotHtml, scaleText } from '../core/plot';
@@ -21,33 +22,33 @@ export function plotDialog(doc: Doc, viewBox: Box, name: string, pickWindow: () 
     return el('label', {}, el('span', {}, label), s);
   };
   const preview = el('div', { className: 'plot-page' }), info = el('p', { className: 'plot-info' });
-  const custom = el('input', { placeholder: 'ví dụ 1:15', ariaLabel: 'Tỷ lệ tự nhập', value: mem.scale ? scaleText(mem.scale) : '', oninput: () => {
+  const custom = el('input', { placeholder: tr('ví dụ 1:15'), ariaLabel: tr('Tỷ lệ tự nhập'), value: mem.scale ? scaleText(mem.scale) : '', oninput: () => {
     const m = /^\s*(\d+(?:[.,]\d+)?)\s*[:/]\s*(\d+(?:[.,]\d+)?)\s*$/.exec(custom.value), v = m ? +m[1].replace(',', '.') / +m[2].replace(',', '.') : NaN;
-    if (v > 0 && Number.isFinite(v)) { mem.scale = v; custom.setCustomValidity(''); } else custom.setCustomValidity('Nhập dạng 1:15 hoặc 2:1');
+    if (v > 0 && Number.isFinite(v)) { mem.scale = v; custom.setCustomValidity(''); } else custom.setCustomValidity(tr('Nhập dạng 1:15 hoặc 2:1'));
     update();
   } });
   const std = mem.scale === null ? 'fit' : String(SCALES.find(([, v]) => v === mem.scale)?.[1] ?? 'custom');
   custom.hidden = std !== 'custom';
   const margin = el('input', { type: 'number', min: '0', max: '50', step: '1', value: String(mem.margin), oninput: () => { const v = margin.valueAsNumber; if (v >= 0 && v <= 50) mem.margin = v; update(); } });
-  const bPrint = el('button', { type: 'button', onclick: () => run('print') }, 'In...');
-  const bPdf = el('button', { type: 'button', className: 'main', onclick: () => run('pdf') }, 'Xuất PDF');
-  const paper = pick('Khổ giấy', Object.entries(PAPERS).map(([k, [w, h]]) => [k, `${k} (${w} × ${h})`]), mem.paper, v => (mem.paper = v));
-  const turn = pick('Hướng giấy', [['1', 'Ngang'], ['', 'Đứng']], mem.landscape ? '1' : '', v => (mem.landscape = !!v));
-  const ratio = pick('Tỷ lệ', [['fit', 'Vừa khổ giấy'], ...SCALES.map(([l, v]): [string, string] => [String(v), l]), ['custom', 'Tự nhập...']], std, v => {
+  const bPrint = el('button', { type: 'button', onclick: () => run('print') }, tr('In...'));
+  const bPdf = el('button', { type: 'button', className: 'main', onclick: () => run('pdf') }, tr('Xuất PDF'));
+  const paper = pick(tr('Khổ giấy'), Object.entries(PAPERS).map(([k, [w, h]]) => [k, `${k} (${w} × ${h})`]), mem.paper, v => (mem.paper = v));
+  const turn = pick(tr('Hướng giấy'), [['1', tr('Ngang', 'giấy')], ['', tr('Đứng', 'giấy')]], mem.landscape ? '1' : '', v => (mem.landscape = !!v));
+  const ratio = pick(tr('Tỷ lệ'), [['fit', tr('Vừa khổ giấy')], ...SCALES.map(([l, v]): [string, string] => [String(v), l]), ['custom', tr('Tự nhập...')]], std, v => {
     custom.hidden = v !== 'custom'; custom.setCustomValidity('');
     if (v === 'fit') mem.scale = null; else if (v === 'custom') { mem.scale ??= cur?.scale ?? 1; custom.value = scaleText(mem.scale); } else mem.scale = +v;
   });
-  const edge = el('label', {}, el('span', {}, 'Lề (mm)'), margin), own = [paper, turn, ratio, edge];
-  const d = el('dialog', { className: 'plot' }, el('h2', {}, 'In bản vẽ'), el('div', { className: 'plot-body' },
+  const edge = el('label', {}, el('span', {}, tr('Lề (mm)')), margin), own = [paper, turn, ratio, edge];
+  const d = el('dialog', { className: 'plot' }, el('h2', {}, tr('In bản vẽ')), el('div', { className: 'plot-body' },
     el('div', { className: 'plot-form' },
       paper, turn,
-      pick('Vùng in', [...frames.map(({ e, f }): [string, string] => { const v = valuesOf(e); return [key(e.id), `Khung ${f.paper} ${f.scale}${v.SO_BAN_VE || v.TEN_BAN_VE ? ` - ${v.SO_BAN_VE || v.TEN_BAN_VE}` : ''}`]; }), ['all', 'Toàn bộ bản vẽ'], ['view', 'Khung nhìn hiện tại'], ...(mem.picked ? [['window', 'Khung đã chọn'] as [string, string]] : [])], mem.area, v => (mem.area = v as Area)),
-      el('button', { type: 'button', className: 'pick', onclick: () => { d.close(); pickWindow(); } }, 'Chọn khung trên bản vẽ...'),
+      pick(tr('Vùng in'), [...frames.map(({ e, f }): [string, string] => { const v = valuesOf(e); return [key(e.id), tr`Khung ${f.paper} ${f.scale}${v.SO_BAN_VE || v.TEN_BAN_VE ? ` - ${v.SO_BAN_VE || v.TEN_BAN_VE}` : ''}`]; }), ['all', tr('Toàn bộ bản vẽ')], ['view', tr('Khung nhìn hiện tại')], ...(mem.picked ? [['window', tr('Khung đã chọn')] as [string, string]] : [])], mem.area, v => (mem.area = v as Area)),
+      el('button', { type: 'button', className: 'pick', onclick: () => { d.close(); pickWindow(); } }, tr('Chọn khung trên bản vẽ...')),
       ratio, custom, edge,
-      pick('Màu', [['1', 'Đen trắng'], ['', 'Giữ màu']], mem.mono ? '1' : '', v => (mem.mono = !!v))),
+      pick(tr('Màu'), [['1', tr('Đen trắng')], ['', tr('Giữ màu')]], mem.mono ? '1' : '', v => (mem.mono = !!v))),
     el('div', { className: 'plot-preview' }, preview, info)),
-    el('form', { method: 'dialog' }, el('button', {}, 'Đóng'), bPrint, ...(hasDesktop ? [bPdf] : [])));
-  if (!hasDesktop) { bPrint.textContent = 'In / lưu PDF...'; bPrint.className = 'main'; }
+    el('form', { method: 'dialog' }, el('button', {}, tr('Đóng')), bPrint, ...(hasDesktop ? [bPdf] : [])));
+  if (!hasDesktop) { bPrint.textContent = tr('In / lưu PDF...'); bPrint.className = 'main'; }
 
   function update() {
     const fr = inUse()?.f;
@@ -57,14 +58,14 @@ export function plotDialog(doc: Doc, viewBox: Box, name: string, pickWindow: () 
     cur = plot(doc, fr ? { ...mem, paper: fr.paper, landscape: fr.landscape, margin: 0, scale: 1 / fr.k, window: fr.box } : mem);
     const bad = !cur || busy || !custom.validity.valid || !margin.validity.valid;
     bPrint.disabled = bPdf.disabled = bad;
-    if (!cur) { preview.replaceChildren(); info.textContent = 'Bản vẽ chưa có đối tượng nào để in.'; return; }
+    if (!cur) { preview.replaceChildren(); info.textContent = tr('Bản vẽ chưa có đối tượng nào để in.'); return; }
     // Ảnh SVG cách ly khỏi trang, và không đụng id với phần khác
-    const img = el('img', { alt: 'Xem trước trang in', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(cur.svg) });
+    const img = el('img', { alt: tr('Xem trước trang in'), src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(cur.svg) });
     const f = Math.min(500 / cur.w, 420 / cur.h);
     img.width = Math.round(cur.w * f); img.height = Math.round(cur.h * f);
     preview.replaceChildren(img);
     info.classList.toggle('warn', cur.clipped);
-    info.textContent = !custom.validity.valid ? custom.validationMessage : cur.clipped ? `Tỷ lệ ${scaleText(cur.scale)}: bản vẽ lớn hơn vùng in, phần thừa sẽ bị cắt.` : `Tỷ lệ ${scaleText(cur.scale)}, tính 1 đơn vị bản vẽ = 1 mm.`;
+    info.textContent = !custom.validity.valid ? custom.validationMessage : cur.clipped ? tr`Tỷ lệ ${scaleText(cur.scale)}: bản vẽ lớn hơn vùng in, phần thừa sẽ bị cắt.` : tr`Tỷ lệ ${scaleText(cur.scale)}, tính 1 đơn vị bản vẽ = 1 mm.`;
   }
   async function run(mode: 'pdf' | 'print') {
     if (!cur || busy) return;
@@ -72,8 +73,8 @@ export function plotDialog(doc: Doc, viewBox: Box, name: string, pickWindow: () 
     const title = name.replace(/\.dxf$/i, '');
     try {
       const r = await plotOut({ html: plotHtml(cur, title), w: cur.w, h: cur.h, name: title + '.pdf', mode });
-      if (r) { log(mode === 'pdf' ? `Đã xuất ${r.name}, tỷ lệ ${scaleText(cur.scale)}.` : 'Đã gửi bản vẽ tới hộp thoại in.'); d.close(); return; }
-    } catch (e) { info.textContent = `Không in được: ${(e as Error).message}`; info.classList.add('warn'); log(info.textContent, true); }
+      if (r) { log(mode === 'pdf' ? tr`Đã xuất ${r.name}, tỷ lệ ${scaleText(cur.scale)}.` : tr('Đã gửi bản vẽ tới hộp thoại in.')); d.close(); return; }
+    } catch (e) { info.textContent = tr`Không in được: ${(e as Error).message}`; info.classList.add('warn'); log(info.textContent, true); }
     busy = false; bPrint.disabled = bPdf.disabled = false;
   }
   d.onclose = () => d.remove();

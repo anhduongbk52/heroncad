@@ -1,4 +1,5 @@
 /** Dung sai hình học (TOLERANCE): khung ký hiệu sinh từ chuỗi định dạng của AutoCAD. */
+import { tr } from './lang';
 import { scaleW } from './width';
 import { Pt, pt } from './geom';
 import { Entity, InsertS, Shape, metrics, line, poly } from './entities';
@@ -12,22 +13,22 @@ const L = (...n: number[]) => line(pt(n[0], n[1]), pt(n[2], n[3])), C = (x: numb
 const arrow = (x: number): Shape[] => [L(x - 0.35, -0.4, x + 0.35, 0.4), mkHatch([poly([pt(x + 0.35, 0.4), pt(x + 0.02, 0.2), pt(x + 0.2, 0.04)], true).v], 'SOLID', 1, 0)];
 /** Mã chữ trong font gdt của AutoCAD, hình vẽ trong ô vuông cạnh 1 quanh gốc. */
 export const SYMS: { id: string; name: string; g: Shape[] }[] = [
-  { id: 'j', name: 'Vị trí', g: [C(0, 0, 0.3), L(-0.5, 0, 0.5, 0), L(0, -0.5, 0, 0.5)] },
-  { id: 'r', name: 'Đồng tâm', g: [C(0, 0, 0.45), C(0, 0, 0.25)] },
-  { id: 'i', name: 'Đối xứng', g: [L(-0.5, 0, 0.5, 0), L(-0.3, 0.25, 0.3, 0.25), L(-0.3, -0.25, 0.3, -0.25)] },
-  { id: 'f', name: 'Song song', g: [L(-0.35, -0.45, 0.05, 0.45), L(-0.05, -0.45, 0.35, 0.45)] },
-  { id: 'b', name: 'Vuông góc', g: [L(-0.5, -0.4, 0.5, -0.4), L(0, -0.4, 0, 0.45)] },
-  { id: 'a', name: 'Độ nghiêng', g: [L(-0.5, -0.35, 0.5, -0.35), L(-0.5, -0.35, 0.4, 0.35)] },
-  { id: 'g', name: 'Độ trụ', g: [C(0, 0, 0.27), L(-0.5, -0.45, -0.15, 0.45), L(0.15, -0.45, 0.5, 0.45)] },
-  { id: 'c', name: 'Độ phẳng', g: [poly([pt(-0.55, -0.25), pt(0.25, -0.25), pt(0.55, 0.25), pt(-0.25, 0.25)], true)] },
-  { id: 'e', name: 'Độ tròn', g: [C(0, 0, 0.42)] },
-  { id: 'u', name: 'Độ thẳng', g: [L(-0.5, 0, 0.5, 0)] },
-  { id: 'd', name: 'Biên dạng mặt', g: [A(0, -0.25, 0.5), L(-0.5, -0.25, 0.5, -0.25)] },
-  { id: 'k', name: 'Biên dạng đường', g: [A(0, -0.25, 0.5)] },
-  { id: 'h', name: 'Độ đảo', g: arrow(0) },
-  { id: 't', name: 'Độ đảo toàn phần', g: [...arrow(-0.2), ...arrow(0.35), L(-0.55, -0.4, 0, -0.4)] },
+  { id: 'j', name: tr('Vị trí'), g: [C(0, 0, 0.3), L(-0.5, 0, 0.5, 0), L(0, -0.5, 0, 0.5)] },
+  { id: 'r', name: tr('Đồng tâm'), g: [C(0, 0, 0.45), C(0, 0, 0.25)] },
+  { id: 'i', name: tr('Đối xứng'), g: [L(-0.5, 0, 0.5, 0), L(-0.3, 0.25, 0.3, 0.25), L(-0.3, -0.25, 0.3, -0.25)] },
+  { id: 'f', name: tr('Song song', 'tol'), g: [L(-0.35, -0.45, 0.05, 0.45), L(-0.05, -0.45, 0.35, 0.45)] },
+  { id: 'b', name: tr('Vuông góc', 'tol'), g: [L(-0.5, -0.4, 0.5, -0.4), L(0, -0.4, 0, 0.45)] },
+  { id: 'a', name: tr('Độ nghiêng'), g: [L(-0.5, -0.35, 0.5, -0.35), L(-0.5, -0.35, 0.4, 0.35)] },
+  { id: 'g', name: tr('Độ trụ'), g: [C(0, 0, 0.27), L(-0.5, -0.45, -0.15, 0.45), L(0.15, -0.45, 0.5, 0.45)] },
+  { id: 'c', name: tr('Độ phẳng'), g: [poly([pt(-0.55, -0.25), pt(0.25, -0.25), pt(0.55, 0.25), pt(-0.25, 0.25)], true)] },
+  { id: 'e', name: tr('Độ tròn'), g: [C(0, 0, 0.42)] },
+  { id: 'u', name: tr('Độ thẳng'), g: [L(-0.5, 0, 0.5, 0)] },
+  { id: 'd', name: tr('Biên dạng mặt'), g: [A(0, -0.25, 0.5), L(-0.5, -0.25, 0.5, -0.25)] },
+  { id: 'k', name: tr('Biên dạng đường'), g: [A(0, -0.25, 0.5)] },
+  { id: 'h', name: tr('Độ đảo'), g: arrow(0) },
+  { id: 't', name: tr('Độ đảo toàn phần'), g: [...arrow(-0.2), ...arrow(0.35), L(-0.55, -0.4, 0, -0.4)] },
 ];
-export const MATS: [string, string][] = [['', 'Không'], ['m', 'M: vật liệu tối đa'], ['l', 'L: vật liệu tối thiểu'], ['s', 'S: bất kể kích thước']];
+export const MATS: [string, string][] = [['', tr('Không')], ['m', tr('M: vật liệu tối đa')], ['l', tr('L: vật liệu tối thiểu')], ['s', tr('S: bất kể kích thước')]];
 export interface TolCell { dia?: boolean; v: string; m: string }
 /** cells: dung sai 1, dung sai 2, chuẩn 1, 2, 3. */
 export interface TolRow { sym: string; cells: TolCell[] }
@@ -94,6 +95,6 @@ export function* tolCmd(h: Runner, s: string, edit?: number): G<void> {
     return;
   }
   const def = tolBlock(d, s, h.mem.dimH), mk = (p: Pt): InsertS => ({ type: 'insert', def, p, sx: 1, sy: 1, rot: 0 });
-  const p = yield* askPt('Vị trí khung dung sai', { preview: q => [mk(q)] });
+  const p = yield* askPt(tr('Vị trí khung dung sai'), { preview: q => [mk(q)] });
   if (isPt(p)) d.add(mk(p));
 }

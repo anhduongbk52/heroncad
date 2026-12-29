@@ -1,4 +1,5 @@
 /** Bộ nhớ tạm và phiên sửa khối: chuyển đối tượng giữa các bản vẽ kèm layer, kiểu nét, khối, kiểu chữ. */
+import { tr } from './lang';
 import { Pt, pt, sub } from './geom';
 import { Entity, InsertS, Shape } from './entities';
 import { BlockDef, makeAtts, uses } from './blocks';
@@ -48,9 +49,9 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const put = (es: Entity[], v: Pt) => { h.sel = new Set(es.map(e => h.doc.add(O.transform(e as Shape, O.translate(v)), { layer: e.layer, color: e.color, ltype: e.ltype }))); h.log(`Đã dán ${es.length} đối tượng.`); };
+  const put = (es: Entity[], v: Pt) => { h.sel = new Set(es.map(e => h.doc.add(O.transform(e as Shape, O.translate(v)), { layer: e.layer, color: e.color, ltype: e.ltype }))); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
-  const a = yield* askPt(mode === 'block' ? 'Điểm chèn khối' : 'Điểm dán', { preview: q => (c.es.length > 400 ? [] : c.es.map(e => O.transform(e as Shape, O.translate(sub(q, c.base))))) });
+  const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => (c.es.length > 400 ? [] : c.es.map(e => O.transform(e as Shape, O.translate(sub(q, c.base))))) });
   if (!isPt(a)) return;
   const es = bring(h.doc, c);
   if (mode === 'at') return put(es, sub(a, c.base));
@@ -58,7 +59,7 @@ export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
   do name = 'A$C' + Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0'); while (h.doc.block(name));
   const def: BlockDef = { name, base: c.base, ents: es.map((e, i) => ({ ...e, id: i + 1 })) }, ins: InsertS = { type: 'insert', def, p: a, sx: 1, sy: 1, rot: 0 };
   h.sel = new Set([h.doc.add({ ...ins, att: makeAtts(ins, (_, v) => v) })]);
-  h.log(`Đã dán thành khối ${name}.`);
+  h.log(tr`Đã dán thành khối ${name}.`);
 }
 
 // ---------- Sửa khối ----------
@@ -76,7 +77,7 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
 /** Ghi bản vẽ tạm trở lại khối; cả thao tác là một bước hoàn tác. Trả về lý do nếu không được. */
 export function saveBlock(d: Doc, t: Doc, name: string): string | null {
   const def: BlockDef = { name, base: pt(0, 0), ents: t.list() };
-  if (uses(def, name)) return 'Khối không thể chứa chính nó.';
+  if (uses(def, name)) return tr('Khối không thể chứa chính nó.');
   d.begin();
   for (const l of t.layers) { const o = d.layers.find(x => x.name === l.name); if (!o) d.addLayer(l); else if (JSON.stringify(o) !== JSON.stringify(l)) d.updateLayer(l.name, l); }
   for (const b of t.blocks) if (d.block(b.name) !== b) d.defineBlock(b);

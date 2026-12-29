@@ -1,4 +1,5 @@
 /** Nhập số cạnh con trỏ: mỗi yêu cầu điểm có một hoặc hai ô, ô đã nhập sẽ khóa con trỏ theo giá trị đó. */
+import { tr } from './lang';
 import { Pt, add, ang, dist, norm, polar, pt, sub } from './geom';
 import type { Req } from './runner';
 
@@ -7,7 +8,7 @@ export type Vals = [number | undefined, number | undefined];
 type Mode = 'num' | 'turn' | 'polar' | 'rect' | 'abs';
 const deg = Math.PI / 180;
 const modeOf = (r: PointReq): Mode => (r.num ? (r.turn ? 'turn' : 'num') : r.rect ? 'rect' : r.base ? 'polar' : 'abs');
-const LABELS: Record<Mode, string[]> = { num: ['Giá trị'], turn: ['Góc °'], polar: ['Dài', 'Góc °'], rect: ['Rộng', 'Cao'], abs: ['X', 'Y'] };
+const LABELS: Record<Mode, string[]> = { num: [tr('Giá trị')], turn: [tr('Góc °')], polar: [tr('Dài'), tr('Góc °')], rect: [tr('Rộng'), tr('Cao')], abs: ['X', 'Y'] };
 
 /** Vectơ d nhìn theo trục xoay a. */
 const turn = (d: Pt, a: number) => pt(d.x * Math.cos(a) + d.y * Math.sin(a), d.y * Math.cos(a) - d.x * Math.sin(a));

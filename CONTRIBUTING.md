@@ -17,7 +17,7 @@ Cần Node.js 20 trở lên. Đọc và ghi DWG cần thêm AutoCAD hoặc ODA F
 - Lệnh mới nên có nút trên Ribbon (`src/ui/ribbon.ts`) và biểu tượng (`src/ui/icons.ts`).
 - File DXF ghi ra phải mở được trong AutoCAD, không lỗi AUDIT.
 - Không để mất dữ liệu: nội dung nào không đọc được phải báo cho người dùng, và không tự ghi đè file gốc.
-- Giao diện và chú thích viết bằng tiếng Việt.
+- Chú thích và câu hiện ra cho người dùng viết bằng tiếng Việt trong mã, bọc bằng `tr('...')` hoặc `` tr`... ${x}` ``, rồi thêm bản tiếng Anh vào `src/core/en.ts` (hoặc `electron/en.json`). Test sẽ báo câu nào còn thiếu.
 
 ## Không chép mã GPL
 

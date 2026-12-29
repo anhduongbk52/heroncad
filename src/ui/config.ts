@@ -1,4 +1,5 @@
 /** Cấu hình người dùng (lệnh OPTIONS), nhớ giữa các lần mở. */
+import { tr } from '../core/lang';
 export interface Cfg {
   /** Độ dài tay dấu thập, % bề rộng khung vẽ; 100 là kín màn hình. */ cursor: number;
   /** Nửa cạnh ô chọn, pixel; cũng là vùng bấm trúng. */ pickbox: number;
@@ -47,6 +48,6 @@ export function saveCfg(p: Partial<Cfg>) {
 }
 /** Biến hệ thống gõ được ở dòng lệnh, cùng tên với AutoCAD. */
 export const VARS: [string, NumKey | 'pickAdd' | 'dblEdit' | 'grips' | 'backup', string][] = [
-  ['CURSORSIZE', 'cursor', 'Cỡ dấu thập (%)'], ['PICKBOX', 'pickbox', 'Cỡ ô chọn'], ['GRIPSIZE', 'grip', 'Cỡ điểm nắm'], ['GRIPS', 'grips', 'Hiện điểm nắm (0, 1)'], ['GRIPOBJLIMIT', 'gripMax', 'Số đối tượng tối đa còn hiện điểm nắm'],
-  ['POLARANG', 'polar', 'Bước dò góc (độ)'], ['ZOOMFACTOR', 'wheel', 'Tốc độ lăn chuột'], ['SAVETIME', 'saveMin', 'Tự lưu sau mỗi (phút), 0 là tắt'], ['PICKADD', 'pickAdd', 'Bấm thêm vào phần đang chọn (0, 1)'], ['DBLCLKEDIT', 'dblEdit', 'Bấm đúp để sửa (0, 1)'], ['ISAVEBAK', 'backup', 'Giữ bản .bak khi lưu (0, 1)'],
+  ['CURSORSIZE', 'cursor', tr('Cỡ dấu thập (%)')], ['PICKBOX', 'pickbox', tr('Cỡ ô chọn')], ['GRIPSIZE', 'grip', tr('Cỡ điểm nắm')], ['GRIPS', 'grips', tr('Hiện điểm nắm (0, 1)')], ['GRIPOBJLIMIT', 'gripMax', tr('Số đối tượng tối đa còn hiện điểm nắm')],
+  ['POLARANG', 'polar', tr('Bước dò góc (độ)')], ['ZOOMFACTOR', 'wheel', tr('Tốc độ lăn chuột')], ['SAVETIME', 'saveMin', tr('Tự lưu sau mỗi (phút), 0 là tắt')], ['PICKADD', 'pickAdd', tr('Bấm thêm vào phần đang chọn (0, 1)')], ['DBLCLKEDIT', 'dblEdit', tr('Bấm đúp để sửa (0, 1)')], ['ISAVEBAK', 'backup', tr('Giữ bản .bak khi lưu (0, 1)')],
 ];

@@ -1,4 +1,5 @@
 /** Đọc và ghi DXF (ghi định dạng AutoCAD 2004, AC1018). */
+import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
 import { intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
 import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, xline, dimGeo, line, rays, poly } from './entities';
@@ -56,7 +57,7 @@ function decodeBinary(buf: ArrayBuffer): string {
       if (c === 0 && v === 'EOF') break;
     }
   } catch (e) {
-    if (e instanceof RangeError) throw new Error('File DXF nhị phân bị cụt hoặc hỏng.');
+    if (e instanceof RangeError) throw new Error(tr('File DXF nhị phân bị cụt hoặc hỏng.'));
     throw e;
   }
   return out.join('\n') + '\n';
@@ -80,6 +81,7 @@ export function plainMtext(s: string): string {
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (ch === '{' || ch === '}') continue;
+    if (ch === '^' && 'IJM '.includes(s[i + 1] ?? '-')) { o += { I: '    ', J: '\n', M: '', ' ': '^' }[s[++i]]; continue; } // ký tự điều khiển: tab, xuống dòng
     if (ch !== '\\') { o += ch; continue; }
     const n = s[++i];
     if (n === 'P' || n === 'X') o += '\n';
@@ -97,30 +99,61 @@ const finite = (o: object): boolean => Object.entries(o).every(([k, v]) => k ===
 
 export interface ImportResult { doc: Doc; skipped: Record<string, number>; converted: Record<string, number> }
 
+/** Vị trí từng cặp mã nhóm và giá trị trong file. */
+function lines(text: string) {
+  let cap = Math.max(1024, text.length >> 4), n = 0, code = new Int32Array(cap), from = new Int32Array(cap), to = new Int32Array(cap);
+  const L = text.length;
+  const next = (i: number) => { while (i < L) { const c = text.charCodeAt(i); if (c === 10 || c === 13) break; i++; } return i; };
+  const skip = (i: number) => (text.charCodeAt(i) === 13 && text.charCodeAt(i + 1) === 10 ? i + 2 : i + 1);
+  for (let i = 0; i < L;) {
+    const e = next(i);
+    if (e >= L) { if (Number.isNaN(parseInt(text.slice(i, e), 10)) && text.slice(i, e).trim()) throw new Error(tr`File DXF hỏng tại dòng ${2 * n + 1}.`); break; }
+    const a = skip(e), z = next(a), v = parseInt(text.slice(i, e), 10);
+    if (Number.isNaN(v)) { if (!text.slice(i, e).trim() && !text.slice(a).trim()) break; throw new Error(tr`File DXF hỏng tại dòng ${2 * n + 1}.`); }
+    if (n === cap) { cap *= 2; const grow = (o: Int32Array) => { const x = new Int32Array(cap); x.set(o); return x as typeof code; }; code = grow(code); from = grow(from); to = grow(to); }
+    code[n] = v; from[n] = a; to[n++] = z;
+    i = z < L ? skip(z) : L;
+  }
+  return { n, code, from, to };
+}
+/** Bản ghi trỏ vào file gốc. Dừng trước "Embedded Object": phần đó dùng lại các mã 10, 11... với nghĩa khác. */
+class Span implements Rec {
+  sub: Rec[] = [];
+  constructor(public type: string, private text: string, private code: Int32Array, private from: Int32Array, private to: Int32Array, private a: number, private z: number) {
+    for (let i = a; i < z; i++) if (code[i] === 101 && text.startsWith('Embedded', from[i])) { this.z = i; break; }
+  }
+  first(c: number): string | undefined { for (let i = this.a; i < this.z; i++) if (this.code[i] === c) return this.text.slice(this.from[i], this.to[i]); return undefined; }
+  private all?: Pair[];
+  /** Bỏ bản đã tách, khi đã dùng xong bản ghi. */
+  drop() { this.all = undefined; this.sub.forEach(r => (r as Span).drop?.()); }
+  get c(): Pair[] { if (this.all) return this.all; const out: Pair[] = (this.all = []); for (let i = this.a; i < this.z; i++) out.push([this.code[i], this.text.slice(this.from[i], this.to[i])]); return out; }
+}
+
 export function readDxf(text: string): ImportResult {
-  const ls = text.split(/\r\n|\r|\n/), ps: Pair[] = [];
-  for (let i = 0; i + 1 < ls.length; i += 2) { const c = parseInt(ls[i], 10); if (Number.isNaN(c)) { if (!ls[i].trim() && i + 2 >= ls.length) break; throw new Error(`File DXF hỏng tại dòng ${i + 1}.`); } ps.push([c, ls[i + 1]]); }
-  if (!ps.some(([c, v]) => c === 0 && v.trim() === 'SECTION')) throw new Error('Đây không phải file DXF.');
-  const S = (r: Rec, c: number, d = '') => r.c.find(p => p[0] === c)?.[1] ?? d;
+  const { n: total, code, from, to } = lines(text), at = (i: number) => text.slice(from[i], to[i]);
+  const S = (r: Rec, c: number, d = '') => (r instanceof Span ? r.first(c) : r.c.find(p => p[0] === c)?.[1]) ?? d;
   const N = (r: Rec, c: number, d = 0) => { const v = parseFloat(S(r, c)); return Number.isFinite(v) ? v : d; };
-  const has = (r: Rec, c: number) => r.c.some(p => p[0] === c);
+  const has = (r: Rec, c: number) => (r instanceof Span ? r.first(c) !== undefined : r.c.some(p => p[0] === c));
   const P = (r: Rec, c: number) => pt(N(r, c), N(r, c + 10));
 
-  // Chia thành section -> bản ghi
-  const secs: Record<string, Rec[]> = {}, header: Record<string, string> = {};
-  for (let i = 0; i < ps.length; i++) {
-    if (ps[i][0] !== 0 || ps[i][1].trim() !== 'SECTION') continue;
-    const name = ps[i + 1]?.[1].trim() ?? '', recs: Rec[] = [];
+  // Chia thành section -> bản ghi; nội dung bản ghi chỉ được tách ra khi cần để file lớn không ngốn bộ nhớ
+  const secs: Record<string, Rec[]> = {}, header: Record<string, string> = {}, is = (i: number, t: string) => code[i] === 0 && at(i).trim() === t;
+  let found = false;
+  for (let i = 0; i < total; i++) {
+    if (!is(i, 'SECTION')) continue;
+    found = true;
+    const name = i + 1 < total ? at(i + 1).trim() : '', recs: Rec[] = [];
     i += 2;
-    let v = '';
-    for (; i < ps.length && !(ps[i][0] === 0 && ps[i][1].trim() === 'ENDSEC'); i++) {
-      const [c, t] = ps[i];
-      if (name === 'HEADER') { if (c === 9) v = t.trim(); else header[v] ??= t.trim(); }
-      else if (c === 0) recs.push({ type: t.trim(), c: [], sub: [] });
-      else recs[recs.length - 1]?.c.push([c, t]);
+    let v = '', head = -1;
+    const close = () => { if (head >= 0) recs.push(new Span(at(head).trim(), text, code, from, to, head + 1, i)); };
+    for (; i < total; i++) {
+      if (name === 'HEADER') { if (is(i, 'ENDSEC')) break; if (code[i] === 9) v = at(i).trim(); else header[v] ??= at(i).trim(); }
+      else if (code[i] === 0) { close(); head = -1; if (is(i, 'ENDSEC')) break; head = i; }
     }
+    close();
     secs[name] = recs;
   }
+  if (!found) throw new Error(tr('Đây không phải file DXF.'));
   // POLYLINE/INSERT kèm các bản ghi con tới SEQEND
   const nest = (rs: Rec[]) => {
     const out: Rec[] = [];
@@ -178,13 +211,14 @@ export function readDxf(text: string): ImportResult {
   let count = 0;
   type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; depth: number; sink?: Entity[] };
   const emit = (r: Rec, s: Shape, ctx: Ctx) => {
-    if (++count > MAX) throw new Error(`Bản vẽ vượt quá ${MAX.toLocaleString('vi')} đối tượng.`);
+    if (++count > MAX) throw new Error(tr`Bản vẽ vượt quá ${MAX.toLocaleString(locale)} đối tượng.`);
     if (N(r, 230, 1) < 0 && !['line', 'ellipse', 'point', 'dim', 'spline', 'xline'].includes(s.type)) s = O.transform(s, O.scaling(pt(0, 0), -1, 1));
     if (ctx.m) s = O.transform(s, ctx.m);
-    if (!finite(s)) { note(skipped, r.type + ' (tọa độ hỏng)'); return; }
+    if (!finite(s)) { note(skipped, r.type + tr(' (tọa độ hỏng)')); return; }
     const p = propsOf(r, ctx);
     if (ctx.sink) ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); else doc.add(s, p);
   };
+  const layerAt = new Map<string, string>();
   const propsOf = (r: Rec, ctx: Ctx): Props => {
     let layer = uni(S(r, 8, '0')).trim() || '0';
     if (layer === '0' && ctx.layer) layer = ctx.layer;
@@ -193,8 +227,9 @@ export function readDxf(text: string): ImportResult {
     if (color === 0 && !(ctx.sink && !ctx.m)) color = ctx.color;
     if (ltype === 'BYBLOCK' && !(ctx.sink && !ctx.m)) ltype = ctx.ltype;
     if (ltype === 'BYLAYER') ltype = undefined;
-    const known = doc.layers.find(l => l.name.toLowerCase() === layer.toLowerCase());
-    if (known) layer = known.name; else doc.addLayer(mkLayer(layer));
+    let known = layerAt.get(layer);
+    if (!known) { known = doc.layers.find(l => l.name.toLowerCase() === layer.toLowerCase())?.name; if (!known) { known = layer; doc.addLayer(mkLayer(layer)); } layerAt.set(layer, known); }
+    layer = known;
     return { layer, color, ltype };
   };
   const textOf = (r: Rec): TextS => {
@@ -203,12 +238,12 @@ export function readDxf(text: string): ImportResult {
   };
   const conv = (r: Rec, ctx: Ctx): void => {
     if (N(r, 67)) return note(skipped, 'Layout (paper space)');
-    if (N(r, 60)) return note(skipped, 'Đối tượng ẩn');
+    if (N(r, 60)) return note(skipped, tr('Đối tượng ẩn'));
     switch (r.type) {
       case 'LINE': return emit(r, line(P(r, 10), P(r, 11)), ctx);
       case 'POINT': return emit(r, { type: 'point', p: P(r, 10) }, ctx);
-      case 'CIRCLE': return N(r, 40) > 0 ? emit(r, { type: 'circle', c: P(r, 10), r: N(r, 40) }, ctx) : note(skipped, 'CIRCLE bán kính 0');
-      case 'ARC': return N(r, 40) > 0 ? emit(r, { type: 'arc', c: P(r, 10), r: N(r, 40), a0: norm(N(r, 50) / R), a1: norm(N(r, 51) / R) }, ctx) : note(skipped, 'ARC bán kính 0');
+      case 'CIRCLE': return N(r, 40) > 0 ? emit(r, { type: 'circle', c: P(r, 10), r: N(r, 40) }, ctx) : note(skipped, tr('CIRCLE bán kính 0'));
+      case 'ARC': return N(r, 40) > 0 ? emit(r, { type: 'arc', c: P(r, 10), r: N(r, 40), a0: norm(N(r, 50) / R), a1: norm(N(r, 51) / R) }, ctx) : note(skipped, tr('ARC bán kính 0'));
       case 'ELLIPSE': {
         let a0 = N(r, 41), a1 = N(r, 42, TAU);
         if (N(r, 230, 1) < 0) [a0, a1] = [-a1, -a0];
@@ -222,7 +257,7 @@ export function readDxf(text: string): ImportResult {
       }
       case 'POLYLINE': {
         const f = N(r, 70);
-        if (f & (16 | 64)) return note(skipped, 'Lưới 3D');
+        if (f & (16 | 64)) return note(skipped, tr('Lưới 3D'));
         const v = r.sub.filter(x => x.type === 'VERTEX' && !(N(x, 70) & 16)).map(x => ({ ...P(x, 10), b: N(x, 42), ...wid(N(x, 40, N(r, 40)), N(x, 41, N(r, 41))) }));
         return v.length > 1 ? emit(r, { type: 'poly', closed: !!(f & 1), v }, ctx) : note(skipped, r.type);
       }
@@ -233,7 +268,7 @@ export function readDxf(text: string): ImportResult {
         // Mã định dạng đứng trước chữ đầu tiên áp cho cả đoạn; đổi giữa chừng thì chỉ giữ được mã đầu
         const st = styleOf(r), lead = /^(?:\{|\\[ACcHQTWfFp][^;]*;|\\[LlOoKk])*/.exec(raw)![0], first = (c: string) => new RegExp(`\\\\${c}[^;]*;`).exec(lead)?.[0];
         const ff = first('[fF]'), num = (c: string, d: number) => { const v = parseFloat(first(c)?.slice(2) ?? ''); return Number.isFinite(v) ? v : d; };
-        if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, 'MTEXT nhiều font → một font');
+        if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, tr('MTEXT nhiều font → một font'));
         const at = N(r, 71, 1) - 1, d = P(r, 11);
         return emit(r, { type: 'text', p: P(r, 10), h: N(r, 40, 2.5) || 2.5, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, num('W', st?.wf ?? 1), num('Q', st?.ob ?? 0), ff && uni(ff)) }, ctx);
       }
@@ -241,7 +276,7 @@ export function readDxf(text: string): ImportResult {
         const v = [P(r, 10), P(r, 11), P(r, 13), P(r, 12)].filter((q, i, l) => dist(q, l[(i + 1) % 4]) > 1e-9);
         return v.length > 2 ? emit(r, mkHatch([poly(v, true).v], 'SOLID', 1, 0), ctx) : undefined;
       }
-      case 'XLINE': case 'RAY': { const u = P(r, 11); return dist(u, pt(0, 0)) > 1e-9 ? emit(r, xline(P(r, 10), u, r.type === 'RAY'), ctx) : note(skipped, r.type + ' vuông góc mặt vẽ'); }
+      case 'XLINE': case 'RAY': { const u = P(r, 11); return dist(u, pt(0, 0)) > 1e-9 ? emit(r, xline(P(r, 10), u, r.type === 'RAY'), ctx) : note(skipped, r.type + tr(' vuông góc mặt vẽ')); }
       case 'SPLINE': {
         const nums = (c: number) => r.c.filter(p => p[0] === c).map(p => parseFloat(p[1])), pts = (c: number) => { const y = nums(c + 10); return nums(c).map((x, i) => pt(x, y[i] ?? 0)); };
         const ws = nums(41), fit = pts(11), shut = !!(N(r, 70) & 1);
@@ -256,7 +291,7 @@ export function readDxf(text: string): ImportResult {
         if (own) return emit(r, own, ctx);
         // Dữ liệu nút không chuẩn: đổi thành đa tuyến
         const v = spline(r);
-        if (!v) return note(skipped, r.type); note(converted, 'SPLINE → đa tuyến'); return emit(r, poly(v, !!(N(r, 70) & 1)), ctx);
+        if (!v) return note(skipped, r.type); note(converted, tr('SPLINE → đa tuyến')); return emit(r, poly(v, !!(N(r, 70) & 1)), ctx);
       }
       case 'HATCH': { const e = hatch(r); return e ? emit(r, e, ctx) : note(skipped, r.type); }
       case 'ATTDEF': return emit(r, { ...textOf(r), tag: tagOf(r), prompt: ctl(S(r, 3)) || undefined, ...(N(r, 70) & 1 && { hid: true }) }, ctx);
@@ -271,7 +306,7 @@ export function readDxf(text: string): ImportResult {
   };
   const into = (name: string, m: O.Mat, r: Rec, ctx: Ctx) => {
     const b = blocks.get(name.trim().toUpperCase());
-    if (!b || ctx.depth > 16) return note(skipped, r.type + ' (thiếu block)');
+    if (!b || ctx.depth > 16) return note(skipped, r.type + tr(' (thiếu block)'));
     const p = propsOf(r, ctx), full = O.compose(m, O.translate(mul(b.base, -1)));
     const c: Ctx = { m: ctx.m ? O.compose(ctx.m, full) : full, layer: p.layer, color: p.color, ltype: p.ltype, depth: ctx.depth + 1, sink: ctx.sink };
     for (const x of b.recs) if (x.type !== 'ATTDEF') conv(x, c);
@@ -292,7 +327,7 @@ export function readDxf(text: string): ImportResult {
   };
   const insert = (r: Rec, ctx: Ctx) => {
     const def = defOf(S(r, 2));
-    if (!def) return note(skipped, blocks.get(S(r, 2).trim().toUpperCase())?.xref ? 'Bản vẽ tham chiếu (xref)' : 'INSERT (thiếu khối)');
+    if (!def) return note(skipped, blocks.get(S(r, 2).trim().toUpperCase())?.xref ? tr('Bản vẽ tham chiếu (xref)') : tr('INSERT (thiếu khối)'));
     const nc = Math.min(1000, Math.max(1, N(r, 70, 1))), nr = Math.min(1000, Math.max(1, N(r, 71, 1))), rot = norm(N(r, 50) / R), o = P(r, 10);
     const mir = N(r, 230, 1) < 0 ? O.scaling(pt(0, 0), -1, 1) : null;
     // Thuộc tính nằm sẵn trong tọa độ bản vẽ
@@ -371,7 +406,7 @@ export function readDxf(text: string): ImportResult {
     // Giá trị ghi đè kiểu kích thước nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị
     const own = (code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
     const ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), k = own(40), size = own(41), z = size !== undefined ? parseFloat(size) * (k !== undefined ? parseFloat(k) || 1 : (ds?.k ?? 1)) : ds?.asz ?? 2.5;
-    note(converted, 'Đường dẫn → nét và chữ rời');
+    note(converted, tr('Đường dẫn → nét và chữ rời'));
     callout(r, ps, N(r, 71, 1) ? z : 0, blockAt.get((own(341) ?? ds?.tip ?? '').toUpperCase()) ?? '', N(r, 72) === 1, ctx);
   };
   /** MULTILEADER: nét dẫn và chữ nằm trong khối CONTEXT_DATA, mã nhóm có nghĩa tùy theo ngoặc đang mở. */
@@ -395,13 +430,13 @@ export function readDxf(text: string): ImportResult {
     const q: Rec = { type: r.type, c: top, sub: [] }, i = r.c.findIndex(p => p[0] === 301), rest: Rec = { type: r.type, c: r.c.slice(i + 1), sub: [] };
     const kind = N(rest, 170, 1), raw = S(q, 304);
     if (!lines.some(l => l.length > 1) && !raw) return note(skipped, r.type);
-    note(converted, 'Đường dẫn → nét và chữ rời');
+    note(converted, tr('Đường dẫn → nét và chữ rời'));
     if (kind) for (const l of lines) callout(r, l, N(q, 140, 2.5), blockAt.get(S(rest, 342).trim().toUpperCase()) ?? '', kind === 2, ctx);
     if (N(q, 290) && plainMtext(raw).trim()) {
       const st = byHandle.get(S(q, 340).trim().toUpperCase()) ?? texts.get('STANDARD'), ha = Math.max(0, Math.min(2, N(q, 171, 1) - 1)) as 0 | 1 | 2;
       emit(r, { type: 'text', p: P(q, 12), h: N(q, 41, 2.5) || 2.5, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: plainMtext(raw), ha, va: 3, ...look(st, st?.wf ?? 1, st?.ob ?? 0) }, ctx);
     }
-    if (N(q, 296)) note(skipped, 'Ký hiệu trong MULTILEADER');
+    if (N(q, 296)) note(skipped, tr('Ký hiệu trong MULTILEADER'));
   };
   /** Bảng của AutoCAD kèm sẵn hình vẽ trong một khối ẩn danh. */
   const tables = new Map<string, BlockDef>();
@@ -409,7 +444,7 @@ export function readDxf(text: string): ImportResult {
     const n = S(r, 2), own = defOf(n), d = P(r, 11);
     if (!own) return note(skipped, r.type);
     if (!tables.has(n)) { let i = tables.size + 1; while (blocks.has(`BANG_ACAD_${i}`)) i++; tables.set(n, { ...own, name: `BANG_ACAD_${i}` }); }
-    note(converted, 'Bảng AutoCAD → khối');
+    note(converted, tr('Bảng AutoCAD → khối'));
     emit(r, { type: 'insert', def: tables.get(n)!, p: P(r, 10), sx: 1, sy: 1, rot: dist(d, pt(0, 0)) > 1e-9 ? norm(ang(d)) : 0 }, ctx);
   };
   const tols = new Map<string, BlockDef>();
@@ -421,7 +456,9 @@ export function readDxf(text: string): ImportResult {
   };
   const dimension = (r: Rec, ctx: Ctx) => {
     const t = N(r, 70) & 7, ds = styles.get(uni(S(r, 3)).trim().toUpperCase()) ?? { h: 2.5, dec: 2, tx: '' }, st = byHandle.get(ds.tx.toUpperCase()) ?? texts.get('STANDARD');
-    const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: ds.h, dec: ds.dec, ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
+    // Cỡ chữ thật nằm trong hình vẽ sẵn: kiểu annotative hoặc kích thước có thiết lập riêng không theo DIMSTYLE
+    const drawn = blocks.get(S(r, 2).trim().toUpperCase())?.recs.find(x => x.type === 'MTEXT' || x.type === 'TEXT'), th = drawn && N(drawn, 40) > 0 && !/\\H/.test(S(drawn, 1)) ? N(drawn, 40) : ds.h;
+    const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: th, dec: ds.dec, ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
     // Bản vẽ gốc trong hệ trục lật thì dùng hình vẽ sẵn của kích thước
     if (N(r, 230, 1) > 0) {
       if (t === 0 || t === 1) return emit(r, { ...base, kind: t ? 'aligned' : 'linear', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), rot: t ? 0 : norm(N(r, 50) / R) }, ctx);
@@ -442,7 +479,7 @@ export function readDxf(text: string): ImportResult {
       }
     }
     if (!S(r, 2)) return note(skipped, 'DIMENSION');
-    note(converted, 'Kích thước → đối tượng rời');
+    note(converted, tr('Kích thước → đối tượng rời'));
     into(S(r, 2), O.translate(pt(0, 0)), r, ctx);
   };
   const spline = (r: Rec): Pt[] | null => {
@@ -467,7 +504,7 @@ export function readDxf(text: string): ImportResult {
     if (!keys.size || !rs.some(r => keys.has(hd(r)))) return rs;
     return rs.map((r, i) => ({ r, i, k: keys.get(hd(r)) ?? hex(hd(r)) })).sort((a, b) => a.k - b.k || a.i - b.i).map(o => o.r);
   };
-  for (const r of ordered(nest(secs.ENTITIES ?? []))) conv(r, { m: null, depth: 0 });
+  for (const r of ordered(nest(secs.ENTITIES ?? []))) { conv(r, { m: null, depth: 0 }); (r as Span).drop?.(); }
   // Khối có sẵn nhưng chưa chèn ở đâu vẫn được giữ
   for (const [k, b] of blocks) if (!k.startsWith('*') && !b.xref) { const d = defOf(k); if (d && !doc.block(d.name)) doc.defineBlock(d); }
   const cur = uni(header.$CLAYER ?? '0');

@@ -61,7 +61,11 @@ export const ellAt = (e: { c: Pt; mj: Pt; ratio: number }, t: number): Pt => {
 export function primAt(p: Prim, s: number): Pt {
   if (p.k === 's') return lerp(p.a, p.b, s);
   if (p.k === 'a') return polar(p.c, p.r, p.a0 + p.sw * s);
-  if (p.k === 'b') return casteljau(p, s).q;
+  if (p.k === 'b') {
+    if (p.w || p.c.length !== 4) return casteljau(p, s).q;
+    const [a, b, c, d] = p.c, t = 1 - s, A = t * t * t, B = 3 * t * t * s, C = 3 * t * s * s, D = s * s * s;
+    return pt(A * a.x + B * b.x + C * c.x + D * d.x, A * a.y + B * b.y + C * c.y + D * d.y);
+  }
   return ellAt(p, p.a0 + p.sw * s);
 }
 

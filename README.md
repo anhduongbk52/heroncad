@@ -1,6 +1,6 @@
 # VICAD
 
-*A 2D CAD app for technical drawing with AutoCAD-style commands: DXF and DWG, PDF plotting, Vietnamese UI, and a built-in MCP server so AI assistants can read and draw. TypeScript + Electron. Issues and pull requests in English are welcome.*
+*A 2D CAD app for technical drawing with AutoCAD-style commands: DXF and DWG, PDF plotting, English and Vietnamese UI (type `LANG` to switch), and a built-in MCP server so AI assistants can read and draw. TypeScript + Electron. Issues and pull requests in English are welcome.*
 
 Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD. Đọc và ghi DWG, DXF.
 
@@ -26,6 +26,7 @@ npm test       # kiểm thử
 - Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
 - Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
 - Mỗi bản vẽ là một thẻ dưới Ribbon: Ctrl+N thêm bản mới, Ctrl+O mở một hoặc nhiều file, Ctrl+Tab chuyển thẻ, Ctrl+F4 đóng. Lệnh đang dở được giữ khi chuyển sang thẻ khác.
+- `LANG` chọn giao diện tiếng Việt hoặc tiếng Anh (cũng ở trang đầu của `OP`). Mặc định là tiếng Anh, tên gọi theo AutoCAD.
 - `OP` mở cấu hình: màu nền, cỡ dấu thập và ô chọn, tự lưu, chuột phải, dò góc, điểm nắm, chữ mặc định.
 - Tùy chọn của mỗi lệnh hiện thành nút ở dòng lệnh: bấm nút hoặc gõ chữ cái trong ngoặc. Khi được hỏi chọn đối tượng, gõ ALL (tất cả), L (đối tượng cuối), P (nhóm trước).
 - F3 bắt điểm, F7 lưới, F8 vuông góc, F9 bắt lưới, F10 dò góc.
@@ -83,7 +84,8 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 - Khi mở DXF: khối, gạch mặt cắt, spline và đường dựng hình được giữ nguyên; đường dẫn (LEADER, MULTILEADER) thành nét và chữ rời, bảng AutoCAD thành khối `BANG_ACAD_n`; layout, xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - DWG: đọc và ghi đều cần AutoCAD hoặc ODA File Converter (miễn phí) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Chỉ có ở bản desktop. Khi ghi bằng AutoCAD, số đối tượng được đếm lại trước khi thay file.
-- Đa tuyến chưa có bề rộng nét, nên PL, REC, PE chưa có tùy chọn W. F và CHA chưa bo được cung và đường tròn.
+- Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
+- F và CHA chưa bo được cung và đường tròn.
 - Chưa có: MLINE, GROUP, WIPEOUT. Đường dẫn (LE) gồm mũi tên, đường và chữ rời nhau.
 - Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
 - Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
