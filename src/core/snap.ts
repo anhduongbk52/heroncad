@@ -2,7 +2,7 @@
 import { tr } from './lang';
 import { ArcP, Prim, Pt, Seg, norm, same, dist, sub, add, mul, unit, polar, ang, primAt, primNearest, intersect, onPrim, overlap, len, dot, cross, primTangent, TAU } from './geom';
 import { expand } from './blocks';
-import { Shape, centroid, edges, isClosed, prims, bbox, dimGeo } from './entities';
+import { Entity, flat, Shape, centroid, edges, isClosed, prims, bbox, dimGeo } from './entities';
 
 export type SnapMode = 'end' | 'mid' | 'cen' | 'gce' | 'node' | 'quad' | 'int' | 'ext' | 'ins' | 'per' | 'tan' | 'near' | 'app' | 'par';
 /** Các kiểu bắt điểm theo thứ tự và tên gõ của AutoCAD; bit là giá trị trong biến OSMODE. */
@@ -32,7 +32,7 @@ export interface Snap { p: Pt; mode: SnapMode; guides?: Prim[]; along?: (d: numb
 
 export function findSnap(ents: Shape[], q: Pt, tol: number, modes: ReadonlySet<SnapMode>, base?: Pt): Snap | null {
   const here = (e: Shape) => overlap(bbox(e), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol), near: Shape[] = [];
-  for (const e of ents) if (e.type !== 'hatch' && here(e)) { near.push(e); if (e.type === 'insert') near.push(...expand(e).filter(c => c.type !== 'hatch' && here(c))); }
+  for (const e of ents) if (e.type !== 'hatch' && here(e)) { near.push(e); if (e.type === 'insert' || e.type === 'leader') near.push(...flat([e as Entity]).filter(c => c.type !== 'hatch' && here(c))); }
   let best: Snap | null = null, bd = tol;
   const put = (p: Pt, mode: SnapMode) => { const d = dist(p, q); if (modes.has(mode) && d <= bd && (d < bd - 1e-12 || !best)) { best = { p, mode }; bd = d; } };
   let hover: Snap | null = null;
@@ -40,6 +40,7 @@ export function findSnap(ents: Shape[], q: Pt, tol: number, modes: ReadonlySet<S
   const hit: Shape[] = [];
   for (const e of near) {
     if (e.type === 'point') { put(e.p, 'node'); continue; }
+    if (e.type === 'leader') continue;
     if (e.type === 'text' || e.type === 'insert') { put(e.p, 'ins'); continue; }
     if (e.type === 'dim') { for (const p of [e.p1, e.p2, e.p4]) if (p) put(p, 'node'); for (const [a, b] of dimGeo(e).segs) { put(a, 'end'); put(b, 'end'); } continue; }
     let touched = false;

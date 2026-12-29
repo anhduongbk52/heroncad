@@ -42,7 +42,7 @@ npm test       # kiểm thử
 | Cắt và chia | AX (khớp hai đầu tới nét gần nhất), KHEHO (khe hở), CATKHUNG (chỉ giữ phần trong khung), CHIADOAN (chia thành đoạn rời), THEMDINH, XOADINH |
 | Sắp xếp và chọn | CANHANG (căn mép, dàn đều), MR (di chuyển kèm xoay), SCALETEXT, SELCHAIN (chuỗi nét nối nhau), DAOCHON |
 | Tính và thống kê | MASSPROP (diện tích, trọng tâm, mô men quán tính), TONGDAI (tổng chiều dài theo layer), DOKHE (khoảng cách ngắn nhất), THONGKE (đếm khối ra bảng) |
-| Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, LE, QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
+| Kích thước | DLI, DAL, DAN, DRA, DDI, DCO, DBA, D, MLD (đường dẫn), LE (đường dẫn nhiều đoạn), MLE (thêm, bỏ mũi tên), MLA (xếp thẳng hàng), QDIM (ghi nhanh cả hình), DOR (tọa độ, `O` đặt gốc), TOL (dung sai hình học) |
 | Tâm | DCE (dấu tâm theo biến DIMCEN), CM (đường tâm lỗ), CL (đường tâm hai cạnh) |
 | Layer | LA, LAYISO, LAYUNISO, LAYOFF, LAYON, LAYMCUR, LAYLCK, LAYULK, LAYMCH (chuyển đối tượng sang layer), LAYMRG (gộp), LAYDEL (xóa cả đối tượng) |
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
@@ -82,11 +82,11 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 ## Giới hạn hiện tại
 
-- Khi mở DXF: khối, gạch mặt cắt, spline và đường dựng hình được giữ nguyên; đường dẫn (LEADER, MULTILEADER) thành nét và chữ rời, bảng AutoCAD thành khối `BANG_ACAD_n`; layout, xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
+- Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng AutoCAD thành khối `BANG_ACAD_n`; layout, xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - DWG: đọc và ghi đều cần AutoCAD hoặc ODA File Converter (miễn phí) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Chỉ có ở bản desktop. Khi ghi bằng AutoCAD, số đối tượng được đếm lại trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
 - F và CHA chưa bo được cung và đường tròn.
-- Chưa có: MLINE, GROUP, WIPEOUT. Đường dẫn (LE) gồm mũi tên, đường và chữ rời nhau.
+- Chưa có: MLINE, GROUP, WIPEOUT; đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
 - Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
 - Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
 - Gạch mặt cắt không tự cập nhật khi sửa đường biên. Dùng HE để đổi mẫu, tỷ lệ, góc.

@@ -3,6 +3,7 @@
  * Mỗi lần gọi dùng một Runner riêng nên không đụng tới lệnh, phần chọn hay con trỏ của người dùng,
  * và gộp thành đúng một bước hoàn tác; có lỗi thì trả bản vẽ về như cũ.
  */
+import { Arm, LeadS, mkLead, retext, sizeLead } from './leader';
 import { tr } from './lang';
 import { evenWidth, isWide, wid } from './width';
 import { Pt, pt, unit } from './geom';
@@ -57,11 +58,13 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'point': return { ...o, at: P(e.p) };
     case 'text': return { ...o, at: P(e.p), text: e.s, height: r6(e.h), rotation: D(e.rot), align: HA[e.ha], valign: VA[e.va], ...(e.tag && { tag: e.tag }) };
     case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.text && { text: e.text }) };
+    case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
     case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle) };
     case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: e.def.name, at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
   }
 }
-export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'hatch', 'insert', 'table'] as const;
+const P2 = (a: Arm, j: number) => [...a.lines[j], a.p].map(P);
+export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'leader', 'hatch', 'insert', 'table'] as const;
 function fromJson(o: J, d: Doc, h: Runner): Shape {
   const t = oneOf(strOf(o, 'type'), TYPES, 'type');
   switch (t) {
@@ -75,6 +78,7 @@ function fromJson(o: J, d: Doc, h: Runner): Shape {
     case 'point': return { type: 'point', p: ptOf(o, 'at') };
     case 'text': { const s = strOf(o, 'text'); if (!s.trim()) bad(tr('"text" không được trống.')); return { type: 'text', p: ptOf(o, 'at'), s, h: posOf(o, 'height', h.mem.textH), rot: numOf(o, 'rotation', 0) * deg, ha: HA.indexOf(oneOf(strOf(o, 'align', 'left'), HA, 'align')) as TextS['ha'], va: VA.indexOf(oneOf(strOf(o, 'valign', 'baseline'), VA, 'valign')) as TextS['va'] }; }
     case 'dim': { const kind = oneOf(strOf(o, 'kind', 'aligned'), ['linear', 'aligned', 'radius', 'diameter'] as const, 'kind'); return { type: 'dim', kind, p1: ptOf(o, 'p1'), p2: ptOf(o, 'p2'), p3: ptOf(o, 'at'), rot: numOf(o, 'rotation', 0) * deg, h: posOf(o, 'height', h.mem.dimH), dec: Math.min(8, Math.max(0, Math.round(numOf(o, 'decimals', h.mem.dimDec)))), ...(has(o, 'text') && { text: strOf(o, 'text') }) } as DimS; }
+    case 'leader': { const ps = ptsOf(o.points, 'points', 2).map(p => pt(p.x, p.y)); return mkLead(ps, posOf(o, 'height', h.mem.dimH), { s: has(o, 'text') ? strOf(o, 'text') : '' }); }
     case 'hatch': { const l = Array.isArray(o.loops) && o.loops.length ? o.loops : bad(tr('"loops" phải là danh sách vòng kín, mỗi vòng là danh sách điểm.')); return mkHatch((l as unknown[]).map((v, i) => ptsOf(v, `loops[${i}]`, 2)), oneOf(strOf(o, 'pattern', 'ANSI31').toUpperCase(), Object.keys(PATTERNS), 'pattern'), posOf(o, 'scale', 1), numOf(o, 'angle', 0)); }
     case 'insert': {
       const n = strOf(o, 'block'), def = d.block(n) ?? bad(tr`Không có khối "${n}". Khối đang có: ${d.blocks.map(b => b.name).slice(0, 50).join(', ') || tr('chưa có khối nào')}.`), s = numOf(o, 'scale', 1), sy = numOf(o, 'scaleY', s);
@@ -153,6 +157,7 @@ function update(c: Ctx, a: J) {
         let s: Shape;
         if (e.type === 'text') { const n = fromJson({ ...old, ...geo }, d, h) as TextS; s = { ...e, p: n.p, s: n.s, h: n.h, rot: n.rot, ha: n.ha, va: n.va }; }
         else if (e.type === 'dim') s = e.kind === 'angular' || e.kind === 'ordinate' ? (keys.every(k => ['text', 'height', 'decimals', 'at'].includes(k)) ? { ...e, ...(has(geo, 'text') && { text: strOf(geo, 'text') || undefined }), h: posOf(geo, 'height', e.h), dec: numOf(geo, 'decimals', e.dec), ...(has(geo, 'at') && { p3: ptOf(geo, 'at') }) } : bad(tr('Kích thước góc và tọa độ chỉ đổi được text, height, decimals, at.'))) : { ...e, ...(fromJson({ ...old, ...geo }, d, h) as DimS) };
+        else if (e.type === 'leader') { if (!keys.every(k => k === 'text' || k === 'height')) bad(tr('Đường dẫn chỉ đổi được text, height. Muốn dời thì dùng vicad_run.')); let n: LeadS = e; if (has(geo, 'text')) n = retext(n, strOf(geo, 'text') ? { ...(e.text ?? mkLead([pt(0, 0), e.arms[0].p], e.z, { s: ' ' }).text!), s: strOf(geo, 'text') } : undefined); if (has(geo, 'height')) n = sizeLead(n, posOf(geo, 'height')); s = n; }
         else if (e.type === 'xline') s = { ...e, p: has(geo, 'at') ? ptOf(geo, 'at') : e.p, u: has(geo, 'direction') ? unit(ptOf(geo, 'direction')) : e.u };
         else if (e.type === 'spline' && !has(geo, 'points')) s = { ...e };
         else if (e.type === 'insert' && has(geo, 'table')) bad(tr('Hãy xóa bảng rồi vẽ lại bằng vicad_draw.'));
@@ -168,7 +173,7 @@ function remove(c: Ctx, a: J) { const ids = idsOf(a, c.doc); once(c.doc, () => c
 function query(c: Ctx, a: J) {
   const d = c.doc, want = has(a, 'types') ? (Array.isArray(a.types) ? a.types.map(String) : bad(tr('"types" phải là danh sách.'))) : null, layer = has(a, 'layer') ? strOf(a, 'layer').toLowerCase() : null, text = has(a, 'text') ? strOf(a, 'text').toLowerCase() : null, block = has(a, 'block') ? strOf(a, 'block').toLowerCase() : null;
   const w = has(a, 'window') ? (Array.isArray(a.window) && a.window.length === 4 && a.window.every(n => typeof n === 'number') ? (a.window as number[]) : bad(tr('"window" có dạng [x0, y0, x1, y1].'))) : null, box = w && { x0: Math.min(w[0], w[2]), y0: Math.min(w[1], w[3]), x1: Math.max(w[0], w[2]), y1: Math.max(w[1], w[3]) };
-  const says = (e: Entity) => (e.type === 'text' ? e.s : e.type === 'dim' ? e.text ?? '' : e.type === 'insert' ? [...(e.att ?? []).map(x => x.s), ...e.def.ents.flatMap(x => (x.type === 'text' ? [x.s] : []))].join('\n') : '').toLowerCase();
+  const says = (e: Entity) => (e.type === 'text' ? e.s : e.type === 'dim' ? e.text ?? '' : e.type === 'leader' ? e.text?.s ?? '' : e.type === 'insert' ? [...(e.att ?? []).map(x => x.s), ...e.def.ents.flatMap(x => (x.type === 'text' ? [x.s] : []))].join('\n') : '').toLowerCase();
   const src = has(a, 'ids') ? idsOf(a, d, false).map(i => d.get(i)!) : d.list();
   const es = src.filter(e => (!want || want.includes(e.type === 'poly' ? 'polyline' : e.type)) && (!layer || e.layer.toLowerCase() === layer) && (!block || (e.type === 'insert' && e.def.name.toLowerCase() === block)) && (!text || says(e).includes(text)) && (!box || inWindow(e, box, a.crossing !== false)));
   const n = (f: (e: Entity) => string) => es.reduce<Record<string, number>>((m, e) => { const k = f(e); m[k] = (m[k] ?? 0) + 1; return m; }, {}), b = boundsOf(es);

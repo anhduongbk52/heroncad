@@ -8,6 +8,7 @@ import { SplineS, bezOf } from './spline';
 import { HatchLine, inHatch, flatLoops } from './hatch';
 import type { Styled, TextStyle } from './style';
 import { BlockDef, expand } from './blocks';
+import { LeadS, leadBox, leadEnts, leadParts } from './leader';
 import { bands, inRing, isWide, ringPoly } from './width';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
@@ -34,12 +35,12 @@ export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy:
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
 export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; rot: number; h: number; dec: number; text?: string }
-export type { SplineS };
-export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS;
+export type { SplineS, LeadS };
+export type Shape = XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS;
 export type Entity = Shape & Props & { id: number };
 
 export const TYPE_NAMES: Record<Shape['type'], string> = {
-  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'),
+  line: tr('Đoạn thẳng'), circle: tr('Đường tròn'), arc: tr('Cung tròn'), ellipse: tr('Elip'), poly: tr('Đa tuyến'), spline: tr('Đường cong spline'), xline: tr('Đường dựng hình'), point: tr('Điểm'), text: tr('Chữ'), dim: tr('Kích thước'), hatch: tr('Gạch mặt cắt'), insert: tr('Khối'), leader: tr('Đường dẫn'),
 };
 
 export const line = (a: Pt, b: Pt): LineS => ({ type: 'line', a, b });
@@ -74,7 +75,7 @@ export function prims(e: Shape): Prim[] {
 /** Như prims, nhưng mở cả khối: dùng làm đường cắt, đường biên. */
 export const edges = (e: Shape): Prim[] => (e.type === 'insert' ? expand(e).flatMap(prims) : prims(e));
 /** Mở khối thành các đối tượng con. */
-export const flat = (es: Entity[]): Entity[] => es.flatMap(e => (e.type === 'insert' ? expand(e) : [e]));
+export const flat = (es: Entity[]): Entity[] => es.flatMap(e => (e.type === 'insert' ? expand(e) : [e])).flatMap(e => (e.type === 'leader' ? leadEnts(e) : [e]));
 
 /** Điểm tại tham số u = chỉ số đoạn + vị trí trong đoạn. */
 export function curveAt(e: Shape, u: number): Pt {
@@ -227,6 +228,7 @@ function calcBox(e: Shape): Box {
   if (e.type === 'point') return boxOf([e.p]);
   if (e.type === 'text') return boxOf(textCorners(e));
   if (e.type === 'dim') { const g = dimGeo(e); return boxOf([...g.segs.flat(), ...g.tris.flat(), ...textCorners(g.text), ...(g.arc ? Array.from({ length: 33 }, (_, i) => primAt(g.arc!, i / 32)) : [])]); }
+  if (e.type === 'leader') return leadBox(e);
   if (e.type === 'hatch') return boxOf(flatLoops(e).flat());
   if (e.type === 'insert') { const bs = expand(e).map(bbox); return bs.length ? boxOf(bs.flatMap(b => [pt(b.x0, b.y0), pt(b.x1, b.y1)])) : boxOf([e.p]); }
   const ps: Pt[] = isWide(e) ? bands(e).flat() : [];
@@ -274,6 +276,7 @@ export function hitDist(e: Shape, q: Pt): number {
   if (e.type === 'point') return dist(e.p, q);
   if (e.type === 'text') return inQuad(textCorners(e), q) ? 0 : Infinity;
   if (e.type === 'dim') { const g = dimGeo(e); return Math.min(hitDist(g.text, q), ...segShapes(g).map(s => nearest(s, q)!.d)); }
+  if (e.type === 'leader') return Math.min(...leadParts(e).map(s => hitDist(s, q)), Infinity);
   if (e.type === 'hatch') return inHatch(e, q) ? 0 : Infinity;
   if (e.type === 'insert') { let d = Infinity; for (const c of expand(e)) if (overlap(bbox(c), { x0: q.x, y0: q.y, x1: q.x, y1: q.y }, d)) d = Math.min(d, hitDist(c, q)); return d; }
   const c = nearest(e, q)?.d ?? Infinity;
@@ -286,6 +289,7 @@ export function inWindow(e: Shape, b: Box, crossing: boolean): boolean {
   if (eb.x0 >= b.x0 && eb.x1 <= b.x1 && eb.y0 >= b.y0 && eb.y1 <= b.y1) return true;
   if (!crossing || !overlap(eb, b)) return false;
   if (e.type === 'dim') { const g = dimGeo(e); return segShapes(g).some(s => inWindow(s, b, true)) || inWindow(g.text, b, true); }
+  if (e.type === 'leader') return leadParts(e).some(c => inWindow(c, b, true));
   if (e.type === 'insert') return expand(e).some(c => inWindow(c, b, true));
   if (e.type === 'hatch') return e.loops.some(v => inWindow({ type: 'poly', closed: true, v }, b, true)) || inHatch(e, pt(b.x0, b.y0));
   if (isWide(e) && bands(e).some(r => inWindow(ringPoly(r), b, true) || inRing(r, pt(b.x0, b.y0)))) return true;

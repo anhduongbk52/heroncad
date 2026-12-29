@@ -90,7 +90,7 @@ describe('hiệu chỉnh', () => {
 it('kích thước: chọn đối tượng, chữ, hướng, lùi; đường dẫn', () => {
   let h = run('L', '0,0', '30,40', '', 'DLI', '', 'p:1:15,20', 'V', 'T', '<> tối đa', '-10,60'); const d = h.of<DimS>('dim')[0]; expect(dimValue(d)).toBeCloseTo(40); expect(d.text).toBe('<> tối đa'); h.go('DLI', '0,0', '30,40', 'R', '', '0,50', 'DAL', '', 'p:1:15,20', '0,40'); expect(h.of<DimS>('dim').slice(1).map(e => Math.round(dimValue(e)))).toEqual([50, 50]);
   h.go('DLI', '0,0', '10,0', '5,-10', 'DCO', '20,0', '30,0', 'U', '50,0', ''); expect(h.of<DimS>('dim').slice(3).map(dimValue)).toEqual([10, 10, 30]); expect(h.errs).toEqual([]);
-  h = run('C', '0,0', '5', 'DRA', 'p:1:5,0', 'T', 'R<>', '9,9', 'LE', '0,0', '10,10', '20,10', 'U', 'A', 'S', '20,0', '30,0', '', 'x'); expect(h.of<DimS>('dim')[0].text).toBe('R<>'); expect(h.of('hatch')).toHaveLength(0); expect(h.of('spline')).toHaveLength(1);
+  h = run('C', '0,0', '5', 'DRA', 'p:1:5,0', 'T', 'R<>', '9,9', 'LE', '0,0', '10,10', '20,10', 'U', 'A', 'S', '20,0', '30,0', '', 'x'); expect(h.of<DimS>('dim')[0].text).toBe('R<>'); expect(h.of('leader')).toHaveLength(1); expect(h.of('leader')[0]).toMatchObject({ tip: '_NONE', curved: true, text: { s: 'x' } });
 });
 it('AREA cộng trừ, DIST nhiều điểm, ZOOM, INSERT lật', () => {
   const h = run('REC', '0,0', '10,10', 'C', '5,5', '2', 'AA', '', 'p:1:0,5'); expect(h.out.at(-1)).toMatch(/^Diện tích = 100,/); h.go('AA', 'A', 'O', 'p:1:0,5', '', 'S', 'O', 'p:2:7,5', '', ''); expect(h.out.at(-1)).toBe(`Tổng diện tích = ${+(100 - 4 * Math.PI).toFixed(4)}`); expect(h.active).toBeNull(); h.go('AA', '0,0', '4,0', '0,3', ''); expect(h.out.at(-1)).toMatch(/^Diện tích = 6, chu vi = 12/);

@@ -1,11 +1,12 @@
-/** Đọc và ghi DXF (ghi định dạng AutoCAD 2004, AC1018). */
+/** Đọc và ghi DXF (ghi định dạng AutoCAD 2004, AC1018; có MULTILEADER thì 2010, AC1024). */
 import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
 import { intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
-import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, xline, dimGeo, line, rays, poly } from './entities';
+import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly } from './entities';
 import { bezOf, fitSpline, mkSpline } from './spline';
 import { STANDARD, Styled, TextStyle } from './style';
 import { BlockDef } from './blocks';
+import { Arm, LeadS, NO_TIP, landEnd } from './leader';
 import { tolDef } from './tol';
 import { HatchLine, PATTERNS, mkHatch } from './hatch';
 import { Doc, Layer, mkLayer, printable, LTYPES } from './doc';
@@ -212,7 +213,7 @@ export function readDxf(text: string): ImportResult {
   type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; depth: number; sink?: Entity[] };
   const emit = (r: Rec, s: Shape, ctx: Ctx) => {
     if (++count > MAX) throw new Error(tr`Bản vẽ vượt quá ${MAX.toLocaleString(locale)} đối tượng.`);
-    if (N(r, 230, 1) < 0 && !['line', 'ellipse', 'point', 'dim', 'spline', 'xline'].includes(s.type)) s = O.transform(s, O.scaling(pt(0, 0), -1, 1));
+    if (N(r, 230, 1) < 0 && !['line', 'ellipse', 'point', 'dim', 'spline', 'xline', 'leader'].includes(s.type)) s = O.transform(s, O.scaling(pt(0, 0), -1, 1));
     if (ctx.m) s = O.transform(s, ctx.m);
     if (!finite(s)) { note(skipped, r.type + tr(' (tọa độ hỏng)')); return; }
     const p = propsOf(r, ctx);
@@ -235,6 +236,26 @@ export function readDxf(text: string): ImportResult {
   const textOf = (r: Rec): TextS => {
     const h72 = N(r, 72), v = N(r, r.type === 'ATTRIB' || r.type === 'ATTDEF' ? 74 : 73), fit = h72 === 3 || h72 === 5, just = !fit && (h72 || v);
     return { type: 'text', p: P(r, just ? 11 : 10), h: N(r, 40, 2.5) || 2.5, rot: norm(N(r, 50) / R), s: ctl(S(r, 1)), ha: fit ? 0 : h72 === 4 ? 1 : (Math.min(2, h72) as 0 | 1 | 2), va: fit ? 0 : h72 === 4 ? 2 : (Math.min(3, v) as 0 | 1 | 2 | 3), ...look(styleOf(r), N(r, 41, 1), N(r, 51)) };
+  };
+  /** Chữ của LEADER: handle của MTEXT đi kèm. */
+  const joined = new Map<string, Rec>();
+  for (const rs of [secs.ENTITIES ?? [], ...[...blocks.values()].map(b => b.recs)]) {
+    const want = new Map(rs.filter(r => r.type === 'LEADER' && has(r, 340)).map(r => [S(r, 340).trim().toUpperCase(), r]));
+    if (want.size) for (const r of rs) {
+      const l = want.get(S(r, 5).trim().toUpperCase());
+      if (!l) continue;
+      if (r.type === 'MTEXT' && [6, 8, 62, 420, 60].every(c => S(r, c).trim().toUpperCase() === S(l, c).trim().toUpperCase()) && S(r, 1).trim()) joined.set(S(r, 5).trim().toUpperCase(), r); else note(converted, tr('Chữ của LEADER → đối tượng rời'));
+    }
+  }
+  const mtext = (r: Rec): TextS | undefined => {
+    const raw = r.c.filter(p => p[0] === 3).map(p => p[1]).join('') + S(r, 1), s = plainMtext(raw);
+    if (!s.trim()) return;
+    // Mã định dạng đứng trước chữ đầu tiên áp cho cả đoạn; đổi giữa chừng thì chỉ giữ được mã đầu
+    const st = styleOf(r), lead = /^(?:\{|\\[ACcHQTWfFp][^;]*;|\\[LlOoKk])*/.exec(raw)![0], first = (c: string) => new RegExp(`\\\\${c}[^;]*;`).exec(lead)?.[0];
+    const ff = first('[fF]'), num = (c: string, d: number) => { const v = parseFloat(first(c)?.slice(2) ?? ''); return Number.isFinite(v) ? v : d; };
+    if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, tr('MTEXT nhiều font → một font'));
+    const at = N(r, 71, 1) - 1, d = P(r, 11);
+    return { type: 'text', p: P(r, 10), h: N(r, 40, 2.5) || 2.5, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, num('W', st?.wf ?? 1), num('Q', st?.ob ?? 0), ff && uni(ff)) };
   };
   const conv = (r: Rec, ctx: Ctx): void => {
     if (N(r, 67)) return note(skipped, 'Layout (paper space)');
@@ -262,16 +283,7 @@ export function readDxf(text: string): ImportResult {
         return v.length > 1 ? emit(r, { type: 'poly', closed: !!(f & 1), v }, ctx) : note(skipped, r.type);
       }
       case 'TEXT': case 'ATTRIB': if (r.type === 'ATTRIB' && N(r, 70) & 1) return; return S(r, 1).trim() ? emit(r, textOf(r), ctx) : undefined;
-      case 'MTEXT': {
-        const raw = r.c.filter(p => p[0] === 3).map(p => p[1]).join('') + S(r, 1), s = plainMtext(raw);
-        if (!s.trim()) return;
-        // Mã định dạng đứng trước chữ đầu tiên áp cho cả đoạn; đổi giữa chừng thì chỉ giữ được mã đầu
-        const st = styleOf(r), lead = /^(?:\{|\\[ACcHQTWfFp][^;]*;|\\[LlOoKk])*/.exec(raw)![0], first = (c: string) => new RegExp(`\\\\${c}[^;]*;`).exec(lead)?.[0];
-        const ff = first('[fF]'), num = (c: string, d: number) => { const v = parseFloat(first(c)?.slice(2) ?? ''); return Number.isFinite(v) ? v : d; };
-        if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, tr('MTEXT nhiều font → một font'));
-        const at = N(r, 71, 1) - 1, d = P(r, 11);
-        return emit(r, { type: 'text', p: P(r, 10), h: N(r, 40, 2.5) || 2.5, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, num('W', st?.wf ?? 1), num('Q', st?.ob ?? 0), ff && uni(ff)) }, ctx);
-      }
+      case 'MTEXT': { if (joined.has(S(r, 5).trim().toUpperCase())) return; const s = mtext(r); return s ? emit(r, s, ctx) : undefined; }
       case 'SOLID': case 'TRACE': {
         const v = [P(r, 10), P(r, 11), P(r, 13), P(r, 12)].filter((q, i, l) => dist(q, l[(i + 1) % 4]) > 1e-9);
         return v.length > 2 ? emit(r, mkHatch([poly(v, true).v], 'SOLID', 1, 0), ctx) : undefined;
@@ -390,37 +402,31 @@ export function readDxf(text: string): ImportResult {
     if (!solid && !lines.length) return null;
     return { type: 'hatch', loops, pattern: solid ? 'SOLID' : name || 'USER', scale: solid ? 1 : N(r, 41, 1) || 1, angle: solid ? 0 : norm(N(r, 52) / R), lines };
   };
-  /** Đường dẫn kèm đầu mũi tên cỡ z; tip là tên khối đầu mũi tên, rỗng là mũi tên đặc. */
-  const callout = (r: Rec, ps: Pt[], z: number, tip: string, curved: boolean, ctx: Ctx) => {
-    const v = ps.filter((p, i) => !i || dist(p, ps[i - 1]) > 1e-9);
-    if (v.length < 2) return;
-    const [a] = v, u = unit(sub(v[1], a)), arrow = z > 0 && !/NONE/.test(tip) && dist(a, v[1]) >= 2 * z - 1e-9;
-    if (arrow && /DOT/.test(tip)) { const q = z / (/SMALL/.test(tip) ? 8 : 2); emit(r, mkHatch([[{ x: a.x - q, y: a.y, b: 1 }, { x: a.x + q, y: a.y, b: 1 }]], 'SOLID', 1, 0), ctx); }
-    else if (arrow) { const n = pt((-u.y * z) / 6, (u.x * z) / 6), b = add(a, mul(u, z)); emit(r, mkHatch([poly([a, add(b, n), sub(b, n)], true).v], 'SOLID', 1, 0), ctx); }
-    emit(r, (curved && v.length > 2 && fitSpline(v, false)) || poly(v), ctx);
-  };
+  const tipOf = (h: string) => blockAt.get(h.trim().toUpperCase()) ?? '';
+  /** LEADER; chữ đi kèm là một MTEXT riêng, được ghép vào nếu cùng layer và màu. */
   const leader = (r: Rec, ctx: Ctx) => {
     const ps: Pt[] = [];
     for (const [c, t] of r.c) { if (c === 10) ps.push(pt(parseFloat(t), 0)); else if (c === 20 && ps.length) ps[ps.length - 1] = pt(ps[ps.length - 1].x, parseFloat(t)); }
-    if (ps.length < 2) return note(skipped, r.type);
+    const v = ps.filter((p, i) => !i || dist(p, ps[i - 1]) > 1e-9);
+    if (v.length < 2) return note(skipped, r.type);
     // Giá trị ghi đè kiểu kích thước nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị
     const own = (code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
     const ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), k = own(40), size = own(41), z = size !== undefined ? parseFloat(size) * (k !== undefined ? parseFloat(k) || 1 : (ds?.k ?? 1)) : ds?.asz ?? 2.5;
-    note(converted, tr('Đường dẫn → nét và chữ rời'));
-    callout(r, ps, N(r, 71, 1) ? z : 0, blockAt.get((own(341) ?? ds?.tip ?? '').toUpperCase()) ?? '', N(r, 72) === 1, ctx);
+    const tip = N(r, 71, 1) ? tipOf(own(341) ?? ds?.tip ?? '') : NO_TIP, x = joined.get(S(r, 340).trim().toUpperCase()), text = x && mtext(x), a = v[v.length - 2], p = v[v.length - 1];
+    emit(r, { type: 'leader', old: true, arms: [{ p, u: pt(p.x < a.x ? -1 : 1, 0), land: 0, lines: [v.slice(0, -1)] }], z, ...(tip && { tip }), ...(N(r, 72) === 1 && { curved: true }), ...(text && { text }) }, ctx);
   };
   /** MULTILEADER: nét dẫn và chữ nằm trong khối CONTEXT_DATA, mã nhóm có nghĩa tùy theo ngoặc đang mở. */
   const mleader = (r: Rec, ctx: Ctx) => {
-    const top: Pair[] = [], lines: Pt[][] = [], open: string[] = [];
-    let land: Pair[] = [], first = 0;
+    const top: Pair[] = [], arms: Arm[] = [], open: string[] = [];
+    let land: Pair[] = [], lines: Pt[][] = [];
     for (const p of r.c) {
       const [c, t] = p, s = t.trim();
-      if ([300, 302, 304].includes(c) && /^(CONTEXT_DATA|LEADER|LEADER_LINE)\{$/.test(s)) { open.push(s); if (s === 'LEADER{') { land = []; first = lines.length; } if (s === 'LEADER_LINE{') lines.push([]); continue; }
+      if ([300, 302, 304].includes(c) && /^(CONTEXT_DATA|LEADER|LEADER_LINE)\{$/.test(s)) { open.push(s); if (s === 'LEADER{') { land = []; lines = []; } if (s === 'LEADER_LINE{') lines.push([]); continue; }
       if ([301, 303, 305].includes(c) && s === '}') {
-        if (open.pop() === 'LEADER{') { // mọi nét của nhánh này đi tới điểm nối rồi thêm đoạn ngang
-          const g = (k: number) => parseFloat(land.find(q => q[0] === k)?.[1] ?? '0'), o = pt(g(10), g(20)), tail = g(290) ? [o, ...(g(291) && g(40) > 0 ? [add(o, mul(pt(g(11), g(21)), g(40)))] : [])] : [];
-          for (let i = first; i < lines.length; i++) lines[i].push(...tail);
-        }
+        if (open.pop() !== 'LEADER{') continue;
+        const g = (k: number) => parseFloat(land.find(q => q[0] === k)?.[1] ?? '0'), u = pt(g(11), g(21)), own = lines.filter(l => l.length > (g(290) ? 0 : 1));
+        if (own.length && g(290)) arms.push({ p: pt(g(10), g(20)), u: dist(u, pt(0, 0)) > 1e-9 ? unit(u) : pt(1, 0), land: g(291) && g(40) > 0 ? g(40) : 0, lines: own });
+        else for (const l of own) arms.push({ p: l[l.length - 1], u: pt(1, 0), land: 0, lines: [l.slice(0, -1)] }); // chưa có điểm nối: nét tự kết thúc ở đỉnh cuối
         continue;
       }
       const at = open[open.length - 1];
@@ -428,15 +434,15 @@ export function readDxf(text: string): ImportResult {
       else if (at === 'LEADER_LINE{') { const l = lines[lines.length - 1]; if (c === 10) l.push(pt(parseFloat(t), 0)); else if (c === 20 && l.length) l[l.length - 1] = pt(l[l.length - 1].x, parseFloat(t)); }
     }
     const q: Rec = { type: r.type, c: top, sub: [] }, i = r.c.findIndex(p => p[0] === 301), rest: Rec = { type: r.type, c: r.c.slice(i + 1), sub: [] };
-    const kind = N(rest, 170, 1), raw = S(q, 304);
-    if (!lines.some(l => l.length > 1) && !raw) return note(skipped, r.type);
-    note(converted, tr('Đường dẫn → nét và chữ rời'));
-    if (kind) for (const l of lines) callout(r, l, N(q, 140, 2.5), blockAt.get(S(rest, 342).trim().toUpperCase()) ?? '', kind === 2, ctx);
+    const kind = N(rest, 170, 1), raw = S(q, 304), tip = tipOf(S(rest, 342));
+    if (N(q, 296)) note(skipped, tr('Ký hiệu trong MULTILEADER'));
+    let text: TextS | undefined;
     if (N(q, 290) && plainMtext(raw).trim()) {
       const st = byHandle.get(S(q, 340).trim().toUpperCase()) ?? texts.get('STANDARD'), ha = Math.max(0, Math.min(2, N(q, 171, 1) - 1)) as 0 | 1 | 2;
-      emit(r, { type: 'text', p: P(q, 12), h: N(q, 41, 2.5) || 2.5, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: plainMtext(raw), ha, va: 3, ...look(st, st?.wf ?? 1, st?.ob ?? 0) }, ctx);
+      text = { type: 'text', p: P(q, 12), h: N(q, 41, 2.5) || 2.5, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: plainMtext(raw), ha, va: 3, ...look(st, st?.wf ?? 1, st?.ob ?? 0) };
     }
-    if (N(q, 296)) note(skipped, tr('Ký hiệu trong MULTILEADER'));
+    if (!kind || !arms.length) return text ? emit(r, text, ctx) : note(skipped, r.type); // không có nét dẫn: chỉ còn là chữ
+    emit(r, { type: 'leader', arms, z: N(q, 140, 2.5), ...(tip && { tip }), ...(kind === 2 && { curved: true }), ...(text && { text }) }, ctx);
   };
   /** Bảng của AutoCAD kèm sẵn hình vẽ trong một khối ẩn danh. */
   const tables = new Map<string, BlockDef>();
@@ -525,10 +531,20 @@ export function writeDxf(doc: Doc): string {
   const ents = doc.list(), dims = [...ents, ...doc.blocks.flatMap(b => b.ents)].filter(e => e.type === 'dim') as (Entity & DimS)[];
   const styleName = (d: DimS) => `VICAD_${String(d.h).replace('.', '_')}_${d.dec}${d.st && d.st.name !== 'Standard' ? '_' + d.st.name : ''}`;
   const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2 }) as DimS;
-  const styles = new Map([...dims, ...[...ents, ...doc.blocks.flatMap(b => b.ents)].flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : []))].map(d => [styleName(d), d]));
+  const all = [...ents, ...doc.blocks.flatMap(b => b.ents)], leads = all.filter(e => e.type === 'leader') as (Entity & LeadS)[], leadStyle = (e: LeadS) => ({ h: Number(e.z.toFixed(6)), dec: 2 }) as DimS;
+  const styles = new Map([...dims, ...all.flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : e.type === 'leader' && e.old ? [leadStyle(e)] : []))].map(d => [styleName(d), d]));
   const blk = new Map<object, { name: string; rec: string }>(dims.map((d, i) => [d, { name: `*D${i + 1}`, rec: H() }]));
   const recs = new Map(doc.blocks.filter(b => !b.tol).map(b => [b, H()]));
   const MS = H(), PS = H(), plotDict = H(), plotNormal = H(), texts = new Map(doc.styles.map(s => [s, H()])), std = doc.styles.find(s => s.name.toLowerCase() === 'standard') ?? doc.styles[0];
+  // Đầu mũi tên khác loại đặc là một khối tên bắt đầu bằng gạch dưới; file chưa có khối đó thì tạo
+  const tips = new Map<string, string>(), tipDefs: { name: string; rec: string; r: number }[] = [], TIPS: Record<string, [string, number]> = { _DOT: ['_Dot', 0.5], _DOTSMALL: ['_DotSmall', 0.125], [NO_TIP]: ['_None', 0] };
+  for (const e of leads) {
+    const k = e.tip?.toUpperCase();
+    if (!k || tips.has(k)) continue;
+    const b = doc.block(k), own = b && recs.get(b);
+    if (own) tips.set(k, own); else if (TIPS[k]) { const rec = H(); tips.set(k, rec); tipDefs.push({ name: TIPS[k][0], rec, r: TIPS[k][1] }); }
+  }
+  const byBlock = H(), mlStyle = H(), mlDict = H();
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => esc((t.st ?? std).name);
 
   const table = (name: string, rows: ((owner: string) => void)[], extra?: () => void) => {
@@ -540,8 +556,9 @@ export function writeDxf(doc: Doc): string {
   const row = (type: string, cls: string, name: string, h = H()) => (o: string) =>
     w(0, type, type === 'DIMSTYLE' ? 105 : 5, h, 330, o, 100, 'AcDbSymbolTableRecord', 100, cls, 2, esc(name));
 
-  const common = (e: Props, owner: string, h = H()) => {
-    w(5, h, 330, owner, 100, 'AcDbEntity', 8, esc(e.layer));
+  const common = (e: Props, owner: string, h = H(), by?: string) => {
+    w(5, h); if (by) w(102, '{ACAD_REACTORS', 330, by, 102, '}');
+    w(330, owner, 100, 'AcDbEntity', 8, esc(e.layer));
     if (e.ltype) w(6, e.ltype === 'BYBLOCK' ? 'ByBlock' : esc(e.ltype));
     if (e.color !== undefined) { w(62, nearestAci(e.color)); if (typeof e.color === 'string') w(420, parseInt(e.color.slice(1), 16)); }
   };
@@ -552,8 +569,57 @@ export function writeDxf(doc: Doc): string {
     if (type === 'ATTDEF') w(3, esc(a.prompt ?? ''));
     w(2, esc(a.tag), 70, a.hid ? 1 : 0, 74, a.va);
   };
+  const topOf = (e: TextS) => (e.va === 3 ? e.p : add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), textBox(e).y1))); // MTEXT trong đường dẫn luôn căn theo đỉnh
+  const mcode = (e: TextS) => {
+    const cs = [...e.s].map(c => (c === '\n' ? '\\P' : '\\{}'.includes(c) ? '\\' + c : esc(c))), st = e.st ?? std, wf = e.wf ?? 1, ob = e.ob ?? 0;
+    if (e.ff) cs.unshift(esc(e.ff));
+    if (wf !== st.wf) cs.unshift(`\\W${wf};`);
+    if (ob !== st.ob) cs.unshift(`\\Q${ob};`);
+    return cs;
+  };
+  const mtext = (e: TextS, p: Props, owner: string, h = H(), by?: string) => {
+    // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
+    const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
+    w(0, 'MTEXT'); common(p, owner, h, by); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
+    let buf = '';
+    for (const c of mcode(e)) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
+    w(1, buf, 7, styleN(e), 50, f(e.rot * R));
+  };
+  const BY_BLOCK = -1056964608, BY_LAYER = -1073741824;
+  const mleader = (e: LeadS, p: Props, owner: string) => {
+    const t = e.text, a0 = e.arms[0], o = a0.lines[0][0], tip = e.tip && tips.get(e.tip.toUpperCase()), h = t?.h ?? e.z, end = landEnd(a0), at = t ? topOf(t) : end, u = t ? polar(pt(0, 0), 1, t.rot) : pt(1, 0);
+    const gap = t ? Math.max(0, Math.min(...e.arms.map(a => { const b = bbox({ ...t, rot: 0 }), x = landEnd(a).x; return a.u.x < 0 ? x - b.x1 : b.x0 - x; }))) : h / 2, vec = (c: number, q: Pt) => w(c, f(q.x), c + 10, f(q.y), c + 20, '0.0');
+    w(0, 'MULTILEADER'); common(p, owner); w(100, 'AcDbMLeader', 270, 2, 300, 'CONTEXT_DATA{', 40, '1.0'); vec(10, end);
+    w(41, f(h), 140, f(e.z), 145, f(gap), 174, 1, 175, 1, 176, t ? t.ha : 0, 177, 0, 290, t ? 1 : 0);
+    if (t) {
+      w(304, mcode(t).join('')); vec(11, pt(0, 0)); out[out.length - 1] = '1.0'; w(340, styleH(t.st)); vec(12, at); vec(13, u);
+      w(42, f(t.rot), 43, '0.0', 44, '0.0', 45, '1.0', 170, 1, 90, BY_BLOCK, 171, t.ha + 1, 172, 5, 91, BY_LAYER, 141, '0.0', 92, 0, 291, 0, 292, 0, 173, 0, 293, 0, 142, '0.0', 143, '0.0', 294, 0, 295, 0);
+    }
+    w(296, 0); vec(110, o); vec(111, pt(1, 0)); vec(112, pt(0, 1)); w(297, 0);
+    e.arms.forEach((a, i) => {
+      w(302, 'LEADER{', 290, 1, 291, 1); vec(10, a.p); vec(11, a.u); w(90, i, 40, f(a.land));
+      a.lines.forEach((l, j) => { w(304, 'LEADER_LINE{'); l.forEach(q => vec(10, q)); w(91, j, 305, '}'); });
+      w(271, 0, 303, '}');
+    });
+    w(272, 9, 273, 9, 301, '}', 340, mlStyle, 90, 0xffff | 0x10000, 170, e.curved ? 2 : 1, 91, BY_BLOCK, 341, byBlock, 171, -2, 290, 1, 291, e.arms.some(a => a.land > 0) ? 1 : 0, 41, f(a0.land));
+    if (tip) w(342, tip);
+    w(42, f(e.z), 172, t ? 2 : 0, 343, styleH(t?.st), 173, 1, 95, 1, 174, 1, 175, t ? t.ha : 0, 92, BY_BLOCK, 292, 0, 93, BY_BLOCK, 10, '1.0', 20, '1.0', 30, '1.0', 43, '0.0', 176, 0, 293, 0, 294, 0, 178, 0, 179, 1, 45, '1.0', 271, 0, 272, 9, 273, 9, 295, 0);
+  };
+  const oldLeader = (e: LeadS, p: Props, owner: string) => {
+    const t = e.text, bare = e.tip === NO_TIP, tip = !bare && e.tip && tips.get(e.tip.toUpperCase());
+    for (const a of e.arms) for (const l of a.lines) {
+      const id = H(), note = t && a === e.arms[0] && l === a.lines[0] ? H() : '', v = [...l, a.p, ...(a.land > 0 ? [landEnd(a)] : [])];
+      w(0, 'LEADER'); common(p, owner, id); w(100, 'AcDbLeader', 3, esc(styleName(leadStyle(e))), 71, bare ? 0 : 1, 72, e.curved ? 1 : 0, 73, note ? 0 : 3, 74, note && t!.p.x < a.p.x ? 1 : 0, 75, 0, 40, f(t?.h ?? e.z), 41, '0.0', 76, v.length);
+      v.forEach(q => xy(10, q));
+      if (note) w(340, note);
+      w(210, '0.0', 220, '0.0', 230, '1.0', 211, '1.0', 221, '0.0', 231, '0.0');
+      if (tip || note) w(1001, 'ACAD', 1000, 'DSTYLE', 1002, '{', ...(note ? [1070, 77, 1070, 0] : []), ...(tip ? [1070, 341, 1005, tip] : []), 1002, '}'); // 77 = 0: chữ nằm ngang hàng, không gạch chân
+      if (note) mtext(t!, p, owner, note, id);
+    }
+  };
   const put = (e: Shape, p: Props, owner: string): void => {
     switch (e.type) {
+      case 'leader': if (e.old) oldLeader(e, p, owner); else mleader(e, p, owner); return;
       case 'line': w(0, 'LINE'); common(p, owner); w(100, 'AcDbLine'); xy(10, e.a); xy(11, e.b); return;
       case 'point': w(0, 'POINT'); common(p, owner); w(100, 'AcDbPoint'); xy(10, e.p); return;
       case 'circle': w(0, 'CIRCLE'); common(p, owner); w(100, 'AcDbCircle'); xy(10, e.c); w(40, f(e.r)); return;
@@ -597,20 +663,7 @@ export function writeDxf(doc: Doc): string {
       }
       case 'text': {
         if (e.tag) return attrib('ATTDEF', { ...e, tag: e.tag }, p, owner);
-        if (e.s.includes('\n') || e.ff) {
-          // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
-          const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
-          w(0, 'MTEXT'); common(p, owner); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
-          const cs = [...e.s].map(c => (c === '\n' ? '\\P' : '\\{}'.includes(c) ? '\\' + c : esc(c)));
-          const st = e.st ?? std, wf = e.wf ?? 1, ob = e.ob ?? 0;
-          if (e.ff) cs.unshift(esc(e.ff));
-          if (wf !== st.wf) cs.unshift(`\\W${wf};`);
-          if (ob !== st.ob) cs.unshift(`\\Q${ob};`);
-          let buf = '';
-          for (const c of cs) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
-          w(1, buf, 7, styleN(e), 50, f(e.rot * R));
-          return;
-        }
+        if (e.s.includes('\n') || e.ff) return mtext(e, p, owner);
         const just = e.ha || e.va;
         w(0, 'TEXT'); common(p, owner); w(100, 'AcDbText'); xy(10, e.p); w(40, f(e.h), 1, esc(e.s), 50, f(e.rot * R), 41, f(e.wf ?? 1), 51, f(e.ob ?? 0), 7, styleN(e), 72, e.ha);
         if (just) xy(11, e.p);
@@ -643,7 +696,7 @@ export function writeDxf(doc: Doc): string {
   const used = new Set([...doc.layers.map(l => l.ltype), ...[...ents, ...doc.blocks.flatMap(b => b.ents)].map(e => e.ltype ?? '')]); used.delete('BYBLOCK');
   for (const u of used) if (u && !lts.some(([n]) => n === u)) lts.push([u, LTYPES[u] ?? []]);
   table('LTYPE', [['ByBlock', []] as [string, number[]], ['ByLayer', []] as [string, number[]], ...lts].map(([n, p]) => o => {
-    row('LTYPE', 'AcDbLinetypeTableRecord', n)(o); w(70, 0, 3, '', 72, 65, 73, p.length, 40, f(p.reduce((s, x) => s + Math.abs(x), 0)));
+    row('LTYPE', 'AcDbLinetypeTableRecord', n, n === 'ByBlock' ? byBlock : H())(o); w(70, 0, 3, '', 72, 65, 73, p.length, 40, f(p.reduce((s, x) => s + Math.abs(x), 0)));
     p.forEach(x => w(49, f(x), 74, 0));
   }));
   table('LAYER', doc.layers.map(l => o => {
@@ -662,7 +715,7 @@ export function writeDxf(doc: Doc): string {
     w(70, 0, 41, f(h), 42, f(h * 0.25), 44, f(h * 0.5), 140, f(h), 147, f(h * 0.5), 73, 0, 74, 0, 77, 1, 78, 8, 271, dec, 179, dec, 79, 2, 340, styleH(st));
   };
   table('DIMSTYLE', [ds('Standard', 2.5, 2), ...[...styles].map(([n, d]) => ds(n, d.h, d.dec, d.st))], () => w(100, 'AcDbDimStyleTable'));
-  table('BLOCK_RECORD', [row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Model_Space', MS), row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Paper_Space', PS), ...[...blk.values()].map(v => row('BLOCK_RECORD', 'AcDbBlockTableRecord', v.name, v.rec)), ...[...recs].map(([b, h]) => row('BLOCK_RECORD', 'AcDbBlockTableRecord', b.name, h))]);
+  table('BLOCK_RECORD', [row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Model_Space', MS), row('BLOCK_RECORD', 'AcDbBlockTableRecord', '*Paper_Space', PS), ...[...blk.values()].map(v => row('BLOCK_RECORD', 'AcDbBlockTableRecord', v.name, v.rec)), ...[...recs].map(([b, h]) => row('BLOCK_RECORD', 'AcDbBlockTableRecord', b.name, h)), ...tipDefs.map(t => row('BLOCK_RECORD', 'AcDbBlockTableRecord', t.name, t.rec))]);
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'BLOCKS');
   const block = (name: string, rec: string, body?: () => void, base = pt(0, 0), atts = false) => {
     w(0, 'BLOCK', 5, H(), 330, rec, 100, 'AcDbEntity', 8, '0', 100, 'AcDbBlockBegin', 2, esc(name), 70, (/^\*[^MP]/.test(name) ? 1 : 0) + (atts ? 2 : 0)); xy(10, base); w(3, esc(name), 1, '');
@@ -680,15 +733,20 @@ export function writeDxf(doc: Doc): string {
     });
   }
   for (const [b, rec] of recs) block(b.name, rec, () => b.ents.forEach(e => put(e, e, rec)), b.base, b.ents.some(e => e.type === 'text' && e.tag));
+  for (const { name, rec, r } of tipDefs) block(name, rec, () => { if (r) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK' }; put({ type: 'poly', closed: true, v: [-r / 2, r / 2].map(x => ({ x, y: 0, b: 1, w0: r, w1: r })) }, p, rec); if (r === 0.5) put(line(pt(-0.5, 0), pt(-1, 0)), p, rec); } });
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
   for (const e of ents) put(e, e, MS);
   const root = H(), grp = H();
-  w(0, 'ENDSEC', 0, 'SECTION', 2, 'OBJECTS', 0, 'DICTIONARY', 5, root, 330, 0, 100, 'AcDbDictionary', 281, 1, 3, 'ACAD_GROUP', 350, grp, 3, 'ACAD_PLOTSTYLENAME', 350, plotDict,
+  w(0, 'ENDSEC', 0, 'SECTION', 2, 'OBJECTS', 0, 'DICTIONARY', 5, root, 330, 0, 100, 'AcDbDictionary', 281, 1, 3, 'ACAD_GROUP', 350, grp, 3, 'ACAD_MLEADERSTYLE', 350, mlDict, 3, 'ACAD_PLOTSTYLENAME', 350, plotDict,
+    0, 'DICTIONARY', 5, mlDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Standard', 350, mlStyle,
+    0, 'MLEADERSTYLE', 5, mlStyle, 330, mlDict, 100, 'AcDbMLeaderStyle', 179, 2, 170, 2, 171, 1, 172, 0, 90, 2, 40, '0.0', 41, '0.0', 173, 1, 91, BY_BLOCK, 340, byBlock, 92, -2, 290, 1, 42, '2.0', 291, 1, 43, '8.0', 3, 'Standard', 44, '4.0', 300, '', 342, styleH(), 174, 1, 178, 1, 175, 1, 176, 0, 93, BY_BLOCK, 45, '4.0', 292, 0, 297, 0, 46, '4.0', 94, BY_BLOCK, 47, '1.0', 49, '1.0', 140, '1.0', 293, 1, 141, '0.0', 294, 1, 177, 0, 142, '1.0', 295, 0, 296, 0, 143, '3.75', 271, 0, 272, 9, 273, 9, 298, 0,
     0, 'DICTIONARY', 5, grp, 330, root, 100, 'AcDbDictionary', 281, 1,
     0, 'ACDBDICTIONARYWDFLT', 5, plotDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Normal', 350, plotNormal, 100, 'AcDbDictionaryWithDefault', 340, plotNormal,
     0, 'ACDBPLACEHOLDER', 5, plotNormal, 330, plotDict, 0, 'ENDSEC', 0, 'EOF');
   const body = out.splice(0);
-  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, 4, 9, '$MEASUREMENT', 70, 1,
-    9, '$LTSCALE', 40, f(doc.ltscale), 9, '$CLAYER', 8, esc(doc.current), 9, '$TEXTSTYLE', 7, esc(doc.textStyle.name), 9, '$EXTMIN', 10, f(b.x0), 20, f(b.y0), 30, '0.0', 9, '$EXTMAX', 10, f(b.x1), 20, f(b.y1), 30, '0.0', 0, 'ENDSEC');
+  const multi = leads.some(e => !e.old); // MULTILEADER chỉ có từ AutoCAD 2008: ghi AC1018 thì ODA bỏ mất đối tượng này
+  const classes = multi ? [0, 'SECTION', 2, 'CLASSES', 0, 'CLASS', 1, 'MULTILEADER', 2, 'AcDbMLeader', 3, 'ACDB_MLEADER_CLASS', 90, 1025, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'MLEADERSTYLE', 2, 'AcDbMLeaderStyle', 3, 'ACDB_MLEADERSTYLE_CLASS', 90, 4095, 91, 0, 280, 0, 281, 0, 0, 'ENDSEC'] : [];
+  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, multi ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, 4, 9, '$MEASUREMENT', 70, 1,
+    9, '$LTSCALE', 40, f(doc.ltscale), 9, '$CLAYER', 8, esc(doc.current), 9, '$TEXTSTYLE', 7, esc(doc.textStyle.name), 9, '$EXTMIN', 10, f(b.x0), 20, f(b.y0), 30, '0.0', 9, '$EXTMAX', 10, f(b.x1), 20, f(b.y1), 30, '0.0', 0, 'ENDSEC', ...classes);
   return [...out, ...body, ''].join('\r\n');
 }

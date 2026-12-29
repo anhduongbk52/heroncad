@@ -12,11 +12,11 @@ const measure = (e: Entity, p: Prop): number | null => {
     case 'r': return e.type === 'circle' || e.type === 'arc' ? e.r : null;
     case 'len': return curveLen(e) || null;
     case 'area': return area(e);
-    case 'h': return e.type === 'text' || e.type === 'dim' ? e.h : null;
+    case 'h': return e.type === 'text' || e.type === 'dim' ? e.h : e.type === 'leader' ? e.text?.h ?? null : null;
     case 'val': return e.type === 'dim' ? dimValue(e) : null;
   }
 };
-const texts = (e: Entity) => (e.type === 'text' ? [e.s] : e.type === 'dim' ? [e.text ?? ''] : e.type === 'insert' ? (e.att ?? []).map(a => a.s) : []);
+const texts = (e: Entity) => (e.type === 'text' ? [e.s] : e.type === 'dim' ? [e.text ?? ''] : e.type === 'leader' ? [e.text?.s ?? ''] : e.type === 'insert' ? (e.att ?? []).map(a => a.s) : []);
 export function matches(e: Entity, c: Criteria): boolean {
   if (c.type && e.type !== c.type) return false;
   if (c.layer && e.layer !== c.layer) return false;

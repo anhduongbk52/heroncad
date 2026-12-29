@@ -3,6 +3,7 @@ import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
 import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
+import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { Face, faceOf } from '../core/style';
@@ -126,6 +127,7 @@ export class View {
   shape(c: CanvasRenderingContext2D, e: Shape) {
     if (e.type === 'text') this.text(c, e.tag ? { ...e, s: e.tag } : e);
     else if (e.type === 'hatch') { c.beginPath(); this.loops(c, e); c.stroke(); }
+    else if (e.type === 'leader') for (const k of leadParts(e)) this.shape(c, k);
     else if (e.type === 'insert') for (const k of expand(e)) this.shape(c, k);
     else if (e.type === 'dim') this.dim(c, dimGeo(e));
     else { c.beginPath(); this.path(c, e); if (isWide(e) && maxWidth(e) * this.scale > 2) this.rings(c, e); c.stroke(); }
@@ -158,6 +160,7 @@ export class View {
     const tone = (e: Entity) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
     const take = (e: Entity, size: number) => {
       if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if ((layers.get(k.layer) ?? doc.layers[0]).visible && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
       const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
       if (x < -6 || x >= W - 6 || !(i >= 0 && i < seen.length) || seen[i]) return;

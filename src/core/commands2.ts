@@ -11,6 +11,7 @@ import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
 import { TextStyle } from './style';
 import { makeAtts } from './blocks';
+import { retext, sizeLead } from './leader';
 import type { Doc } from './doc';
 import type { Cmd, Command, Runner } from './runner';
 
@@ -158,23 +159,6 @@ const chain = (baseline: boolean) => function* (h: Runner): Cmd {
     marks.push([h.doc.mark(), d]); h.doc.add(e); prev = e;
   }
 };
-function* cLeader(h: Runner): Cmd {
-  const a = yield* askPt(tr('Điểm đặt mũi tên'));
-  if (!isPt(a)) return;
-  const ps = [a], z = h.mem.dimH, m = h.mem, path = (l: Pt[]): Shape => (m.leadCurve && l.length > 2 && fitSpline(l)) || poly(l);
-  for (;;) {
-    const q = yield* askPt(ps.length < 2 ? tr('Điểm tiếp theo') : tr('Điểm tiếp theo, Enter để nhập chữ'), { base: ps[ps.length - 1], opts: { S: m.leadCurve ? tr('Nét thẳng') : tr('Nét cong'), A: m.leadBare ? tr('Có mũi tên') : tr('Bỏ mũi tên'), ...(ps.length > 1 && { U: tr('Lùi') }) }, preview: q => [path([...ps, q])] });
-    if (!q) break;
-    if ('opt' in q) { if (q.opt === 'S') m.leadCurve = !m.leadCurve; else if (q.opt === 'A') m.leadBare = !m.leadBare; else { ps.pop(); h.last = ps[ps.length - 1]; } continue; }
-    if (isPt(q) && !same(q, ps[ps.length - 1])) ps.push(q);
-  }
-  if (ps.length < 2) return;
-  const s = yield* askText(tr('Nội dung ghi chú (gõ \\P để xuống dòng)'), '');
-  const u = unit(sub(ps[1], a)), n = mul(perp(u), z / 6), b = add(a, mul(u, z)), e = ps[ps.length - 1], left = e.x < ps[ps.length - 2].x;
-  if (!m.leadBare) h.doc.add(mkHatch([poly([a, add(b, n), sub(b, n)], true).v], 'SOLID', 1, 0));
-  h.doc.add(path(ps));
-  if (s) h.doc.add({ type: 'text', p: pt(e.x + (left ? -z : z) / 2, e.y), h: z, rot: 0, s: s.replace(/\\P/g, '\n'), ha: left ? 2 : 0, va: 2 });
-}
 
 // ---------- Vẽ ----------
 function* cSpline(h: Runner): Cmd {
@@ -443,6 +427,7 @@ function matchTo(h: Runner, s: Entity, es: Entity[]) {
     const e = h.doc.get(id)!;
     if (e.type === 'text' && s.type === 'text' && matchOn.has('X')) { const { st, wf, ob, ff, ...g } = e; h.doc.replace(id, { ...g, h: s.h, ...(s.st && { st: s.st }), ...(s.wf && { wf: s.wf }), ...(s.ob && { ob: s.ob }), ...(s.ff && { ff: s.ff }) } as TextS); }
     else if (e.type === 'dim' && s.type === 'dim' && matchOn.has('D')) { const { st, ...g } = e; h.doc.replace(id, { ...g, h: s.h, dec: s.dec, ...(s.st && { st: s.st }) } as DimS); }
+    else if (e.type === 'leader' && s.type === 'leader' && matchOn.has('D')) { const n = sizeLead(e, s.text?.h ?? s.z), { tip, curved, ...g } = n; h.doc.replace(id, { ...g, ...(s.tip && { tip: s.tip }), ...(s.curved && { curved: true }), ...(n.text && s.text && { text: { ...n.text, st: s.text.st, wf: s.text.wf, ob: s.text.ob } }) }); }
     else if (e.type === 'poly' && s.type === 'poly' && matchOn.has('P')) { const w = evenWidth(s); if (w !== null && w !== evenWidth(e)) h.doc.replace(id, setWidth(e, w)); }
     else if (e.type === 'hatch' && s.type === 'hatch' && matchOn.has('H')) h.doc.replace(id, { ...restyle(e, s.pattern, s.scale, s.angle), lines: s.lines });
   }
@@ -531,9 +516,9 @@ function* cFind(h: Runner): Cmd {
   const a = yield* askText(tr('Tìm chữ')), b = a ? yield* askText(tr('Thay bằng (để trống nếu chỉ tìm)'), '') : null;
   if (!a) return;
   const hit = (s?: string) => !!s && s.toLowerCase().includes(a.toLowerCase()), re = new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), put = (s: string) => s.replace(re, () => b!);
-  const es = h.doc.list().filter(e => h.doc.isEditable(e) && ((e.type === 'text' && hit(e.s)) || (e.type === 'dim' && hit(e.text)) || (e.type === 'insert' && e.att?.some(t => hit(t.s)))));
+  const es = h.doc.list().filter(e => h.doc.isEditable(e) && ((e.type === 'text' && hit(e.s)) || (e.type === 'dim' && hit(e.text)) || (e.type === 'leader' && hit(e.text?.s)) || (e.type === 'insert' && e.att?.some(t => hit(t.s)))));
   if (b) for (const e of es) {
-    if (e.type === 'text') h.doc.replace(e.id, { ...e, s: put(e.s) }); else if (e.type === 'dim') h.doc.replace(e.id, { ...e, text: put(e.text!) });
+    if (e.type === 'text') h.doc.replace(e.id, { ...e, s: put(e.s) }); else if (e.type === 'dim') h.doc.replace(e.id, { ...e, text: put(e.text!) }); else if (e.type === 'leader') h.doc.replace(e.id, retext(e, { ...e.text!, s: put(e.text!.s) }));
     else if (e.type === 'insert') h.doc.replace(e.id, { ...e, att: e.att!.map(t => ({ ...t, s: put(t.s) })) });
   }
   h.sel = new Set(es.map(e => e.id));
@@ -548,7 +533,7 @@ export function describe(e: Entity, d: Doc): string {
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);
   else if (e.type === 'ellipse') more.push(tr`tâm ${at(e.c)}`); else if (e.type === 'xline') more.push(e.ray ? tr('tia') : tr('vô hạn'), tr`qua ${at(e.p)}`, tr`góc ${num(norm(ang(e.u)) / deg)}°`); else if (e.type === 'spline') more.push(e.fit ? tr`đi qua ${e.fit.length} điểm` : tr`${e.c.length} điểm điều khiển`, tr`bậc ${e.deg}`, e.closed ? tr('kín') : tr('hở')); else if (e.type === 'poly') more.push(tr`${e.v.length} đỉnh`, e.closed ? tr('kín') : tr('hở'), ...(isWide(e) ? [tr`bề rộng ${evenWidth(e) === null ? tr('thay đổi') : num(evenWidth(e)!)}`] : []));
   else if (e.type === 'text') more.push(`"${e.s}"`, tr`tại ${at(e.p)}`, tr`cao ${num(e.h)}`); else if (e.type === 'point') more.push(tr`tại ${at(e.p)}`);
-  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern);
+  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
   if (L) more.push(tr`dài ${num(L)}`);
   if (S) more.push(tr`diện tích ${num(S)}`);
   return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype}` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
@@ -594,7 +579,7 @@ function* cPurge(h: Runner): Cmd {
   for (let n = -1; n !== d.blocks.length;) { n = d.blocks.length; for (const b of [...d.blocks]) d.removeBlock(b.name); }
   const all: Entity[] = [...d.list(), ...d.blocks.flatMap(b => b.ents)], atts = all.flatMap(e => (e.type === 'insert' ? ((e as InsertS).att ?? []) : [])), used = new Set(atts.map(a => a.layer));
   for (const l of [...d.layers]) if (l.name.toLowerCase() !== 'defpoints' && !used.has(l.name)) d.removeLayer(l.name);
-  const st = new Set([...all, ...atts].map(e => ('st' in e ? e.st : undefined)));
+  const st = new Set([...all, ...atts].map(e => (e.type === 'leader' ? e.text?.st : 'st' in e ? e.st : undefined)));
   d.styles = d.styles.filter(s => s === d.textStyle || s.name === 'Standard' || st.has(s));
   h.log(tr`Đã dọn ${blocks - d.blocks.length} khối, ${layers - d.layers.length} layer, ${styles - d.styles.length} kiểu chữ không dùng.`);
 }
@@ -628,7 +613,6 @@ export const MORE: Command[] = [
   { name: 'DIMCENTER', aliases: ['DCE'], label: tr('Dấu tâm'), group: K, run: cDimCenter },
   { name: 'CENTERMARK', aliases: ['CM'], label: tr('Đường tâm lỗ'), group: K, run: cCenterMark },
   { name: 'CENTERLINE', aliases: ['CL'], label: tr('Đường tâm hai cạnh'), group: K, run: cCenterLine },
-  { name: 'LEADER', aliases: ['LE', 'LEAD', 'QLEADER', 'MLD', 'MLEADER'], label: tr('Đường dẫn'), group: K, run: cLeader },
   { name: 'SPLINE', aliases: ['SPL'], label: tr('Đường cong'), group: D, run: cSpline },
   { name: 'XLINE', aliases: ['XL'], label: tr('Đường dựng hình'), group: D, run: cXline },
   { name: 'RAY', aliases: [], label: tr('Tia'), group: D, run: cRay },

@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung ngoài AutoCAD: ghép hình, cắt theo khung, chia đoạn, chọn chuỗi nét, căn hàng, sửa đỉnh. */
+import { sizeLead } from './leader';
 import { tr } from './lang';
 import { Prim, Pt, TAU, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, intersect, mul, norm, onPrim, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
 import { Entity, PolyS, Shape, Vtx, area, bbox, curveLen, edges, isClosed, line, nearest, poly, prims, uTol } from './entities';
@@ -180,14 +181,14 @@ function* cMoveRotate(h: Runner): Cmd {
   }
 }
 function* cScaleText(h: Runner): Cmd {
-  const es = (yield* select(h, tr('Chọn các chữ, Enter để tiếp tục'))).filter(e => e.type === 'text');
+  const es = (yield* select(h, tr('Chọn các chữ, Enter để tiếp tục'))).filter(e => e.type === 'text' || (e.type === 'leader' && e.text));
   if (!es.length) throw new O.OpError(tr('Chưa chọn chữ nào.'));
   const a = yield { kind: 'value', msg: tr`Chiều cao mới cho ${es.length} chữ`, num: true, def: num(h.mem.textH), opts: { M: tr('Theo chữ mẫu'), S: tr('Theo hệ số') } };
   let f = (_: number) => h.mem.textH;
   if (a && 'num' in a) { if (a.num <= 0) throw new O.OpError(tr('Chiều cao phải lớn hơn 0.')); const v = a.num; f = () => v; }
   else if (a && 'opt' in a && a.opt === 'S') { const k = yield* askNum(tr('Hệ số'), 1, v => v > 0); f = v => v * k!; }
   else if (a && 'opt' in a) { const m = yield* pickOne(h, tr('Chọn chữ mẫu')); if (!isPick(m)) return; if (m.e.type !== 'text') throw new O.OpError(tr('Đối tượng mẫu không phải chữ.')); const v = m.e.h; f = () => v; }
-  for (const e of es) if (e.type === 'text') h.doc.replace(e.id, { ...e, h: f(e.h) });
+  for (const e of es) if (e.type === 'text') h.doc.replace(e.id, { ...e, h: f(e.h) }); else if (e.type === 'leader') h.doc.replace(e.id, sizeLead(e, f(e.text!.h)));
   h.log(tr`Đã đổi cỡ ${es.length} chữ.`);
 }
 const SIDES: Record<string, string> = { L: tr('Mép trái'), C: tr('Giữa theo ngang'), R: tr('Mép phải'), T: tr('Mép trên'), M: tr('Giữa theo dọc'), B: tr('Mép dưới'), H: tr('Dàn đều theo ngang'), V: tr('Dàn đều theo dọc') };

@@ -1,4 +1,5 @@
 /** Bảng layer, bảng thuộc tính và các ô chọn màu/kiểu nét. */
+import { retext, sizeLead } from '../core/leader';
 import { tr } from '../core/lang';
 import { evenWidth, setWidth } from '../core/width';
 import { TAU, ang, norm, pt, sub, polar, len, unit, mul } from '../core/geom';
@@ -104,6 +105,9 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'insert': return [e.def.tol ? [tr('Loại'), tr('Dung sai hình học')] : [tr('Tên khối'), e.def.name], ...(e.att ?? []).map((a, i): Field => [a.tag, a.s, s => ({ ...e, att: e.att!.map((b, k) => (k === i ? { ...b, s } : b)) })]),
       n('X', e.p.x, x => transform(e as Shape, translate(pt(x - e.p.x, 0)))), n('Y', e.p.y, y => transform(e as Shape, translate(pt(0, y - e.p.y)))),
       n(tr('Tỷ lệ'), e.sx, pos(k => transform(e as Shape, scaling(e.p, k / e.sx)))), n(tr('Góc (độ)'), e.rot / deg, a => transform(e as Shape, rotation(e.p, a * deg - e.rot)))];
+    case 'leader': return [[tr('Nội dung'), (e.text?.s ?? '').replace(/\n/g, '\\P'), ...(e.text ? [(s: string) => (s.trim() ? retext(e, { ...e.text!, s: s.replace(/\\P/g, '\n') }) : null)] : [])] as unknown as Field, ...(e.text ? [((f): Field => [f[0], f[1], v => { const r = f[2]!(v); return r && retext(e, r as TextS); }, f[3]])(styleField(e.text))] : []), n(tr('Cỡ chữ'), e.text?.h ?? e.z, pos(h => sizeLead(e, h))), n(tr('Cỡ mũi tên'), e.z, pos(z => ({ ...e, z }))),
+      [tr('Đầu mũi tên'), !e.tip ? '' : e.tip === '_NONE' ? '_NONE' : e.tip, s => { const { tip, ...g } = e; return s ? { ...g, tip: s } : g; }, [['', tr('Mũi tên đặc')], ['_DOT', tr('Chấm tròn')], ['_DOTSMALL', tr('Chấm nhỏ')], ['_NONE', tr('Không có')], ...(e.tip && !['_DOT', '_DOTSMALL', '_NONE'].includes(e.tip) ? [[e.tip, e.tip] as [string, string]] : [])]],
+      [tr('Kiểu đường'), e.curved ? '1' : '0', s => { const { curved, ...g } = e; return s === '1' ? { ...g, curved: true } : g; }, [['0', tr('Thẳng')], ['1', tr('Cong')]]], n(tr('Số mũi tên'), e.arms.reduce((k, a) => k + a.lines.length, 0))];
     case 'dim': return [n(e.kind === 'angular' ? tr('Góc đo (độ)') : tr('Giá trị đo'), dimValue(e)), [tr('Chữ thay thế'), e.text ?? '', s => ({ ...e, text: s.trim() || undefined })], styleField(e), n(tr('Cỡ chữ'), e.h, pos(h => ({ ...e, h }))), n(tr('Số thập phân'), e.dec, d => (Number.isInteger(d) && d >= 0 && d <= 8 ? { ...e, dec: d } : null))];
   }
 }

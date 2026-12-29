@@ -6,9 +6,11 @@ import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
 import { MORE4 } from './commands4';
 import { MORE5 } from './commands5';
+import { LEADERS } from './commands6';
+import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
-import { CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
+import { TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
 import { bare, wid } from './width';
 import * as O from './ops';
 import { InsertS, HatchS, edges } from './entities';
@@ -349,7 +351,7 @@ function* cText(h: Runner): Cmd {
 }
 function* cEditText(h: Runner): Cmd {
   let e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined;
-  if (e?.type !== 'text' && e?.type !== 'dim' && e?.type !== 'insert') {
+  if (e?.type !== 'text' && e?.type !== 'dim' && e?.type !== 'insert' && e?.type !== 'leader') {
     const a = yield { kind: 'pick', msg: tr('Chọn chữ, kích thước hoặc khối có thuộc tính') };
     if (!a || !('id' in a)) return;
     e = h.doc.get(a.id);
@@ -357,6 +359,10 @@ function* cEditText(h: Runner): Cmd {
   if (e?.type === 'text') {
     const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: e.s.replace(/\n/g, '\\P') };
     if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, { ...e, s: a.text.replace(/\\P/g, '\n') });
+  } else if (e?.type === 'leader') {
+    const p = e.arms[0].p, t: TextS = e.text ?? { type: 'text', p: add(p, pt(((e.arms[0].u.x < 0 ? -1 : 1) * e.z) / 2, e.z / 2)), h: e.z, rot: 0, s: '', ha: e.arms[0].u.x < 0 ? 2 : 0, va: 3 };
+    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: t.s.replace(/\n/g, '\\P') };
+    if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, retext(e, { ...t, s: a.text.replace(/\\P/g, '\n') }));
   } else if (e?.type === 'dim') {
     const a = yield { kind: 'text', msg: tr('Chữ kích thước (<> là giá trị đo)'), def: e.text ?? '<>' };
     if (a && 'text' in a) h.doc.replace(e.id, { ...e, text: a.text.trim() === '<>' || !a.text.trim() ? undefined : a.text });
@@ -861,7 +867,7 @@ function* cDimStyle(h: Runner): Cmd {
   h.mem.dimH = (yield* askNum(tr('Chiều cao chữ và mũi tên'), h.mem.dimH, v => v > 0))!;
   h.mem.dimDec = (yield* askNum(tr('Số chữ số thập phân'), h.mem.dimDec, v => Number.isInteger(v) && v >= 0 && v <= 8))!;
   let n = 0;
-  for (const id of h.sel) { const e = h.doc.get(id); if (e?.type === 'dim') { h.doc.replace(id, { ...e, h: h.mem.dimH, dec: h.mem.dimDec }); n++; } }
+  for (const id of h.sel) { const e = h.doc.get(id); if (e?.type === 'dim') { h.doc.replace(id, { ...e, h: h.mem.dimH, dec: h.mem.dimDec }); n++; } else if (e?.type === 'leader') { h.doc.replace(id, sizeLead(e, h.mem.dimH)); n++; } }
   h.log(n ? tr`Đã áp dụng cho ${n} kích thước đang chọn.` : tr('Áp dụng cho các kích thước vẽ từ bây giờ.'));
 }
 
@@ -940,6 +946,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...MORE3, ...MORE4, ...MORE5, ...MEASURE,
+  ...MORE, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

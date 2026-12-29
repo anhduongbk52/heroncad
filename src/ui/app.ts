@@ -249,7 +249,7 @@ over.addEventListener('dblclick', e => {
   else if (x.type === 'insert' && x.def.tol) go('TOLERANCE');
   else if (x.type === 'hatch') go('HATCHEDIT');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
-  else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert') go('DDEDIT');
+  else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
 });
 over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) extents(); });
 over.addEventListener('wheel', e => { e.preventDefault(); mouse = local(e); view.zoom(mouse, Math.exp((cfg.wheelFlip ? 1 : -1) * e.deltaY * (e.deltaMode ? 0.05 : 0.0016) * (cfg.wheel / 60))); track(); slide(); }, { passive: false });

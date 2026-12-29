@@ -213,6 +213,7 @@ export class Doc {
   /** Chữ từ bản vẽ khác: kiểu trùng tên thì dùng kiểu đang có, chưa có thì thêm vào. */
   private restyle<T extends Shape>(s: T): T {
     if (s.type === 'insert') return s.att ? { ...s, att: s.att.map(a => this.restyle(a)) } : s;
+    if (s.type === 'leader') return s.text ? { ...s, text: this.restyle(s.text) } : s;
     if (s.type !== 'text' && s.type !== 'dim') return s;
     if (!s.st) return this.textStyle === STANDARD ? s : { ...s, ...(s.type === 'text' ? styled(this.textStyle) : { st: this.textStyle }) };
     const own = this.styles.find(x => same(x.name, s.st!.name));
