@@ -2,7 +2,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Doc } from '../src/core/doc';
 import { pt } from '../src/core/geom';
 import { Entity, InsertS, TextS } from '../src/core/entities';
-import { readDxf, writeDxf } from '../src/core/dxf';
+// @ts-ignore: mã CommonJS của Electron
+import { countEntities } from '../electron/dxfcount.cjs';
+import { countDxf, readDxf, writeDxf } from '../src/core/dxf';
 import { Tab, blank, calcTab, cellAt, covers, fromData, heights, isTab, merge, moveTabGrip, resize, restyleTabs, setCell, stdStyle, tabDef, tabGrips, tabIns, typed, unmerge, updateFields, withTab } from '../src/core/table';
 import { FldEnv, HOST, calc, evalTpl, fldOf, fmtDate, fmtNum, formula, num, shiftRefs, toFormula } from '../src/core/field';
 import { bring, makeClip, pack, unpack } from '../src/core/clip';
@@ -107,6 +109,10 @@ describe('trường', () => {
   it('tên lấy từ xref được đổi như BIND, nếu không AutoCAD từ chối cả file', () => {
     const d = new Doc(); d.ltypes['NEN|DASHED'] = [1, -1]; d.addLayer({ ...d.layers[0], name: 'NEN|TUONG', ltype: 'NEN|DASHED' }); d.add({ type: 'line', a: pt(0, 0), b: pt(1, 1) }, { layer: 'NEN|TUONG' });
     const s = writeDxf(d); expect(s).not.toContain('NEN|'); expect(readDxf(s).doc.list()[0].layer).toBe('NEN$0$TUONG');
+  });
+  it('đếm đối tượng trong DXF khớp với bản vẽ, kể cả layout, khối, đa tuyến, thuộc tính', () => {
+    const d = new Doc(); d.add({ type: 'line', a: pt(0, 0), b: pt(1, 1) }); d.add(tabIns(blank(stdStyle(), 2, 2, 20), pt(0, 0))); d.defineBlock({ name: 'K', base: pt(0, 0), ents: [{ type: 'line', a: pt(0, 0), b: pt(1, 0), layer: '0', id: 1 } as Entity] }); d.add({ type: 'insert', def: d.block('K')!, p: pt(5, 5), sx: 1, sy: 1, rot: 0 });
+    d.go(d.layouts[0].id); d.add({ type: 'circle', c: pt(5, 5), r: 1 }); d.go(0); expect(countEntities(writeDxf(d))).toBe(4); expect(countEntities(writeDxf(d))).toBe(countDxf(d));
   });
   it('bản vẽ không có bảng, trường thì không thêm gì', () => { const d = new Doc(); d.add({ type: 'line', a: pt(0, 0), b: pt(1, 1) }); const s = writeDxf(d); expect(s).toContain('AC1018'); expect(s).not.toMatch(/TABLESTYLE|FIELDLIST/); });
   it('định nghĩa hình của bảng không đổi khi dựng lại', () => { const t = table([['a', 'b'], ['1', '=A2']], 'T'); expect(withTab(tabIns(t, pt(0, 0)), t).def).toEqual(tabDef(t)); });

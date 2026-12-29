@@ -3,7 +3,7 @@
   "Bản vẽ DWG, DXF": "DWG, DXF drawings",
   "File chưa được chọn qua hộp thoại.": "The file was not chosen through the dialog.",
   "quá thời gian": "timed out",
-  "Máy chưa có chương trình {0} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc AutoCAD, hoặc dùng DXF.": "No program on this computer can {0} DWG. Install ODA File Converter (free, opendesign.com) or AutoCAD, or use DXF.",
+  "Máy chưa có chương trình {0} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc dùng DXF.": "No program on this computer can {0} DWG. Install ODA File Converter (free, opendesign.com) or use DXF.",
   "{0} không {1} được file": "{0} could not {1} the file",
   "Không {0} được DWG ({1}).": "Cannot {0} the DWG ({1}).",
   "đọc": "read",

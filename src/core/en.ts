@@ -1153,7 +1153,7 @@ export const EN: Record<string, string> = {
   "DWG (mất vài giây)": "DWG (takes a few seconds)",
   "Đời DWG": "DWG version",
   " trở lên": " and later",
-  "Ghi DWG cần AutoCAD hoặc ODA File Converter trên máy. Chọn đời thấp hơn nếu người nhận dùng AutoCAD cũ.": "Writing DWG needs AutoCAD or ODA File Converter on this computer. Choose an older version if the recipient has an older AutoCAD.",
+  "Ghi DWG cần ODA File Converter (miễn phí) trên máy. Chọn đời thấp hơn nếu người nhận dùng AutoCAD cũ.": "Writing DWG needs ODA File Converter (free) on this computer. Choose an older version if the recipient has an older AutoCAD.",
   "An toàn dữ liệu": "File safety",
   "Tự lưu sau mỗi": "Autosave every",
   "phút, 0 là tắt": "minutes, 0 is off",

@@ -5,6 +5,7 @@ const fsSync = require('node:fs');
 const path = require('node:path');
 
 const { spawn } = require('node:child_process');
+const { countEntities } = require('./dxfcount.cjs');
 
 const filters = () => [{ name: tr('Bản vẽ DXF'), extensions: ['dxf'] }];
 // Chỉ ghi vào file người dùng đã chọn qua hộp thoại trong phiên này.
@@ -31,7 +32,7 @@ ipcMain.handle('read', async (_, file) => {
 });
 
 // ---------- DWG ----------
-// DWG là định dạng đóng nên nhờ chương trình có sẵn trên máy đổi sang DXF: AutoCAD trước, ODA File Converter sau.
+// DWG là định dạng đóng nên nhờ chương trình có sẵn trên máy đổi sang DXF: ODA File Converter (miễn phí) nếu có, không có mới dùng AutoCAD.
 async function converters() {
   const roots = [...new Set([process.env.ProgramFiles, process.env.ProgramW6432, process.env['ProgramFiles(x86)'], 'C:\\Program Files', 'D:\\Program Files'].filter(Boolean))], out = { acad: [], oda: [] };
   const scan = async (dir, exe, ok, to) => { for (const n of (await fs.readdir(dir).catch(() => [])).filter(ok)) { const f = path.join(dir, n, exe); if (fsSync.existsSync(f)) to.push({ name: n, exe: f }); } };
@@ -46,14 +47,14 @@ const runTool = (exe, args, cwd, ms = 240000) => new Promise((res, rej) => {
 });
 /** File chỉ dùng được khi có đoạn kết EOF; thiếu nghĩa là ghi dở. */
 async function readWhole(f) { const b = await fs.readFile(f).catch(() => null); return b && /EOF\s*$/.test(b.subarray(-16).toString('latin1')) ? b : null; }
-/** Chạy lần lượt AutoCAD rồi ODA trong một thư mục tạm; mỗi bước trả về nội dung file, null nếu không đạt. */
+/** Đổi trong một thư mục tạm. Đã cài ODA thì không bao giờ gọi AutoCAD: máy có thể còn file AutoCAD mà không còn quyền dùng. Trả về nội dung file, null nếu không đạt. */
 async function convert(what, prepare, viaAcad, viaOda) {
   const c = await converters();
-  if (!c.acad && !c.oda) throw new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc AutoCAD, hoặc dùng DXF.`);
+  if (!c.acad && !c.oda) throw new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc dùng DXF.`);
   const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'vicad-dwg-')), why = [];
   try {
     await fs.mkdir(path.join(dir, 'in')); await fs.mkdir(path.join(dir, 'out')); await prepare(path.join(dir, 'in'));
-    for (const [tool, run] of [[c.acad, viaAcad], [c.oda, viaOda]]) if (tool) try {
+    for (const [tool, run] of c.oda ? [[c.oda, viaOda]] : [[c.acad, viaAcad]]) try {
       const data = await run(tool, dir);
       if (data) return { data, by: tool.name };
       why.push(tr`${tool.name} không ${what} được file`);
@@ -72,7 +73,7 @@ const dwgToDxf = file => convert(tr('đọc'), dir => fs.copyFile(file, path.joi
   async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), 'ACAD2018', 'DXF', '0', '1', 'ban_ve.dwg'], dir); return readWhole(path.join(dir, 'out', 'ban_ve.dxf')); });
 
 const VERS = { 2018: 'AC1032', 2013: 'AC1027', 2010: 'AC1024', 2007: 'AC1021', 2004: 'AC1018', 2000: 'AC1015' };
-/** count: số đối tượng phải có trong DWG; AutoCAD đếm lại để chắc chắn không ghi thiếu. */
+/** count: số đối tượng phải có trong DWG. Sau khi ghi, DWG được đọc lại và đếm để chắc chắn không thiếu. */
 async function dxfToDwg(text, ver, count) {
   if (!VERS[ver]) ver = '2018';
   const good = async f => { const b = await fs.readFile(f).catch(() => null); return b && b.length > 1000 && b.subarray(0, 6).toString('latin1') === VERS[ver] ? b : null; };
@@ -84,7 +85,13 @@ async function dxfToDwg(text, ver, count) {
       if (n !== count) throw new Error(tr`chỉ nhận ${Number.isNaN(n) ? 0 : n} / ${count} đối tượng`);
       return good(at('ra.dwg'));
     },
-    async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), `ACAD${ver}`, 'DWG', '0', '1', 'ban_ve.dxf'], dir); return good(path.join(dir, 'out', 'ban_ve.dwg')); });
+    async (t, dir) => { await runTool(t.exe, [path.join(dir, 'in'), path.join(dir, 'out'), `ACAD${ver}`, 'DWG', '0', '1', 'ban_ve.dxf'], dir);
+      const data = await good(path.join(dir, 'out', 'ban_ve.dwg')); if (!data) return null;
+      const back = path.join(dir, 'lai'); await fs.mkdir(back); await runTool(t.exe, [path.join(dir, 'out'), back, 'ACAD2018', 'DXF', '0', '0', 'ban_ve.dwg'], dir);
+      const again = await readWhole(path.join(back, 'ban_ve.dxf')), n = again ? countEntities(again.toString('utf8')) : 0, need = countEntities(text);
+      if (n !== need) throw new Error(tr`chỉ nhận ${n} / ${need} đối tượng`);
+      return data;
+    });
 }
 /** Hỏi nơi lưu; loại file theo đuôi của tên gợi ý. */
 ipcMain.handle('save-path', async (e, name) => {

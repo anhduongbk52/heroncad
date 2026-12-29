@@ -659,7 +659,7 @@ export function writeDxf(doc: Doc): string {
   }
   const byBlock = H(), mlStyle = H(), mlDict = H(), layerH = new Map(doc.layers.map(l => [l.name, H()]));
   // Bản vẽ chưa đụng tới layout thì để AutoCAD tự tạo Layout1. Layout đang mở (hoặc đầu tiên) giữ tên khối *Paper_Space
-  const plain = doc.layouts.length === 1 && doc.layouts[0].fresh && !doc.layouts[0].raw && doc.layouts[0].name === 'Layout1' && !doc.modelPage, first = doc.layout ?? doc.layouts[0], layDict = H(), modelLay = H();
+  const plain = doc.layouts.length === 1 && doc.layouts[0].fresh && !doc.layouts[0].raw && doc.layouts[0].name === 'Layout1' && !doc.modelPage && every.length === ents.length, first = doc.layout ?? doc.layouts[0], layDict = H(), modelLay = H();
   const pages = plain ? [] : [first, ...doc.layouts.filter(l => l !== first)].map((l, i) => ({ l, h: H(), rec: i ? H() : PS, block: i ? `*Paper_Space${i - 1}` : '*Paper_Space' }));
   let sheet = '';
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => nameOf((t.st ?? std).name);

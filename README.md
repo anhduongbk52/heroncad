@@ -87,7 +87,7 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 - Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref, ảnh và bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - Layout, khung nhìn, tỷ lệ, biên cắt và layer ẩn theo khung được đọc và ghi trong DXF/DWG. Khung nhìn 3D bị bỏ qua và có báo; khung nhìn có hình xoay chỉ xem và in được.
-- DWG: đọc và ghi đều cần AutoCAD hoặc ODA File Converter (miễn phí) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Chỉ có ở bản desktop. Khi ghi bằng AutoCAD, số đối tượng được đếm lại trước khi thay file.
+- DWG: đọc và ghi đều cần ODA File Converter (miễn phí, opendesign.com) trên máy để đổi qua DXF; VICAD tự gọi, làm trên bản sao. Không cần AutoCAD; AutoCAD chỉ được gọi khi máy không cài ODA. Chỉ có ở bản desktop. Khi ghi, DWG được đọc lại và đếm số đối tượng trước khi thay file.
 - Bề rộng nét đa tuyến: PL gõ W (hoặc H là nửa bề rộng), REC gõ W, PE gõ W; sửa được ở bảng thuộc tính, MA chép được. Bề rộng thay đổi trong một đa tuyến thì vẽ nét liền ở phần thuôn, kể cả khi layer dùng nét đứt.
 - F và CHA chưa bo được cung và đường tròn.
 - Chưa có: MLINE, GROUP, WIPEOUT; đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
