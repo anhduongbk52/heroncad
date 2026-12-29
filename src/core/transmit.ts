@@ -4,7 +4,7 @@ import { Doc } from './doc';
 import { readDxf, writeDxf } from './dxf';
 import type { RefIO } from './xref';
 import type { Entity } from './entities';
-import { Ref, baseOf, stem } from './refs';
+import { Ref, baseOf, isDxf, stem } from './refs';
 
 export interface PackItem { /** Tên trong gói. */ name: string; from: string; kind: 'dwg' | 'img'; /** Chỗ các đường dẫn bên trong trỏ tới, theo đường dẫn đã ghi. */ inner: Map<string, string> }
 export interface PackList { items: PackItem[]; /** Đường dẫn đã ghi trong bản vẽ chính → tên trong gói. */ names: Map<string, string>; missing: { path: string; by: string; img: boolean }[]; fonts: string[]; warn: string[] }
@@ -35,6 +35,8 @@ export async function gather(doc: Doc, host: string, main: string, io: RefIO): P
       }
     }
   }
+  const dxf = out.items.filter(i => i.kind === 'dwg' && isDxf(i.name)).map(i => i.name);
+  if (dxf.length) out.warn.unshift(tr`AutoCAD không nạp được bản vẽ tham chiếu là DXF, chỉ nhận DWG: ${dxf.join(', ')}. Nếu người nhận dùng AutoCAD, hãy lưu các file này thành DWG rồi gắn lại.`);
   // Font chỉ dùng trong khối của bản vẽ tham chiếu cũng nằm trong bảng kiểu chữ của chính bản vẽ đó, nên đã gom đủ ở trên
   out.fonts = [...fonts.values()].sort(); return out;
 }

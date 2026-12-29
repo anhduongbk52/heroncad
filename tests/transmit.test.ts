@@ -27,11 +27,11 @@ test('gom cả tham chiếu lồng nhau, vòng, trùng tên; báo file thiếu',
   const d = readDxf(dwg(['a.dxf', 'D:\\khac\\a.dxf', 'loi.dxf'], ['anh.png', 'C:\\xa\\mat.jpg'])).doc, l = await gather(d, main, 'chinh.dwg', disk(files));
   expect(l.items.map(i => i.name).sort()).toEqual(['a.dxf', 'a_2.dxf', 'anh.png', 'anh_2.png', 'b.dxf', 'loi.dxf']);
   expect(l.missing.map(m => [baseOf(m.path), m.by, m.img])).toEqual(expect.arrayContaining([['mat.jpg', 'chinh.dwg', true], ['mat.dxf', 'a.dxf', false]])); expect(l.missing.length).toBe(2);
-  expect(l.fonts).toEqual(['arial.ttf', 'romans.shx', 'txt.shx']); expect(l.warn.length).toBe(1);
+  expect(l.fonts).toEqual(['arial.ttf', 'romans.shx', 'txt.shx']); expect(l.warn.length).toBe(2); expect(l.warn[0]).toMatch(/AutoCAD.*DWG: a\.dxf, a_2\.dxf, loi\.dxf, b\.dxf\./);
   const a = l.items.find(i => i.from === 'C:\\ct\\a.dxf')!; expect(a.inner.get('x|chinh.dxf')).toBe('chinh.dwg'); expect(a.inner.get('x|tang\\b.dxf')).toBe('b.dxf');
   const before = writeDxf(d), t = readDxf(packDoc(d, l)).doc; expect(writeDxf(d)).toBe(before);
   expect(t.blocks.flatMap(b => (b.xref ? [b.xref.path] : [])).sort()).toEqual(['.\\a.dxf', '.\\a_2.dxf', '.\\loi.dxf']); expect(t.images().map(i => i.path).sort()).toEqual(['.\\anh.png', 'C:\\xa\\mat.jpg']);
-  const n = packNote('chinh.dwg', l, { got: ['arial.ttf'], lost: ['romans.shx'] }); expect(n).toContain('mat.jpg'); expect(n).toContain('romans.shx');
+  const n = packNote('chinh.dwg', l, { got: ['arial.ttf'], lost: ['romans.shx'] }); expect(n).toContain('mat.jpg'); expect(n).toContain(l.warn[0]); expect(n).toContain('romans.shx');
 });
 test('sửa đường dẫn trong DXF: chỉ đổi đúng các dòng đó', () => {
   const s = dwg(['tầng\\b.dxf'], ['ảnh\\x.png']).replace(/\n/g, '\r\n'), raw = Buffer.from(s, 'utf8').toString('latin1'), to = new Map([['x|tầng\\b.dxf', 'bé.dxf'], ['i|ảnh\\x.png', 'x.png']]), t = repath(s, raw, to)!;
@@ -41,7 +41,7 @@ test('sửa đường dẫn trong DXF: chỉ đổi đúng các dòng đó', () 
 });
 test('bản vẽ là DWG tham chiếu file bị đổi tên thì cảnh báo', async () => {
   const files = { 'C:\\ct\\a.dwg': dwg(['tang\\k.dxf']), 'C:\\ct\\k.dxf': dwg([]), 'C:\\ct\\tang\\k.dxf': dwg([]) }, l = await gather(readDxf(dwg(['k.dxf', 'a.dwg'])).doc, main, 'chinh.dwg', disk(files));
-  expect(l.warn.length).toBe(1); expect(l.warn[0]).toContain('k_2.dxf'); expect((await gather(new Doc(), '', 'x.dwg', disk({}))).items).toEqual([]);
+  expect(l.warn.length).toBe(2); expect(l.warn[1]).toContain('k_2.dxf'); expect((await gather(readDxf(dwg(['m.dwg'], ['x.png'])).doc, main, 'chinh.dwg', disk({ 'C:\\ct\\m.dwg': dwg([]), 'C:\\ct\\x.png': 'p' }))).warn).toEqual([]); expect((await gather(new Doc(), '', 'x.dwg', disk({}))).items).toEqual([]);
 });
 test('ZIP đọc lại đúng từng byte', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'hc-zip-')), f = join(dir, 'x.zip');

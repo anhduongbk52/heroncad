@@ -37,3 +37,5 @@ export function refPath(x: Ref, host: string): string {
 /** Tên thuộc bản vẽ tham chiếu, dạng TEN|LAYER. */
 export const isDep = (n: string) => n.includes('|');
 export const depOf = (n: string) => n.slice(0, Math.max(0, n.indexOf('|')));
+/** AutoCAD chỉ nạp xref là DWG; HeronCAD đọc được cả DXF nên phải báo trước. */
+export const isDxf = (f: string) => /\.dxf$/i.test(f.trim());

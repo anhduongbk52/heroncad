@@ -11,17 +11,18 @@ import { combine } from './commands4';
 import { audit } from './audit';
 import type { Cmd, Command, Runner } from './runner';
 import { STATE, RefPart, bindRef, refIns, refsOf, unitScale } from './xref';
-import { refPath } from './refs';
+import { isDxf, refPath } from './refs';
 
 const err = (m: string): never => { throw new OpError(m); };
 export interface AttachOpts { /** Rỗng là hỏi trên bản vẽ. */ k?: number; rot?: number; at?: Pt }
 /** Đặt xref vừa đọc vào bản vẽ. Hủy giữa chừng thì bản vẽ không đổi. */
+export const dxfNote = () => tr('AutoCAD không nạp được bản vẽ tham chiếu là DXF, chỉ nhận DWG. Nếu bản vẽ này sẽ mở bằng AutoCAD, hãy lưu file tham chiếu thành DWG rồi gắn file đó.');
 export function* placeRef(h: Runner, part: RefPart, o: AttachOpts = {}): Cmd {
   let k = o.k ?? 1, rot = o.rot ?? 0; const def = part.def;
   for (;;) {
     const a = o.at ?? (yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), R: tr('Góc xoay') }, preview: q => [refIns(def, q, k, rot)] }));
     if (!a) return;
-    if (isPt(a)) { h.doc.setRefs([part]); h.sel = new Set([h.doc.add(refIns(h.doc.block(def.name)!, a, k, rot))]); h.log(tr`Đã gắn "${def.name}" từ ${def.xref!.file ?? def.xref!.path}.`); return; }
+    if (isPt(a)) { h.doc.setRefs([part]); h.sel = new Set([h.doc.add(refIns(h.doc.block(def.name)!, a, k, rot))]); h.log(tr`Đã gắn "${def.name}" từ ${def.xref!.file ?? def.xref!.path}.`); if (isDxf(def.xref!.file ?? def.xref!.path)) h.log(dxfNote(), true); return; }
     if ('opt' in a) { if (a.opt === 'S') k = (yield* askNum(tr('Tỷ lệ'), k, v => v > 0)) ?? k; else rot = ((yield* askNum(tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
   }
 }

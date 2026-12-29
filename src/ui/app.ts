@@ -29,10 +29,10 @@ import { RefIO, RefReport, STATE, findImages, loadRefs, readRef, refName, refsOf
 import { recoverDxf } from '../core/recover';
 import { PackList, gather as gatherPack, packDoc, packNote, repath } from '../core/transmit';
 import { transmitDialog } from './transmit';
-import { imgWidth, placeImage, placeRef, tellAudit } from '../core/commands10';
+import { dxfNote, imgWidth, placeImage, placeRef, tellAudit } from '../core/commands10';
 import { ImgDef, imgKey } from '../core/image';
 import { forget, measure as sizeUp, onPicture } from './images';
-import { baseOf, dirOf, isAbs, relPath, stem } from '../core/refs';
+import { baseOf, dirOf, isAbs, isDxf, relPath, stem } from '../core/refs';
 import { attachDialog, refManager } from './xref';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
 import { DESK, SHEET, View, canvasTheme } from './view';
@@ -549,7 +549,7 @@ async function reloadRefs(names: string[]) {
   h.prune(); refresh(); draw(true);
 }
 async function relinkRef(name: string, path: string, home?: string) {
-  h.doc.editRef(name, d => { const { file: _, home: _h, rel: _r, ...x } = d.xref!; return { ...d, xref: { ...x, path, ...(home && { home }), ...(isAbs(path) && !home && { rel: true }) } }; }); await reloadRefs([name]);
+  h.doc.editRef(name, d => { const { file: _, home: _h, rel: _r, ...x } = d.xref!; return { ...d, xref: { ...x, path, ...(home && { home }), ...(isAbs(path) && !home && { rel: true }) } }; }); await reloadRefs([name]); if (isDxf(path)) log(dxfNote(), true);
 }
 async function attachRef(o: { overlay?: boolean; path?: string } = {}) {
   if (busy()) return;

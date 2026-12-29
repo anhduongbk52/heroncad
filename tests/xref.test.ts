@@ -5,6 +5,8 @@ import { line, bbox } from '../src/core/entities';
 import { pt } from '../src/core/geom';
 import { joinPath, refPath, relPath } from '../src/core/refs';
 import { RefIO, bindRef, loadRefs, readRef, refIns } from '../src/core/xref';
+import { Runner } from '../src/core/runner';
+import { placeRef } from '../src/core/commands10';
 
 const at = (l: string) => ({ layer: l });
 /** nen.dxf chứa con.dxf (gắn) và phu.dxf (overlay). */
@@ -79,4 +81,12 @@ describe('xref', () => {
   it('layer của xref không đổi tên, không xóa, không vẽ lên được', async () => {
     const d = await host(); expect(d.updateLayer('NEN|Tuong', { name: 'X' })).toBe(false); expect(d.removeLayer('NEN|Tuong')).toBeTruthy(); d.setCurrent('NEN|Tuong'); expect(d.current).toBe('0');
   });
+});
+
+it('gắn xref DXF thì báo AutoCAD không nạp được, xref DWG thì không', async () => {
+  for (const [f, warn] of [['nen.DXF', true], ['nen.dwg', false]] as const) {
+    const fs: RefIO = { find: async (_, ps) => ps.map(p => 'c:\\v\\' + p), dxf: async () => writeDxf(new Doc()) }, { part } = await readRef('NEN', { path: f }, HOST, fs), h = new Runner(new Doc()), said: string[] = [];
+    h.log = s => { said.push(s); }; h.exec({ name: 'XATTACH', aliases: [], label: '', group: '' }, placeRef(h, part, { at: pt(0, 0) }));
+    expect(h.doc.every().length).toBe(1); expect(said.some(s => s.includes('AutoCAD'))).toBe(warn);
+  }
 });

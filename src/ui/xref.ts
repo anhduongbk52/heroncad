@@ -1,9 +1,9 @@
 /** Hộp thoại gắn bản vẽ tham chiếu và bảng quản lý (XREF), như External References của AutoCAD. */
 import { tr } from '../core/lang';
 import type { Runner } from '../core/runner';
-import { AttachOpts, bind, detach, detachImages, setOverlay, typeName, unload, unloadImages } from '../core/commands10';
+import { AttachOpts, bind, detach, detachImages, dxfNote, setOverlay, typeName, unload, unloadImages } from '../core/commands10';
 import { STATE, refsOf } from '../core/xref';
-import { baseOf, isAbs, refPath } from '../core/refs';
+import { baseOf, isAbs, isDxf, refPath } from '../core/refs';
 import { BlockDef, Xref, inner } from '../core/blocks';
 import { ImgDef, imgKey } from '../core/image';
 import { ask, el } from './dom';
@@ -19,7 +19,7 @@ export function attachDialog(file: string, k: number, img = false): Promise<Atta
     const over = el('select', {}, ...opt([['', tr('Attach: đi theo khi bản vẽ này được tham chiếu')], ['1', tr('Overlay: không đi theo')]], last.overlay ? '1' : '')), path = el('select', {}, ...opt(pathKinds(), last.path));
     const n = (v: string, label: string) => el('input', { value: v, inputMode: 'decimal', ariaLabel: label }), scale = n(String(Number(k.toPrecision(8))), img ? tr('Bề ngang') : tr('Tỷ lệ')), rot = n('0', tr('Góc xoay (độ)')), at = el('input', { type: 'checkbox', checked: true }), msg = el('p', { className: 'hint warn', role: 'status' });
     const row = (t: string, c: HTMLElement) => el('label', {}, el('span', {}, t), c); let out: Attach | null = null;
-    const d = el('dialog', { className: 'xattach' }, el('h2', {}, img ? tr('Gắn ảnh') : tr('Gắn bản vẽ tham chiếu')), el('p', { className: 'file', title: file }, el('b', {}, baseOf(file)), el('small', {}, file)));
+    const d = el('dialog', { className: 'xattach' }, el('h2', {}, img ? tr('Gắn ảnh') : tr('Gắn bản vẽ tham chiếu')), el('p', { className: 'file', title: file }, el('b', {}, baseOf(file)), el('small', {}, file)), !img && isDxf(file) && el('p', { className: 'hint warn' }, dxfNote()));
     const f = el('form', { method: 'dialog', onsubmit: (e: SubmitEvent) => {
       const s = parseFloat(scale.value.replace(',', '.')), a = parseFloat(rot.value.replace(',', '.')); if (!(s > 0) || !Number.isFinite(a)) { e.preventDefault(); msg.textContent = img ? tr('Bề ngang phải lớn hơn 0, góc phải là số.') : tr('Tỷ lệ phải lớn hơn 0, góc phải là số.'); return; }
       Object.assign(last, { overlay: !!over.value, path: path.value }); out = { overlay: !img && !!over.value, path: path.value as PathKind, k: s, rot: (a * Math.PI) / 180, ...(!at.checked && { at: { x: 0, y: 0 } }) };

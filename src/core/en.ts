@@ -2465,4 +2465,6 @@ export const EN: Record<string, string> = {
   "Tạo gói ZIP...": "Create ZIP...",
   "DWG được đọc nhờ {0}; chỗ nào nó tự vá thì nó không báo lại, hãy so với bản cũ nếu có.": "The DWG was read by {0}, which does not report what it repaired; compare with an older copy if you have one.",
   "DWG hỏng nặng thì ODA File Converter không đọc được. Hãy thử bản .bak cạnh file, hoặc bản DXF nếu có.": "ODA File Converter cannot read badly damaged DWG files. Try the .bak copy next to the file, or a DXF copy if there is one.",
+  "AutoCAD không nạp được bản vẽ tham chiếu là DXF, chỉ nhận DWG. Nếu bản vẽ này sẽ mở bằng AutoCAD, hãy lưu file tham chiếu thành DWG rồi gắn file đó.": "AutoCAD cannot load DXF files as external references, only DWG. If this drawing will be opened in AutoCAD, save the referenced file as DWG and attach that instead.",
+  "AutoCAD không nạp được bản vẽ tham chiếu là DXF, chỉ nhận DWG: {0}. Nếu người nhận dùng AutoCAD, hãy lưu các file này thành DWG rồi gắn lại.": "AutoCAD cannot load DXF files as external references, only DWG: {0}. If the recipient uses AutoCAD, save these files as DWG and attach them again.",
 };
