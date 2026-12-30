@@ -1,9 +1,11 @@
 /** Dàn trang in: chuyển bản vẽ thành SVG theo milimét trên giấy. */
 import { Box, Pt, Prim, add, ang, len, clipSeg, overlap, primAt, pt } from './geom';
-import { PolyS, Entity, LINE_GAP, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
+import { PolyS, Entity, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
 import { bands, evenWidth, isWide, thin } from './width';
 import { Doc, isOn, printable } from './doc';
-import { faceOf } from './style';
+import { FONTS, type Face } from './style';
+import { setText } from './glyphs';
+import { bars, layout } from './mtext';
 import { imgFilter, imgFrame, pictures } from './image';
 import { hatchSegs } from './hatch';
 import { boundsOf } from './ops';
@@ -48,20 +50,29 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
     for (let i = 1; i <= parts; i++) s += `A${n(r * k)} ${n(r2 * k)} ${n(rot)} ${Math.abs(p.sw) / parts > Math.PI ? 1 : 0} ${p.sw > 0 ? 0 : 1} ${P(primAt(p, i / parts))}`;
     return s;
   };
-  const text = (t: TextS, col: string) => {
-    const top = textBox(t).y1 * k, size = t.h * k, at = T(t.p);
-    const fc = faceOf(t), sx = (t.wf ?? 1) * fc.sx, skew = -Math.tan(((t.ob ?? 0) * Math.PI) / 180), flat = sx === 1 && !skew;
-    const ls = t.s.split('\n').map((l, i) => { const y = n(-top + size + i * size * LINE_GAP); return `<text ${flat ? `y="${y}"` : `transform="matrix(${sx.toFixed(5)} 0 ${skew.toFixed(5)} 1 0 ${y})"`}>${xml(l)}</text>`; }).join('');
-    return `<g transform="translate(${n(at.x)} ${n(at.y)}) rotate(${n((-t.rot * 180) / Math.PI)})" font-family="${fc.css}"${fc.bold ? ' font-weight="bold"' : ''}${fc.italic ? ' font-style="italic"' : ''} font-size="${n(size / metrics.cap(t))}" text-anchor="${['start', 'middle', 'end'][t.ha]}" fill="${col}">${ls}</g>`;
+  /** line: thuộc tính nét vẽ của phông SHX. */
+  const text = (t: TextS, col: string, line: string) => {
+    const top = textBox(t).y1 * k, at = T(t.p), css = (c: Face) => `font-family="${c.css}"${c.bold ? ' font-weight="bold"' : ''}${c.italic ? ' font-style="italic"' : ''}`;
+    const body = layout(t).flatMap(l => l.runs.map(r => {
+      const x = (l.x + r.x) * k, y = l.y * k - top, z = r.h * k, lean = Math.tan((r.ob * Math.PI) / 180), it = r.color === undefined ? null : inkOf(ink, r.color, light), own = it ? ` fill="${it.col}"` : '', word = setText(r.s, r.look); let d = '', out = '';
+      for (const b of word.bits) {
+        const bx = x + b.x * z * r.wf;
+        if (b.g) for (const v of b.g.lines) for (let i = 0; i < v.length; i += 2) d += `${i ? 'L' : 'M'}${n(bx + (v[i] * r.wf + v[i + 1] * lean) * z)} ${n(y - v[i + 1] * z)}`;
+        else if (b.s!.trim()) out += `<text transform="matrix(${(r.wf * b.face.sx).toFixed(5)} 0 ${(-lean).toFixed(5)} 1 ${n(bx)} ${n(y)})" ${css(b.face)} font-size="${n(z / metrics.capOf(b.face))}"${own}>${xml(b.s!)}</text>`;
+      }
+      if (d) out += `<path d="${d}" stroke="${it?.col ?? col}" fill="none"${line}/>`;
+      return out + bars(r).map(b => `<rect x="${n(x)}" y="${n(y - b * z)}" width="${n(r.w * k)}" height="${n(z * 0.06)}"${own}/>`).join('');
+    })).join('');
+    return `<g transform="translate(${n(at.x)} ${n(at.y)}) rotate(${n((-t.rot * 180) / Math.PI)})" fill="${col}">${body}</g>`;
   };
   const layers = new Map(doc.layers.map(l => [l.name, l]));
   const draw = (e: Entity): string => {
     const l = layers.get(e.layer) ?? doc.layers[0], at = inkOf(ink, doc.colorOf(e), light), col = at.col, wt = doc.lwOf(e), wide = (p = at.pen) => (p?.lw !== undefined ? Math.max(p.lw, 0.05) : wt > 0 ? wt / 100 : table && wt === 0 ? 0.05 : LW), lw = wide();
     const ends = (p = at.pen) => (p?.cap ? ` stroke-linecap="${p.cap === 1 ? 'square' : 'round'}"` : '') + (p?.join === undefined ? '' : ` stroke-linejoin="${['miter', 'bevel', 'round', 'round'][p.join]}"`);
-    const pat = penDash(at.pen, lw) ?? (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk * (table ? ink.lts ?? 1 : 1)));
+    const pat = penDash(at.pen, lw) ?? (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk * (e.lts ?? 1) * (table ? ink.lts ?? 1 : 1)));
     const dash = pat.reduce((x, y) => x + y, 0) >= 0.8 ? ` stroke-dasharray="${pat.map(n).join(' ')}"` : '';
     const path = (d: string, extra = '') => `<path d="${d}" stroke="${col}" stroke-width="${n(lw)}"${ends()}${extra}/>`;
-    if (e.type === 'text') return text(e.tag ? { ...e, s: e.tag } : e, col);
+    if (e.type === 'text') return text(e.tag ? { ...e, s: e.tag } : e, col, ` stroke-width="${n(wide())}"${ends()}`);
     if (e.type === 'hatch') {
       const segs = e.pattern === 'SOLID' ? null : hatchSegs(e);
       if (segs) return path(segs.map(([x, y]) => `M${P(x)}L${P(y)}`).join(''));
@@ -77,7 +88,7 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
     if (e.type === 'point') { const q = T(e.p); return path(`M${n(q.x - 1)} ${n(q.y)}h2M${n(q.x)} ${n(q.y - 1)}v2`); }
     if (e.type === 'dim') {
       const g = dimGeo(e), tint = (c: number) => (c ? inkOf(ink, c === 256 ? l.color : c, light) : at), [cd, ce, ct] = g.clr.map(tint), stroke = (d: string, c: typeof at) => (d ? `<path d="${d}" stroke="${c.col}" stroke-width="${n(wide(c.pen))}"${ends(c.pen)}/>` : ''), segs = (v: [Pt, Pt][]) => v.map(([x, y]) => `M${P(x)}L${P(y)}`).join('');
-      return stroke(segs(g.segs.slice(0, g.ne)), ce) + stroke(segs([...g.segs.slice(g.ne), ...g.deco]) + g.arcs.map(a => curve(a, true)).join(''), cd) + (g.tris.length ? `<path d="${g.tris.map(t => `M${t.map(P).join('L')}Z`).join('')}" fill="${cd.col}"/>` : '') + [g.text, ...g.more].map(t => text(t, ct.col)).join('');
+      return stroke(segs(g.segs.slice(0, g.ne)), ce) + stroke(segs([...g.segs.slice(g.ne), ...g.deco]) + g.arcs.map(a => curve(a, true)).join(''), cd) + (g.tris.length ? `<path d="${g.tris.map(t => `M${t.map(P).join('L')}Z`).join('')}" fill="${cd.col}"/>` : '') + [g.text, ...g.more].map(t => text(t, ct.col, ` stroke-width="${n(wide(ct.pen))}"${ends(ct.pen)}`)).join('');
     }
     if (e.type === 'xline') { const s = prims(e)[0] as { a: Pt; b: Pt }, c = clipSeg(s.a, s.b, seen); return c ? path(`M${P(c[0])}L${P(c[1])}`, dash) : ''; }
     if (isWide(e)) { // như AutoCAD: đã có bề rộng thì bỏ qua bề dày nét của layer
@@ -90,7 +101,9 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
   };
   return (es: Entity[]) => flat(es).filter(e => doc.isVisible(e) && !frz?.includes(e.layer) && printable(doc.layer(e.layer)) && overlap(bbox(e), seen, 1 / k)).map(draw).join('\n');
 }
-const svgOf = (w: number, h: number, id: string, clip: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-linejoin="round" font-family="Arial, 'Liberation Sans', sans-serif" style="white-space:pre"><clipPath id="${id}">${clip}</clipPath><g clip-path="url(#${id})">${body}</g></svg>`;
+/** Phông nạp thêm phải đi kèm trang in vì máy không cài. */
+const fontCss = (body: string) => { if (!FONTS.embed.size) return ''; const low = body.toLowerCase(), l = [...FONTS.embed].filter(([k]) => low.includes(`font-family="'${k}'`)).flatMap(([, v]) => v); return l.length ? `<style>${l.join('')}</style>` : ''; };
+const svgOf = (w: number, h: number, id: string, clip: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${h}mm" viewBox="0 0 ${w} ${h}" fill="none" stroke-linejoin="round" font-family="Arial, 'Liberation Sans', sans-serif" style="white-space:pre">${fontCss(body)}<clipPath id="${id}">${clip}</clipPath><g clip-path="url(#${id})">${body}</g></svg>`;
 
 /** Hình của không gian giấy sp, cả trong các khung nhìn, đặt lên giấy theo at. */
 function layoutBody(doc: Doc, sp: number, at: Fit, area: Box, ink: Ink, bg: string): string {
@@ -144,5 +157,6 @@ export const plotHtml = (p: Plot | Plot[], title: string) => {
   let ps = Array.isArray(p) ? p : [p];
   // Mỗi trang có thể đến từ một bản vẽ khác: tách riêng tên vùng cắt để trang này không dùng nhầm của trang kia
   if (ps.length > 1) ps = ps.map((q, i) => ({ ...q, svg: q.svg.replace(/(<clipPath id="|clip-path="url\(#)/g, `$1g${i}_`) }));
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${xml(title)}</title><style>${ps.length > 1 ? ps.map((q, i) => `@page p${i}{size:${q.w}mm ${q.h}mm;margin:0}.p${i}{page:p${i};break-after:page}.p${i}:last-child{break-after:auto}`).join('') : `@page{size:${ps[0].w}mm ${ps[0].h}mm;margin:0}`}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${ps.length > 1 ? ps.map((q, i) => `<div class="p${i}">${q.svg}</div>`).join('') : ps[0].svg}</body></html>`;
+  if (FONTS.embed.size) { const had = new Set<string>(); ps = ps.map(q => ({ ...q, svg: q.svg.replace(/@font-face\{[^}]*\}/g, m => (had.has(m) ? '' : (had.add(m), m))) })); } // mỗi phông chỉ kèm một lần
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"><title>${xml(title)}</title><style>${ps.length > 1 ? ps.map((q, i) => `@page p${i}{size:${q.w}mm ${q.h}mm;margin:0}.p${i}{page:p${i};break-after:page}.p${i}:last-child{break-after:auto}`).join('') : `@page{size:${ps[0].w}mm ${ps[0].h}mm;margin:0}`}html,body{margin:0;background:#fff}svg{display:block}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}</style></head><body>${ps.length > 1 ? ps.map((q, i) => `<div class="p${i}">${q.svg}</div>`).join('') : ps[0].svg}</body></html>`;
 };

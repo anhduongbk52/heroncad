@@ -1,12 +1,13 @@
 /** Trường (FIELD) và biểu thức: mã viết như AutoCAD, %<\AcVar Date \f "d/M/yyyy">%. Tham chiếu đối tượng dùng id trong bản vẽ: %<\_ObjId 12>%. */
 import { locale } from './lang';
+import { type DwgProps, propVar } from './dwgprops';
 import { TAU, Pt } from './geom';
 import { Entity, Shape, area, curveLen, dimValue } from './entities';
 
-/** t: mẫu có mã trường, v: chữ hiện ra ở lần tính gần nhất. Chữ bị sửa tay khác v thì trường không còn hiệu lực, như AutoCAD. raw: dữ liệu riêng của trường lạ, giữ để ghi lại. */
-export interface Fld { t: string; v: string; raw?: Record<string, [number, string][]> }
+/** t: mẫu có mã trường, v: chữ hiện ra ở lần tính gần nhất. Chữ bị sửa tay khác v thì trường không còn hiệu lực, như AutoCAD. vals: giá trị ghi trong file của từng mã (mã và chữ DXF xen nhau, theo thứ tự của codesIn), đúng khi of bằng v. m: phần chữ quanh các mã, còn nguyên định dạng MTEXT; nhiều hơn số mã một phần. */
+export interface Fld { t: string; v: string; vals?: { of: string; l: (number | string)[][] }; m?: string[] }
 export const fldOf = (e: { s: string; fld?: Fld }): Fld | undefined => (e.fld && e.fld.v === e.s ? e.fld : undefined);
-export interface FldEnv { get: (id: number) => Entity | undefined; file: string; user: string; now: Date; tab: string; /** Giá trị ô của bảng đang tính. */ cell?: (r: number, c: number) => CellVal | null; /** Giá trị ô của bảng id. undefined: id không phải bảng. */ other?: (id: number, r: number, c: number) => CellVal | null | undefined }
+export interface FldEnv { get: (id: number) => Entity | undefined; file: string; user: string; now: Date; tab: string; /** Thuộc tính bản vẽ. */ props?: DwgProps; /** Giá trị ô của bảng đang tính. */ cell?: (r: number, c: number) => CellVal | null; /** Giá trị ô của bảng id. undefined: id không phải bảng. */ other?: (id: number, r: number, c: number) => CellVal | null | undefined }
 /** Số (chưa làm tròn nếu biết) và chữ đang hiện của một ô. */
 export interface CellVal { n: number | null; s: string; /** Số nguyên theo cách hiểu của AutoCAD: không có số lẻ nào tham gia. */ int?: boolean }
 /** Kết quả một biểu thức. */
@@ -84,11 +85,12 @@ function fileName(path: string, f: string) {
 type Val = { n: number; ang?: boolean } | { s: string } | { p: Pt };
 const N = (n: number | null | undefined): Val | null => (n === null || n === undefined ? null : { n });
 /** Các thuộc tính đọc được, tên như AutoCAD. */
-export function propOf(e: Shape & { layer?: string; ltype?: string }, name: string): Val | null {
+export function propOf(e: Shape & { layer?: string; ltype?: string; lts?: number }, name: string): Val | null {
   const len = () => { const l = curveLen(e); return l > 0 ? N(l) : null; };
   switch (name.toLowerCase()) {
     case 'layer': return { s: e.layer ?? '0' };
     case 'linetype': return { s: e.ltype ?? 'ByLayer' };
+    case 'linetypescale': return N(e.lts ?? 1);
     case 'area': return N(area(e));
     case 'length': case 'arclength': case 'perimeter': case 'circumference': return len();
     case 'radius': return e.type === 'circle' || e.type === 'arc' ? N(e.r) : null;
@@ -210,7 +212,7 @@ function evalCode(code: string, env: FldEnv, exact = false): string | Res | null
     case 'filename': return env.file ? cased(fileName(env.file, c.fmt), flag(c.fmt, 'tc') ?? 0) : null;
     case 'login': return env.user ? cased(env.user, flag(c.fmt, 'tc') ?? 0) : null;
     case 'ctab': return cased(env.tab, flag(c.fmt, 'tc') ?? 0);
-    default: return null;
+    default: { const v = propVar(c.body, env.props); return v === undefined ? null : v === null ? BAD : cased(v, flag(c.fmt, 'tc') ?? 0); }
   }
   if (c.ev === 'AcObjProp') {
     const m = /^Object\(%<\\_ObjId (-?\d+)>%(?:,\s*\d+)?\)\.(\w+)$/.exec(c.body);
@@ -223,12 +225,45 @@ function evalCode(code: string, env: FldEnv, exact = false): string | Res | null
   if (c.ev === 'AcExpr') { const r = calcRes(c.body, env); return r && (exact ? r : c.fmt || Number.isNaN(r.v) ? fmtNum(r.v, c.fmt) : r.int ? String(r.v) : r.v.toFixed(6)); } // không có định dạng: AutoCAD hiện số nguyên trơn, số thực 6 số lẻ
   return null;
 }
-/** Chữ của cả mẫu; null nếu có mã không tính được. */
-export function evalTpl(t: string, env: FldEnv): string | null {
-  let s = '';
-  for (const p of pieces(t)) { const v = p.code ? (evalCode(p.s, env) as string | null) : p.s; if (v === null) return null; s += v; }
-  return s;
+/** Chữ đang hiện của từng mã trong mẫu, tách ra từ chữ v của cả mẫu; null khi có hơn một cách tách. */
+function shownBy(t: string, v: string): string[] | null {
+  const ps = pieces(t), re = (any: string) => new RegExp('^' + ps.map(p => (p.code ? any : p.s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('') + '$', 's').exec(v)?.slice(1), a = re('(.*?)'), b = re('(.*)');
+  return a && b && a.every((x, i) => x === b[i]) ? a : null;
 }
+/** Giá trị từng mã; mã không tính được (đối tượng nguồn không còn, bộ tính lạ) lấy chữ đang hiện trong old, để các mã khác vẫn được tính. null: không tính được. */
+function codeVals(t: string, env: FldEnv, old?: string): string[] | null {
+  const l = pieces(t).filter(p => p.code).map(p => evalCode(p.s, env) as string | null); if (!l.includes(null)) return l as string[];
+  const was = l.length > 1 && l.some(v => v !== null) && old !== undefined ? shownBy(t, old) : null; return was && l.map((v, i) => v ?? was[i]);
+}
+/** Chữ của cả mẫu; null nếu có mã không tính được. old: chữ đang hiện. */
+export function evalTpl(t: string, env: FldEnv, old?: string): string | null {
+  const l = codeVals(t, env, old); let i = 0;
+  return l && pieces(t).map(p => (p.code ? l[i++] : p.s)).join('');
+}
+const quoted = (s: string) => s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P');
+/** Các phần chữ quanh mã trong mẫu. */
+export function around(t: string): string[] { const m = ['']; for (const p of pieces(t)) if (p.code) m.push(''); else m[m.length - 1] += p.s; return m; }
+/** Như trên nhưng viết theo MTEXT, giữ định dạng gốc nếu có. */
+export const wraps = (f: Fld): string[] => { const m = around(f.t); return f.m?.length === m.length ? f.m : m.map(quoted); };
+/** Chữ MTEXT có định dạng ứng với giá trị mới của trường. */
+export function rawFld(f: Fld, env: FldEnv, old?: string): string | null {
+  const m = wraps(f), l = codeVals(f.t, env, old); return l && m[0] + l.map((v, i) => quoted(v) + m[i + 1]).join('');
+}
+/** Chữ MTEXT có định dạng ứng với chữ đang hiện, không tính lại; null nếu không tách được. */
+export function rawNow(f: Fld): string | null { const m = wraps(f), l = shownBy(f.t, f.v); return l && m[0] + l.map((v, i) => quoted(v) + m[i + 1]).join(''); }
+/** Mọi mã trong mẫu, kể cả mã lồng bên trong, mã ngoài đứng trước; không kể tham chiếu đối tượng. */
+export const codesIn = (t: string): string[] => pieces(t).flatMap(p => (p.code && !/^\\_ObjId #?-?\w+$/.test(p.s) ? [p.s, ...codesIn(p.s)] : []));
+/** Chữ AutoCAD hiện khi trường sai, có thể dài hơn hay ngắn hơn ####. */
+export const HASH = /^#{2,}$/;
+/** Giá trị của một mã để ghi ra file. shown: chữ đang hiện nếu biết; n: số, int: số nguyên. null: không biết. */
+export function valueOf(code: string, env: FldEnv, shown?: string): { s: string; n?: number; int?: boolean } | null {
+  const now = evalCode(code, env), s = shown ?? (typeof now === 'string' ? now : null), c = split(code); if (s === null) return null;
+  const x = now === s ? evalCode(code, env, true) : null;
+  if (x && typeof x === 'object' && Number.isFinite(x.v)) return { s, n: x.v, int: x.int };
+  if (c?.ev !== 'AcExpr' || HASH.test(s)) return { s };
+  const k = /%ct8\[([-\d.eE]+)\]/.exec(c.fmt), n = num(s.replace(/^[^\d.,+-]+|[^\d.,]+$/g, '')); return n === null ? null : { s, n: k ? n / +k[1] : n, int: !k && whole(s) };
+}
+export function seenOf(f: Fld): (string | undefined)[] { return shownBy(f.t, f.v) ?? (pieces(f.t).filter(p => p.code).length === 1 ? [f.v] : []); }
 /** Id các đối tượng mà mẫu trỏ tới. */
 export const refsIn = (t: string) => [...t.matchAll(/%<\\_ObjId (-?\d+)>%/g)].map(m => +m[1]);
 export const mapRefs = (t: string, f: (id: string) => string) => t.replace(/%<\\_ObjId (#?-?\w+)>%/g, (_, id) => `%<\\_ObjId ${f(id)}>%`);

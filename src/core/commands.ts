@@ -1,8 +1,8 @@
 /** Danh mục lệnh vẽ và hiệu chỉnh. */
 import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
-import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap } from './ask';
-import { MORE, atLength, isPick, pickOne, straight, tanTanRadius } from './commands2';
+import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn } from './ask';
+import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
 import { MORE4 } from './commands4';
@@ -94,14 +94,14 @@ function* cPline(h: Runner): Cmd {
       else if ('opt' in a) {
         if (a.opt === 'W' || a.opt === 'H') {
           const k = a.opt === 'H' ? 2 : 1, n = k === 2 ? tr('Nửa bề rộng') : tr('Bề rộng');
-          const s = (yield* askNum(tr`${n} đầu`, cur.a / k, x => x >= 0))!, e = (yield* askNum(tr`${n} cuối`, s, x => x >= 0))!;
+          const s = (yield* askDist(h, tr`${n} đầu`, cur.a / k, x => x >= 0))!, e = (yield* askDist(h, tr`${n} cuối`, s, x => x >= 0))!;
           cur = { a: s * k, z: e * k }; h.last = base;
         } else if (!arc && a.opt === 'A') arc = true;
         else if (arc && a.opt === 'L') arc = false;
-        else if (a.opt === 'L') { const l = yield* askNum(tr('Chiều dài đoạn, theo hướng đoạn trước'), undefined, x => x !== 0); if (l) { const q = add(base, mul(heading(), l)); accept(withNext(q)); h.last = q; } }
+        else if (a.opt === 'L') { const l = yield* askDist(h, tr('Chiều dài đoạn, theo hướng đoạn trước'), undefined, x => x !== 0); if (l) { const q = add(base, mul(heading(), l)); accept(withNext(q)); h.last = q; } }
         else if (a.opt === 'A') { const g = yield* askNum(tr('Góc ở tâm (độ, âm là cùng chiều kim đồng hồ)'), undefined, x => x !== 0 && Math.abs(x) < 360); if (g) yield* arcTo(base, () => Math.tan((g * deg) / 4)); }
         else if (a.opt === 'R') {
-          const r = yield* askNum(tr('Bán kính'), h.mem.polyR, x => x > 0), t = heading();
+          const r = yield* askDist(h, tr('Bán kính'), h.mem.polyR, x => x > 0), t = heading();
           if (r) { h.mem.polyR = r; yield* arcTo(base, q => { const s = dist(base, q) / 2 / r; return s > 1 + 1e-9 ? null : Math.tan(Math.asin(Math.min(1, s)) / 2) * (cross(t, sub(q, base)) < 0 ? -1 : 1); }); }
         } else if (a.opt === 'D') {
           const t = yield* askPt(tr('Hướng tiếp tuyến tại điểm đầu'), { base, preview: q => [line(base, q)] });
@@ -163,7 +163,7 @@ function* arcFrom(h: Runner, c: Pt, s: Pt): Cmd {
   if (isPt(e)) { if (!same(c, e)) h.doc.add(arcEnd(c, s, e)); return; }
   if (!e || !('opt' in e)) return;
   if (e.opt === 'A') { const g = yield* askNum(tr('Góc ở tâm (độ, âm là cùng chiều kim đồng hồ)'), undefined, v => v !== 0 && Math.abs(v) < 360); if (g) h.doc.add(arcBy(c, s, g * deg)); return; }
-  const r = dist(c, s), l = yield* askNum(tr('Chiều dài dây cung (âm để lấy cung lớn)'), undefined, v => v !== 0 && Math.abs(v) <= 2 * r);
+  const r = dist(c, s), l = yield* askDist(h, tr('Chiều dài dây cung (âm để lấy cung lớn)'), undefined, v => v !== 0 && Math.abs(v) <= 2 * r);
   if (l) { const w = 2 * Math.asin(Math.min(1, Math.abs(l) / 2 / r)); h.doc.add(arcBy(c, s, l > 0 ? w : TAU - w)); }
 }
 function* cArc(h: Runner): Cmd {
@@ -203,7 +203,7 @@ function* cArc(h: Runner): Cmd {
   if (c.opt === 'A') { const g = yield* askNum(tr('Góc ở tâm (độ, âm là cùng chiều kim đồng hồ)'), undefined, v => v !== 0 && Math.abs(v) < 360); if (g) bow(a, e, Math.tan((g * deg) / 4)).forEach(s => h.doc.add(s)); }
   else if (c.opt === 'D') { const t = yield* askPt(tr('Hướng tiếp tuyến tại điểm đầu'), { base: a, preview: q => (same(q, a) ? [] : bow(a, e, tangentBulge(a, sub(q, a), e))) }); if (isPt(t) && !same(t, a)) bow(a, e, tangentBulge(a, sub(t, a), e)).forEach(s => h.doc.add(s)); }
   else {
-    const half = dist(a, e) / 2, r = yield* askNum(tr`Bán kính (tối thiểu ${num(half)}, âm để lấy cung lớn)`, undefined, v => Math.abs(v) >= half - 1e-9 && v !== 0);
+    const half = dist(a, e) / 2, r = yield* askDist(h, tr`Bán kính (tối thiểu ${num(half)}, âm để lấy cung lớn)`, undefined, v => Math.abs(v) >= half - 1e-9 && v !== 0);
     if (r) { const w = 2 * Math.asin(Math.min(1, half / Math.abs(r))); bow(a, e, Math.tan((r > 0 ? w : TAU - w) / 4)).forEach(s => h.doc.add(s)); }
   }
 }
@@ -235,9 +235,9 @@ function* cRect(h: Runner): Cmd {
     if (!q) return;
     if (isPt(q)) { a = q; break; }
     if (!('opt' in q)) continue;
-    if (q.opt === 'W') m.lw = (yield* askNum(tr('Bề rộng nét (0 là nét thường)'), m.lw, nonNeg))!;
-    else if (q.opt === 'F') { m.r = (yield* askNum(tr('Bán kính bo (0 là không bo)'), m.r, nonNeg))!; m.d1 = m.d2 = 0; }
-    else { m.d1 = (yield* askNum(tr('Khoảng vát thứ nhất (0 là không vát)'), m.d1, nonNeg))!; m.d2 = (yield* askNum(tr('Khoảng vát thứ hai'), m.d1, nonNeg))!; m.r = 0; }
+    if (q.opt === 'W') m.lw = (yield* askDist(h, tr('Bề rộng nét (0 là nét thường)'), m.lw, nonNeg))!;
+    else if (q.opt === 'F') { m.r = (yield* askDist(h, tr('Bán kính bo (0 là không bo)'), m.r, nonNeg))!; m.d1 = m.d2 = 0; }
+    else { m.d1 = (yield* askDist(h, tr('Khoảng vát thứ nhất (0 là không vát)'), m.d1, nonNeg))!; m.d2 = (yield* askDist(h, tr('Khoảng vát thứ hai'), m.d1, nonNeg))!; m.r = 0; }
   }
   const rot = () => m.rot * deg, local = (q: Pt) => { const d = sub(q, a), c = Math.cos(rot()), s = Math.sin(rot()); return pt(d.x * c + d.y * s, d.y * c - d.x * s); };
   const make = (w: number, t: number) => rectShape(a, w, t, rot(), m);
@@ -255,14 +255,14 @@ function* cRect(h: Runner): Cmd {
       h.last = a;
     } else if (b.opt === 'A') {
       const s = (yield* askNum(tr('Diện tích'), m.w * m.h, pos))!, by = yield* askOpt(tr('Tính theo cạnh nào'), { W: tr('Chiều rộng'), H: tr('Chiều cao') }, 'W');
-      const k = (yield* askNum(by === 'W' ? tr('Chiều rộng') : tr('Chiều cao'), by === 'W' ? m.w : m.h, pos))!;
+      const k = (yield* askDist(h, by === 'W' ? tr('Chiều rộng') : tr('Chiều cao'), by === 'W' ? m.w : m.h, pos))!;
       // Phần mất ở bốn góc được bù để diện tích đúng bằng số đã nhập
       const lost = m.r ? (4 - Math.PI) * m.r * m.r : 2 * m.d1 * m.d2, cut = m.r ? 2 * m.r : m.d1 + m.d2, full = (s + lost) / k, t = cut > 0 && cut <= Math.min(k, full) ? full : s / k;
       [m.w, m.h] = by === 'W' ? [k, t] : [t, k];
       h.doc.add(make(m.w, m.h)); return;
     } else {
-      m.w = (yield* askNum(tr('Chiều rộng'), m.w, pos))!;
-      m.h = (yield* askNum(tr('Chiều cao'), m.h, pos))!;
+      m.w = (yield* askDist(h, tr('Chiều rộng'), m.w, pos))!;
+      m.h = (yield* askDist(h, tr('Chiều cao'), m.h, pos))!;
       const side = (q: Pt) => { const d = local(q); return make(d.x < 0 ? -m.w : m.w, d.y < 0 ? -m.h : m.h); };
       const q = yield* askPt(tr('Bấm chọn phía đặt hình, Enter để đặt lên trên bên phải'), { noSnap: true, preview: q => [side(q)] });
       h.doc.add(isPt(q) ? side(q) : make(m.w, m.h)); return;
@@ -347,10 +347,10 @@ function* cText(h: Runner): Cmd {
     const n = yield { kind: 'text', msg: tr`Tên kiểu chữ (${h.doc.styles.map(s => s.name).join(', ')})`, def: h.doc.textStyle.name }, s = n && 'text' in n && h.doc.styles.find(s => s.name.toLowerCase() === n.text.trim().toLowerCase());
     if (s) h.doc.textStyle = s; else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true);
   }
-  const fixed = h.doc.textStyle.h, height = fixed || (yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0)); // kiểu chữ có chiều cao cố định thì không hỏi, như AutoCAD
+  const fixed = h.doc.textStyle.h, height = fixed || (yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0)); // kiểu chữ có chiều cao cố định thì không hỏi, như AutoCAD
   if (!height) return;
   if (!fixed) h.mem.textH = height;
-  const rot = (yield* askNum(tr('Góc xoay (độ)'), h.mem.textRot)) ?? 0;
+  const rot = (yield* askTurn(h, tr('Góc xoay (độ)'), p, h.mem.textRot)) ?? 0;
   h.mem.textRot = rot;
   const t: TextS = { type: 'text', p, h: height, rot: rot * deg, s: '', ha: JUST[h.mem.just][1], va: JUST[h.mem.just][2] };
   const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)'), at: { ...t, ...styled(h.doc.textStyle) } };
@@ -495,7 +495,7 @@ function* cOffset(h: Runner): Cmd {
   const m = h.mem;
   let d: number | null = m.offset;
   for (;;) {
-    const a = yield { kind: 'value', msg: tr`Khoảng cách (${m.offErase ? tr('xóa') : tr('giữ')} đối tượng gốc, layer ${m.offCur ? tr('hiện hành') : tr('của gốc')})`, num: true, def: num(m.offset), opts: { T: tr('Qua điểm'), E: tr('Xóa gốc'), L: 'Layer' } };
+    const a = yield* lenOr(h, tr`Khoảng cách (${m.offErase ? tr('xóa') : tr('giữ')} đối tượng gốc, layer ${m.offCur ? tr('hiện hành') : tr('của gốc')})`, m.offset, { T: tr('Qua điểm'), E: tr('Xóa gốc'), L: 'Layer' });
     if (!a) break;
     if ('num' in a) { if (a.num <= 0) throw new O.OpError(tr('Khoảng cách phải lớn hơn 0.')); d = m.offset = a.num; break; }
     if (!('opt' in a)) continue;
@@ -612,10 +612,10 @@ function* cornerCmd(h: Runner, fillet: boolean): Cmd {
     };
     if (!a) return;
     if ('opt' in a) {
-      if (a.opt === 'R') m.fillet = (yield* askNum(tr('Bán kính bo'), m.fillet, v => v >= 0))!;
+      if (a.opt === 'R') m.fillet = (yield* askDist(h, tr('Bán kính bo'), m.fillet, v => v >= 0))!;
       else if (a.opt === 'T' && h.scripted) m.noTrim = (yield* askOpt(tr('Cắt cạnh khi nối?'), { T: tr('Cắt cạnh'), N: tr('Không cắt cạnh') }, m.noTrim ? 'N' : 'T')) === 'N';
-      else if (a.opt === 'D') { m.ch1 = (yield* askNum(tr('Khoảng vát thứ nhất'), m.ch1, v => v >= 0))!; m.ch2 = (yield* askNum(tr('Khoảng vát thứ hai'), m.ch1, v => v >= 0))!; m.chAng = 0; }
-      else if (a.opt === 'A') { m.chLen = (yield* askNum(tr('Khoảng vát trên cạnh thứ nhất'), m.chLen, v => v >= 0))!; m.chAng = (yield* askNum(tr('Góc vát so với cạnh thứ nhất (độ)'), m.chAng || 45, v => v > 0 && v < 180))!; }
+      else if (a.opt === 'D') { m.ch1 = (yield* askDist(h, tr('Khoảng vát thứ nhất'), m.ch1, v => v >= 0))!; m.ch2 = (yield* askDist(h, tr('Khoảng vát thứ hai'), m.ch1, v => v >= 0))!; m.chAng = 0; }
+      else if (a.opt === 'A') { m.chLen = (yield* askDist(h, tr('Khoảng vát trên cạnh thứ nhất'), m.chLen, v => v >= 0))!; m.chAng = (yield* askNum(tr('Góc vát so với cạnh thứ nhất (độ)'), m.chAng || 45, v => v > 0 && v < 180))!; }
       else if (a.opt === 'T') m.noTrim = !m.noTrim;
       else if (a.opt === 'M') multi = true;
       else if (a.opt === 'U') h.doc.back(marks.pop()!);
@@ -669,29 +669,20 @@ function* cExplode(h: Runner): Cmd {
   if (h.scripted && !h.sel.size) yield { kind: 'select', msg: tr('Chọn đối tượng, Enter để tiếp tục'), live: true }; // file lệnh: nhận một lần chọn rồi làm ngay
   const es = yield* select(h);
   let n = 0;
-  for (const e of es) { const ps = O.explode(e); if (ps) { h.doc.remove(e.id); ps.forEach(p => h.doc.add(p, strip(e))); n++; } }
+  for (const e of es) { const ps = O.explode(e); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; ps.forEach(p => h.doc.add(p, strip(own ? (p as Entity) : e))); n++; } }
   h.sel.clear();
   if (es.some(e => e.type === 'insert' && e.def.xref)) h.log(tr('Bản vẽ tham chiếu không phân rã được. Nhập hẳn nó vào bản vẽ trước bằng lệnh XREF.'), true); else if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
 }
 function* cStretch(h: Runner): Cmd {
-  let box!: ReturnType<typeof boxOf>, es: Entity[] = [], typed = false;
-  for (;;) { // gõ C rồi hai góc như AutoCAD thì phải Enter để hết phần chọn; khung sau thay khung trước
-    const a = yield* askPt(typed ? tr('Enter để tiếp tục, hoặc C để quét lại') : tr('Góc thứ nhất của khung quét'), { noSnap: true, opts: { C: tr('Khung quét') } });
-    if (!a) { if (es.length) break; return; }
-    if (!isPt(a)) { typed = true; }
-    const p = isPt(a) ? a : yield* askPt(tr('Góc thứ nhất của khung quét'), { noSnap: true });
-    if (!isPt(p)) return;
-    const b = yield* askPt(tr('Góc đối diện'), { box: p, noSnap: true });
-    if (!isPt(b)) return;
-    box = boxOf([p, b]); es = h.doc.visible().filter(e => h.doc.isEditable(e) && inWindow(e, box, true));
-    if (!typed || !es.length) break;
-  }
-  if (!es.length) throw new O.OpError(tr('Khung quét không chạm đối tượng nào.'));
+  if (!h.cuts(true)) h.sel.clear();
+  const es = yield* select(h, tr('Quét khung từ phải sang trái qua phần cần kéo giãn, Enter để tiếp tục')); if (!es.length) return;
+  const w = h.cuts(), part = es.filter(e => w?.cut.has(e.id)), whole = es.filter(e => !w?.cut.has(e.id)), pull = (e: Entity, d: Pt) => O.stretch(e, w!.cut.get(e.id)!, d); // mỗi đối tượng chỉ theo khung đầu tiên chọn được nó
   let o = yield* askPt(tr`${es.length} đối tượng. Điểm gốc`, { opts: { D: tr('Độ dời') } });
   if (!o) return;
   if (!isPt(o)) o = h.last = pt(0, 0);
-  const s = o, t = yield* askPt(o === h.last && same(o, pt(0, 0)) ? tr('Độ dời x,y') : tr('Điểm đến'), { base: o, preview: q => es.slice(0, 400).map(e => O.stretch(e, box, sub(q, s))) });
-  if (isPt(t)) es.forEach(e => h.doc.replace(e.id, O.stretch(e, box, sub(t, s))));
+  const s = o, t = yield* askPt(o === h.last && same(o, pt(0, 0)) ? tr('Độ dời x,y') : tr('Điểm đến'), { base: o, preview: q => [...part.slice(0, 400).map(e => pull(e, sub(q, s))), ...moved(whole, O.translate(sub(q, s)))] });
+  if (!isPt(t)) return;
+  const d = sub(t, s); part.forEach(e => h.doc.replace(e.id, pull(e, d))); whole.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.translate(d))));
 }
 /** Điểm của đối tượng nằm trên vòng khi -ARRAY tròn không xoay, theo AutoCAD; null: lấy tâm khung bao. */
 function refPt(e: Entity | undefined): Pt | null {
@@ -713,7 +704,7 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
   if (kind === 'R') {
     const r = yield* askNum(tr('Số hàng'), 1, whole), c = yield* askNum(tr('Số cột'), 1, whole);
     if (!r || !c) return;
-    const dy = r > 1 ? yield* askNum(tr('Khoảng cách hàng'), 10) : 0, dx = c > 1 ? yield* askNum(tr('Khoảng cách cột'), 10) : 0;
+    const dy = r > 1 ? yield* askDist(h, tr('Khoảng cách hàng'), 10) : 0, dx = c > 1 ? yield* askDist(h, tr('Khoảng cách cột'), 10) : 0;
     if (r * c * es.length > 100000) throw new O.OpError(tr('Mảng quá lớn (tối đa 100.000 đối tượng).'));
     for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) if (i || j) ms.push(O.translate(pt(j * dx!, i * dy!)));
   } else if (kind === 'PA') {
@@ -724,7 +715,7 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
     const back = !closed && dist(atLength(a.e, L).p, a.p) < dist(atLength(a.e, 0).p, a.p), how = yield* askOpt(tr('Bố trí'), { D: tr('Chia đều'), M: tr('Theo khoảng cách') }, 'D');
     let n: number, gap: number;
     if (how === 'D') { n = (yield* askNum(tr('Số phần tử (kể cả gốc)'), 6, v => whole(v) && v > 1))!; gap = L / (closed ? n : n - 1); }
-    else { gap = (yield* askNum(tr('Khoảng cách'), h.mem.measure, v => v > 0))!; n = Math.floor(L / gap + 1e-9) + (closed && L / gap - Math.floor(L / gap + 1e-9) < 1e-9 ? 0 : 1); }
+    else { gap = (yield* askDist(h, tr('Khoảng cách'), h.mem.measure, v => v > 0))!; n = Math.floor(L / gap + 1e-9) + (closed && L / gap - Math.floor(L / gap + 1e-9) < 1e-9 ? 0 : 1); }
     if (n * es.length > 100000) throw new O.OpError(tr('Mảng quá lớn (tối đa 100.000 đối tượng).'));
     const turn = (yield* askOpt(tr('Xoay theo đường?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y', at = (i: number) => atLength(a.e, back ? L - i * gap : i * gap), o = at(0);
     for (let i = 1; i < n; i++) { const q = at(i); ms.push(O.compose(O.translate(sub(q.p, o.p)), O.rotation(o.p, turn ? ang(q.t) - ang(o.t) : 0))); }
@@ -778,7 +769,7 @@ function* cHatchLine(h: Runner): Cmd {
     const n = ((yield* askText(tr`Tên mẫu hoặc S để tô đặc (${Object.keys(PATTERNS).join(', ')})`, m.hatch)) ?? m.hatch).toUpperCase().replace(/^_/, ''), k = n === 'S' ? 'SOLID' : n;
     if (!Object.hasOwn(PATTERNS, k)) { h.log(tr`Không có mẫu gạch "${n}".`, true); continue; }
     m.hatch = k; if (k === 'SOLID') continue;
-    m.hScale = (yield* askNum(tr('Tỷ lệ mẫu'), m.hScale, v => v > 0))!; m.hAngle = (yield* askNum(tr('Góc thêm (độ)'), m.hAngle))!;
+    m.hScale = (yield* askNum(tr('Tỷ lệ mẫu'), m.hScale, v => v > 0))!; m.hAngle = (yield* askAng(h, tr('Góc thêm (độ)'), m.hAngle))!;
   }
   if (loops.length) addHatch(h, loops);
 }
@@ -794,7 +785,7 @@ function* cHatch(h: Runner): Cmd {
     if (!('opt' in a)) continue;
     if (a.opt === 'P') { const ks = Object.keys(PATTERNS); m.hatch = ks[+(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(ks.indexOf(m.hatch) + 1))) - 1]; }
     else if (a.opt === 'C') m.hScale = (yield* askNum(tr('Tỷ lệ mẫu'), m.hScale, v => v > 0))!;
-    else if (a.opt === 'G') m.hAngle = (yield* askNum(tr('Góc thêm (độ)'), m.hAngle))!;
+    else if (a.opt === 'G') m.hAngle = (yield* askAng(h, tr('Góc thêm (độ)'), m.hAngle))!;
     else {
       h.sel.clear();
       const es = yield* select(h, tr('Chọn các đường biên, Enter để tiếp tục')), loops = loopsIn(es);
@@ -852,7 +843,7 @@ export function* insertCmd(h: Runner, name?: string, o?: InsertFrom): Cmd {
       for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: t.s }; vals.set(t.tag, r && 'text' in r ? r.text : t.s); }
       h.doc.add({ ...mk(a), att: makeAtts(mk(a), (t, v) => vals.get(t) ?? v) });
       if (o?.at) return;
-    } else if ('opt' in a) { if (a.opt === 'S') k = ky = (yield* askNum(tr('Tỷ lệ'), Math.abs(k), v => v > 0))!; else if (a.opt === 'X') k = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), k, v => v !== 0))!; else if (a.opt === 'Y') ky = (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), ky, v => v !== 0))!; else rot = (yield* askNum(tr('Góc xoay (độ)'), rot / deg))! * deg; }
+    } else if ('opt' in a) { if (a.opt === 'S') k = ky = (yield* askNum(tr('Tỷ lệ'), Math.abs(k), v => v > 0))!; else if (a.opt === 'X') k = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), k, v => v !== 0))!; else if (a.opt === 'Y') ky = (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), ky, v => v !== 0))!; else rot = (yield* askAng(h, tr('Góc xoay (độ)'), rot / deg))! * deg; }
   }
 }
 function* cAttdef(h: Runner): Cmd {
@@ -863,7 +854,7 @@ function* cAttdef(h: Runner): Cmd {
   const prompt = (yield* text(tr('Câu hỏi khi chèn khối'), tag)) || tag, s = yield* text(tr('Giá trị mặc định'), '');
   const p = yield* askPt(tr('Vị trí chữ'));
   if (!isPt(p)) return;
-  const height = yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0);
+  const height = yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0);
   if (!height) return;
   h.mem.textH = height;
   h.doc.add({ type: 'text', p, h: height, rot: 0, s, ha: 0, va: 0, tag, prompt });
@@ -876,11 +867,11 @@ export function* dimText(old?: string): G<string | undefined> { const a = yield 
 const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
   let a = yield* askPt(tr('Gốc đường gióng thứ nhất, Enter để chọn đối tượng')), b: Awaited<typeof a> = null;
   if (!a) {
-    const s = yield* pickOne(h, tr('Chọn đoạn thẳng, cung hoặc đường tròn'));
+    const s = yield* pickAs(h, tr('Chọn đoạn thẳng, cung hoặc đường tròn'), a => (a.e.type === 'circle' || a.e.type === 'arc' ? line(a.p, a.p) : straight(a)), '');
     if (!isPick(s)) return;
     if (s.e.type === 'circle') { const u = kind === 'aligned' ? unit(sub(s.p, s.e.c)) : pt(1, 0); a = add(s.e.c, mul(u, -s.e.r)); b = add(s.e.c, mul(u, s.e.r)); }
     else if (s.e.type === 'arc') { const p = prims(s.e)[0]; a = primAt(p, 0); b = primAt(p, 1); }
-    else { const l = straight(s); a = l.a; b = l.b; }
+    else { a = s.v.a; b = s.v.b; }
   }
   if (!isPt(a)) return;
   const p = a;
@@ -901,20 +892,13 @@ const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
     if (c.opt === 'T') text = yield* dimText(text);
     else if (c.opt === 'H') dir = 0;
     else if (c.opt === 'V') dir = Math.PI / 2;
-    else { const g = yield* askNum(tr('Góc của đường kích thước (độ)'), num(ang(sub(r, p)) / deg) === '0' ? 0 : Number(num(ang(sub(r, p)) / deg))); if (g !== null) dir = g * deg; }
+    else { const g = yield* askAng(h, tr('Góc của đường kích thước (độ)'), num(ang(sub(r, p)) / deg) === '0' ? 0 : Number(num(ang(sub(r, p)) / deg))); if (g !== null) dir = g * deg; }
   }
 };
 const dimRound = (kind: 'radius' | 'diameter') => function* (h: Runner): Cmd {
-  const s = yield { kind: 'pick', msg: tr('Chọn đường tròn hoặc cung') };
-  if (!s || !('id' in s)) return;
-  const e = h.doc.get(s.id)!;
-  let c: Pt, r: number;
-  if (e.type === 'circle' || e.type === 'arc') ({ c, r } = e);
-  else {
-    const g = e.type === 'poly' ? bulgeAt(e, s.p) : null;
-    if (!g) throw new O.OpError(tr('Đối tượng không phải đường tròn hay cung.'));
-    ({ c, r } = g);
-  }
+  const s = yield* pickAs(h, tr('Chọn đường tròn hoặc cung'), a => round(a.e, a.p), tr('Đối tượng không phải đường tròn hay cung.'));
+  if (!isPick(s)) return;
+  const { c, r } = s.v;
   const mk = (q: Pt) => { const u = same(q, c) ? pt(1, 0) : unit(sub(q, c)); return dim(h, kind, kind === 'radius' ? c : sub(c, mul(u, r)), add(c, mul(u, r)), q); };
   let text: string | undefined;
   const full = (q: Pt): DimS => ({ ...mk(q), ...(text && { text }) });
@@ -925,7 +909,6 @@ const dimRound = (kind: 'radius' | 'diameter') => function* (h: Runner): Cmd {
     text = yield* dimText(text);
   }
 };
-function bulgeAt(e: PolyS, q: Pt) { const i = Math.min(e.v.length - 1, Math.floor(nearest(e, q)!.u)); const p = bulgePrim(e.v[i], e.v[(i + 1) % e.v.length], e.v[i].b); return p.k === 'a' ? p : null; }
 function* cLtscale(h: Runner): Cmd { const v = yield* askNum(tr('Tỷ lệ kiểu nét'), h.doc.ltscale, v => v > 0); if (v) h.doc.setLtscale(v); }
 function* cZoom(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung nhìn, hoặc hệ số (2X, 0.5X)'), { noSnap: true, num: true, opts: { A: tr('Tất cả'), C: tr('Theo tâm'), E: tr('Toàn bộ'), O: tr('Đối tượng'), P: tr('Trước đó'), S: tr('Tỷ lệ'), W: tr('Khung') } });
@@ -942,7 +925,7 @@ function* cZoom(h: Runner): Cmd {
     if (a.opt === 'C') {
       const c = yield* askPt(tr('Tâm khung nhìn'));
       if (!isPt(c)) return;
-      const b = h.view.box(), t = yield* askNum(tr('Chiều cao khung nhìn'), Number(num(b.y1 - b.y0)), v => v > 0);
+      const b = h.view.box(), t = yield* askDist(h, tr('Chiều cao khung nhìn'), Number(num(b.y1 - b.y0)), v => v > 0);
       if (t) { const d = pt((t / 2) * ((b.x1 - b.x0) / (b.y1 - b.y0)), t / 2); h.view.window(sub(c, d), add(c, d)); }
       return;
     }

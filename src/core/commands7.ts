@@ -157,7 +157,7 @@ function* cChspace(h: Runner): Cmd {
   let v = d.port as Vp;
   if (!v) { const all = d.viewports().filter(e => !e.off), b = O.boundsOf(es as Shape[]), c = b && pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); v = (c && d.portAt(c)) ?? (all.length === 1 ? all[0] : err(tr('Đối tượng không nằm trên khung nhìn nào.'))); }
   const f = (p: Pt) => (down ? toModel(v!, p) : toPaper(v!, p)), o = f(pt(0, 0)), x = f(pt(1, 0)), y = f(pt(0, 1)), m: O.Mat = { a: x.x - o.x, b: x.y - o.y, c: y.x - o.x, d: y.y - o.y, e: o.x, f: o.y };
-  const k = down ? 1 / v.k : v.k, out = es.map(e => { const s = O.transform(e as Shape, m); return { s: s.type === 'dim' && s.kind !== 'angular' ? { ...s, lf: (s.lf ?? 1) / k } : s, p: { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw } }; });
+  const k = down ? 1 / v.k : v.k, out = es.map(e => { const s = O.transform(e as Shape, m); return { s: s.type === 'dim' && s.kind !== 'angular' ? { ...s, lf: (s.lf ?? 1) / k } : s, p: { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra } }; });
   d.remove(es.map(e => e.id)); h.go(l.id, down ? v.id : 0);
   for (const { s, p } of out) d.add(s as Shape, p);
   h.go(l.id, down ? 0 : v.id);

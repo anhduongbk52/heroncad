@@ -1,4 +1,5 @@
 /** Đường dẫn (MLEADER, LEADER): một đối tượng gồm các nét có mũi tên, đoạn ngang và chữ. */
+import { FONTS } from './style';
 import { Pt, add, boxOf, dist, dot, mul, perp, pt, sub, unit } from './geom';
 import { Entity, Props, Shape, TextS, bbox, poly, textCorners } from './entities';
 import { fitSpline, mkSpline } from './spline';
@@ -30,7 +31,7 @@ function bend(a: Arm, l: Pt[]) {
   const d = dist(ps[0], q) / 3;
   return mkSpline(3, [0, 0, 0, 0, 1, 1, 1, 1], [ps[0], add(ps[0], mul(unit(sub(a.p, ps[0])), d)), sub(q, mul(a.u, d)), q]);
 }
-const cache = new WeakMap<LeadS, Shape[]>();
+let cache = new WeakMap<LeadS, Shape[]>(); FONTS.reset.push(() => { cache = new WeakMap(); });
 /** Các hình tạo nên đường dẫn: mũi tên, nét, chữ. */
 export function leadParts(e: LeadS): Shape[] {
   let out = cache.get(e);
@@ -48,7 +49,7 @@ export function leadParts(e: LeadS): Shape[] {
   return out;
 }
 /** Như leadParts, kèm layer, màu và kiểu nét của đường dẫn. */
-export const leadEnts = (e: LeadS & Partial<Props> & { id?: number }): Entity[] => leadParts(e).map(s => ({ ...s, layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, ...(e.cl !== undefined && { cl: e.cl }), id: e.id ?? 0 }) as Entity);
+export const leadEnts = (e: LeadS & Partial<Props> & { id?: number }): Entity[] => leadParts(e).map(s => ({ ...s, layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, ...(e.cl !== undefined && { cl: e.cl }), ...(e.tl !== undefined && { tl: e.tl }), ...(e.wl !== undefined && { wl: e.wl }), ...(e.lts !== undefined && { lts: e.lts }), id: e.id ?? 0 }) as Entity);
 
 const textBounds = (t: TextS) => boxOf(textCorners(t));
 /** Nhánh duy nhất nằm ngang thì đổi được bên khi kéo chữ sang phía kia của mũi tên. */

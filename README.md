@@ -16,7 +16,7 @@ npm test       # tests
 ## Basics
 
 - Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels. Right-click works like Enter, or opens the shortcut menu when objects are selected.
-- The command line takes one row. Messages appear over the bottom of the drawing and fade after a few seconds; F2 opens the full history. Ctrl+9 hides the command line, which then shows only while you type or run a command.
+- The command line takes one row. Messages appear over the bottom of the drawing and fade after a few seconds; F2 opens the full history (drag its top edge to resize, × closes it). Ctrl+9 hides the command line and closes the history; the line then shows only while you type or run a command.
 - Coordinates: `x,y` absolute, `@dx,dy` relative, `@length<angle` polar. Or point the cursor in a direction and type a distance.
 - One-time object snap while a point is requested: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - Several scales on one sheet: click the Layout1 tab below the drawing area, type MV to add a viewport, pick its scale in the status bar, then lock it. Double-click inside a viewport to edit the model, outside it to return to paper. Plotting uses the layout's paper size, one sheet or all sheets in one PDF.
@@ -31,7 +31,12 @@ npm test       # tests
 - `MA` copies layer, color, linetype, lineweight, text style, dimension and hatch settings: select the source object, then click or window the targets. `S` chooses what is copied.
 - `G` (GROUP) groups objects, with or without a name: one click then selects the whole group, and copies form their own group. `UNGROUP`, `GROUPEDIT` and Ctrl+H (group selection on/off) work as in AutoCAD; groups are kept in DXF and DWG.
 - `HIDE` and `ISOLATE` hide objects temporarily, `UNISOLATE` shows them again; they are always saved.
-- Drag the grip on a dimension's text, or use DIMTEDIT, to move it.
+- Drag the grip on a dimension's text, or use DIMTEDIT, to move it. Dimension and measuring commands also accept lines and arcs inside blocks, nested blocks and external references.
+- Wherever a command asks for a length or an angle (RECTANG, OFFSET, FILLET, text height and others), type a number or click two points to measure it.
+- Polylines have grips on their corners and in the middle of each side: drag a side to move it, or an arc side to bend it. A hatch has the same grips plus a round one in the centre that moves the whole area.
+- To select, click an object or drag a window, which may start on top of an object: left to right takes what is fully inside, right to left takes everything it touches. You can zoom and pan while the window is open. While selecting, Shift removes objects, and `R` and `A` switch between removing and adding.
+- `S` (STRETCH) accepts several crossing windows: corners inside any of them move, and objects you click or enclose fully move whole.
+- Each object has its own linetype scale, multiplied by LTSCALE: set it in Properties or with CHPROP. CELTSCALE sets it for new objects.
 - The cursor changes with the current step: crosshair only for points, pickbox only for selecting objects, plus a symbol for the command (brush for `MA`, erase mark for `E`...).
 - With object snap or polar tracking, the crosshair stays with the mouse; the snap marker and preview show the point that will be used. Only grid snap (F9) makes the crosshair jump.
 - Each drawing is a tab below the ribbon: Ctrl+N new, Ctrl+O open one or more files, Ctrl+Tab next tab, Ctrl+F4 close. An unfinished command is kept while you visit another tab.
@@ -54,7 +59,7 @@ npm test       # tests
 | Blocks | B (create), I (insert), ATT (attributes), ED (edit values), X (explode), BE (edit a block, all inserts follow; BS saves, BC closes; double-clicking a block also works), BURST (explode, attribute values become text), ATTSYNC, RENAME |
 | Library and parts | BLOCKSPALETTE (ADCENTER, ADC, block library), BLOCKSPALETTECLOSE, PARTS (standard parts); `-INSERT` and `-BLOCK` work on the command line |
 | References | XREF (XR, manager), XATTACH (XA, attach a DWG/DXF; nested references and overlays), IMAGEATTACH (IAT), IMAGECLIP (ICL), IMAGEADJUST (IAD), IMAGEFRAME, BASE; `-XREF` and `-IMAGE` work on the command line |
-| Files | AUDIT (find and fix errors), RECOVER (open what is still readable in a damaged file as a new drawing; the original is not touched), ETRANSMIT (one ZIP with the drawing, its references, images and fonts, relative paths, list of missing files) |
+| Files | AUDIT (find and fix errors), RECOVER (open what is still readable in a damaged file as a new drawing; the original is not touched), ETRANSMIT (one ZIP with the drawing, its references, images and fonts (added ones too), relative paths, list of missing files) |
 | Copy | CO (`A`: evenly spaced copies), NCOPY (copy objects nested in a block), Ctrl+C, COPYBASE (Ctrl+Shift+C, with base point), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, paste as block), PASTEORIG (original coordinates). Works between HeronCAD windows |
 | Modify | M, CO, RO, MI, SC, S, TR and EX (T: choose boundaries, F: fence, C: crossing, U: undo), O (E: erase source, L: layer, M: multiple), F and CHA (T: no trim, M: multiple, Shift: sharp corner), AR (R rectangular, PA path, PO polar), BR (the pick point is the first break point), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (edit hatch), DR (draw order), G (group), REVERSE, BLEND, BREAKATPOINT, EXTRIM (trim everything on one side), MOCORO, CHPROP, SETBYLAYER, OOPS, HATCHTOBACK, TEXTTOFRONT; text: TJUST, TXT2MTXT, TORIENT, TEXTFIT, TCOUNT, TCIRCLE |
 | Combine shapes | UNI (union), SU (subtract), IN (intersect), XOR (remove the common part). Inner loops become holes; the command reports the resulting area |
@@ -135,11 +140,13 @@ To add a command, write a generator in `src/core/commands3.ts` and add it to `MO
 - Not available yet: leaders with block content (lines are kept, the symbol is dropped).
 - WIPEOUT: straight edges only; masks that hide everything outside their boundary (inverted) are skipped with a notice.
 - Layer states: 24-bit colors are read back only by HeronCAD; other programs see the nearest of the 255 standard colors. Per-viewport settings are not stored.
-- Text and binary DXF can be read; text DXF is written. Text styles and fonts are kept on save; SHX fonts are displayed and plotted with a substitute of similar width.
+- Text and binary DXF can be read; text DXF is written. Text styles and fonts are kept on save; SHX fonts (including big fonts) are drawn, plotted and exported with their own strokes. Fonts are looked up among the fonts you added, next to the drawing, and in the AutoCAD and Windows Fonts folders; missing ones are listed on opening, and FONTS lets you add font files or choose substitutes. Substitutes never change the font names in the file. Text for VNI and TCVN3 fonts stays readable when the font is missing. Vertical text is drawn horizontally.
 - Splines and ellipses cannot be joined with JOIN or extended with EXTEND; convert them to polylines with PE first.
 - Hatches do not follow boundary edits. Use HE to change pattern, scale or angle.
+- MTEXT keeps the font, height, width, slant, color and underline of each part, and its original codes are saved back unless you edit the text; editing the text or changing its font or style gives the whole text one format. Lines wrap at the frame width; tabs and indents inside the text are ignored, stacked fractions are shown as 1/2, and each table cell uses one format. Typed dimension text and text with fields keep their formatting too.
 - Tables (TB) are TABLE objects as in AutoCAD: merged cells, table styles (TS), 9 alignments, colors, borders, formulas such as `=Sum(C3:C5)*2`, fields in cells. Edit in a dialog (double-click the table), drag grips to resize columns. Mirrored or unevenly scaled tables are written as blocks. `BANG_n` tables from older versions can still be edited and become TABLE objects.
-- Fields (FIELD): date, file name, layout name, user, object properties (area, length, radius...), formulas. They update on open, save, plot and RE; dates change only with UPDATEFIELD. Other field types (Sheet Set, LISP, plot information) keep their text and are written back unchanged.
+- Fields (FIELD): date, file name, layout name, user, object properties (area, length, radius...), drawing properties, formulas. They update on open, save, plot and RE; dates change only with UPDATEFIELD. Drawing properties (DWGPROPS: title, author, comments and custom properties) are read, saved and used by fields, including fields inside blocks; `-DWGPROPS` sets one from the command line or a script. On opening, HeronCAD lists fields whose property does not exist and keeps their text. Other field types (Sheet Set, LISP, plot information) keep their text and are written back unchanged.
+- Objects pasted from other programs (OLE, for example a Paint logo) are kept unchanged on save, also inside blocks, and can be moved, resized and deleted. Pasted bitmaps are displayed; other content shows as a frame. They always stay horizontal, and their content cannot be edited.
 
 ## Contributing
 

@@ -1,4 +1,6 @@
 /** Khối (block): định nghĩa dùng chung, mỗi lần chèn chỉ giữ vị trí, tỷ lệ, góc và giá trị thuộc tính. */
+import type { TextStyle } from './style';
+import { FONTS } from './style';
 import { tr } from './lang';
 import type { AttS, Entity, InsertS, Props, Shape, TextS } from './entities';
 import type { Pt } from './geom';
@@ -9,21 +11,22 @@ import { Mat, compose, rotation, scaling, transform, translate } from './ops';
 
 /** Khối là một bản vẽ tham chiếu: hình lấy từ file khác, không ghi vào bản vẽ này. overlay: không đi theo khi bản vẽ này lại được tham chiếu. */
 export interface Xref extends Ref { overlay?: boolean; state: 'ok' | 'missing' | 'unloaded' | 'cycle' | 'bad'; why?: string }
-export interface BlockDef { name: string; base: Pt; ents: Entity[]; xref?: Xref; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
+export interface BlockDef { name: string; base: Pt; ents: Entity[]; xref?: Xref; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number; st?: TextStyle }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
 
 export const insertMat = (e: InsertS): Mat => compose(translate(e.p), compose(rotation(pt(0, 0), e.rot), compose(scaling(pt(0, 0), e.sx, e.sy), translate(mul(e.def.base, -1)))));
 
 /** Đối tượng trong khối ở layer 0 theo layer của khối; màu/nét ByBlock theo khối. */
 function inherit(c: Props, by: Props): Props {
   const p: Props = { layer: c.layer === '0' ? by.layer : c.layer };
-  if (c.color === 0) { if (by.color) p.color = by.color; else p.cl = by.cl ?? by.layer; } else if (c.color !== undefined) p.color = c.color;
-  const lt = c.ltype === 'BYBLOCK' ? by.ltype : c.ltype;
+  if (c.color === 0) { if (by.color !== undefined) p.color = by.color; else p.cl = by.cl ?? by.layer; } else if (c.color !== undefined) p.color = c.color;
+  const lt = c.ltype === 'BYBLOCK' ? by.ltype : c.ltype; if (c.ltype === 'BYBLOCK' && lt === undefined && (by.tl ?? by.layer) !== p.layer) p.tl = by.tl ?? by.layer;
   if (lt !== undefined) p.ltype = lt;
-  const lw = c.lw === -2 ? by.lw : c.lw;
+  const lw = c.lw === -2 ? by.lw : c.lw; if (c.lw === -2 && lw === undefined && (by.wl ?? by.layer) !== p.layer) p.wl = by.wl ?? by.layer;
   if (lw !== undefined) p.lw = lw;
+  if (c.lts !== undefined) p.lts = c.lts; if (c.tra !== undefined) p.tra = c.tra;
   return p;
 }
-const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
+const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, tl, wl, lts, tra, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
 
 /** Khối của xref không có hình: thiếu file thì hiện đường dẫn tại điểm chèn, như AutoCAD. */
 export const blank = (name: string, base: Pt, x: Xref): BlockDef => ({ name, base, xref: x, ents: x.state === 'ok' || x.state === 'unloaded' ? [] : [{ type: 'text', p: base, h: 2.5, rot: 0, s: x.path || name, ha: 0, va: 0, layer: '0', id: 1 }] });
@@ -34,7 +37,7 @@ export function inner(d: BlockDef): Map<string, BlockDef> {
 }
 
 const LIMIT = 500000;
-const cache = new WeakMap<InsertS, Entity[]>();
+let cache = new WeakMap<InsertS, Entity[]>(); FONTS.reset.push(() => { cache = new WeakMap(); });
 /** Mọi đối tượng nhìn thấy của khối trong tọa độ bản vẽ, khối lồng cũng được mở ra. */
 export function expand(e: InsertS & Partial<Props>): Entity[] {
   let out = cache.get(e);
@@ -49,18 +52,18 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
     }
   };
   const atts = (ins: InsertS, m: Mat | null, by: Props) => { for (const a of ins.att ?? []) if (!a.hid) { const { tag, ...t } = a; out!.push(dress(m ? transform(t as TextS, m) : (t as TextS), inherit(a, by), 0)); } };
-  const by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw };
+  const by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra };
   walk(e, insertMat(e), by, 0);
   atts(e, null, by);
   cache.set(e, out);
   return out;
 }
-/** Phân rã một cấp. */
-export function explodeInsert(e: InsertS & Partial<Props>): Entity[] {
-  const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw }, out: Entity[] = [];
+/** Phân rã một cấp. own: đối tượng giữ layer 0 và ByBlock của nó như lệnh EXPLODE của AutoCAD, không nhận theo lần chèn. */
+export function explodeInsert(e: InsertS & Partial<Props>, own = false): Entity[] {
+  const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }, out: Entity[] = [];
   for (const c of e.def.ents) {
     if (c.type === 'text' && c.tag) continue;
-    const p = inherit(c, by);
+    const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
     if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined }));
     else out.push(dress(transform(c as Shape, m), p, 0));

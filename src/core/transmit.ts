@@ -1,4 +1,6 @@
 /** Đóng gói bản vẽ để gửi đi (ETRANSMIT): gom bản vẽ tham chiếu, ảnh, font; mọi file nằm chung một thư mục và trỏ vào nhau bằng đường dẫn tương đối. */
+import { fontUse } from './fontuse';
+import { FONTS, isTtf } from './style';
 import { tr } from './lang';
 import { Doc } from './doc';
 import { readDxf, writeDxf } from './dxf';
@@ -13,7 +15,7 @@ const kindKey = (img: boolean, p: string) => (img ? 'i|' : 'x|') + p.toLowerCase
 /** Đi theo mọi tham chiếu, kể cả lồng nhau và overlay. */
 export async function gather(doc: Doc, host: string, main: string, io: RefIO): Promise<PackList> {
   const out: PackList = { items: [], names: new Map(), missing: [], fonts: [], warn: [] }, by = new Map<string, PackItem>(), taken = new Set([main.toLowerCase()]), fonts = new Map<string, string>();
-  const self = host.toLowerCase(), font = (d: Doc) => { for (const s of d.styles) for (const f of [s.font, s.big]) { const n = baseOf(f ?? '').trim(); if (n) { const k = /\.\w+$/.test(n) ? n : n + '.shx'; fonts.set(k.toLowerCase(), k); } } };
+  const self = host.toLowerCase(), font = (d: Doc) => { for (const s of d.styles) for (const f of [s.font, s.big]) { const n = baseOf(f ?? '').trim(); if (n) { const k = /\.\w+$/.test(n) ? n : n + '.shx'; fonts.set(k.toLowerCase(), k); } } for (const u of fontUse(d)) { if (isTtf(u.name) || /\.shx$/i.test(u.name)) fonts.set(u.name.toLowerCase(), u.name); else for (const [f, x] of FONTS.files) if (x.family.toLowerCase() === u.name.toLowerCase()) fonts.set(f, f); } };
   const free = (f: string) => { const b = baseOf(f), e = b.slice(stem(b).length); let n = b; for (let i = 2; taken.has(n.toLowerCase()); i++) n = `${stem(b)}_${i}${e}`; taken.add(n.toLowerCase()); return n; };
   const queue: { d: Doc; host: string; name: string; to: Map<string, string>; fixed: boolean }[] = [{ d: doc, host, name: main, to: out.names, fixed: false }];
   for (let q = queue.shift(); q; q = queue.shift()) {

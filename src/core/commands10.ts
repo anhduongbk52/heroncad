@@ -1,6 +1,6 @@
 /** Bản vẽ tham chiếu: gắn, quản lý bằng dòng lệnh, điểm gốc bản vẽ. */
 import { tr } from './lang';
-import { G, askNum, askOpt, askPt, askText, deg, isPt, num } from './ask';
+import { G, askNum, askOpt, askPt, askText, deg, isPt, num, askAng, askDist } from './ask';
 import { BlockDef, same } from './blocks';
 import { OpError } from './ops';
 import { Pt, ang, dot, mul, perp, polar, pt, sub } from './geom';
@@ -23,7 +23,7 @@ export function* placeRef(h: Runner, part: RefPart, o: AttachOpts = {}): Cmd {
     const a = o.at ?? (yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), R: tr('Góc xoay') }, preview: q => [refIns(def, q, k, rot)] }));
     if (!a) return;
     if (isPt(a)) { h.doc.setRefs([part]); h.sel = new Set([h.doc.add(refIns(h.doc.block(def.name)!, a, k, rot))]); h.log(tr`Đã gắn "${def.name}" từ ${def.xref!.file ?? def.xref!.path}.`); if (isDxf(def.xref!.file ?? def.xref!.path)) h.log(dxfNote(), true); return; }
-    if ('opt' in a) { if (a.opt === 'S') k = (yield* askNum(tr('Tỷ lệ'), k, v => v > 0)) ?? k; else rot = ((yield* askNum(tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
+    if ('opt' in a) { if (a.opt === 'S') k = (yield* askNum(tr('Tỷ lệ'), k, v => v > 0)) ?? k; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
   }
 }
 export const typeName = (d: BlockDef) => (d.xref!.overlay ? 'Overlay' : 'Attach');
@@ -79,12 +79,12 @@ export function* placeImage(h: Runner, def: ImgDef, width: number, o: AttachOpts
       const b = yield* askPt(tr`Góc đối diện để định cỡ, Enter để giữ ${num(w)} × ${num((w * def.h) / def.w)}`, { base: a, preview: q => [mkImage(def, a, wide(q) > 0 ? wide(q) : w, rot)] });
       if (isPt(b) && wide(b) > 0) w = wide(b); return put(a);
     }
-    if ('opt' in a) { if (a.opt === 'W') w = (yield* askNum(tr('Bề ngang'), w, v => v > 0)) ?? w; else rot = ((yield* askNum(tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
+    if ('opt' in a) { if (a.opt === 'W') w = (yield* askDist(h, tr('Bề ngang'), w, v => v > 0)) ?? w; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
   }
 }
 function* pickImage(h: Runner): G<(ImageS & Entity) | null> {
   const one = [...h.sel].map(i => h.doc.get(i)!); if (one.length === 1 && one[0]?.type === 'image') return one[0];
-  const a = yield* pickOne(h, tr('Chọn khung ảnh')); if (!isPick(a)) return null; return a.e.type === 'image' ? a.e : err(tr('Đối tượng này không phải ảnh.'));
+  const a = yield* pickOne(h, tr('Chọn khung ảnh')); if (!isPick(a)) return null; return a.e.type === 'image' && !a.e.def.ole ? a.e : err(tr('Đối tượng này không phải ảnh.'));
 }
 function* cClip(h: Runner): Cmd {
   const e = yield* pickImage(h); if (!e) return; const set = (n: ImageS) => { h.doc.replace(e.id, n); h.sel.clear(); }, { clip: _, uncut: _u, ...bare } = e;

@@ -1,6 +1,7 @@
 /** Dựng hình của kích thước theo kiểu kích thước, cách xếp chỗ theo AutoCAD. */
 import { Pt, ArcP, TAU, add, ang, cross, dist, dot, mid, mul, norm, perp, polar, pt, sub, unit } from './geom';
-import { DimS, LINE_GAP, TextS, dimArc, dimValue, readable, styled, textBox } from './entities';
+import { DimS, TextS, dimArc, dimValue, readable, styled, textBox } from './entities';
+import { layout, readRich } from './mtext';
 import { DimOver, DimStyle, METRIC, dimText, textH, tipsOf } from './dimstyle';
 
 /** ne: số đoạn đầu của segs là đường gióng. deco: nét của đầu mũi tên và khung chữ. more: hai dòng sai lệch. clr: màu đường kích thước, đường gióng, chữ. */
@@ -36,18 +37,23 @@ export function tipShape(name: string, p: Pt, dir: Pt, a: number): { tris: [Pt, 
   return { tris, deco, trim };
 }
 
+/** Mã định dạng của chữ gõ, nếu chữ chưa bị sửa. */
+export const dimCode = (d: DimS) => (d.code && d.code.s === d.text ? d.code.raw : undefined);
+
 export function dimGeo(d: DimS): DimGeo {
-  const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
+  const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? 2 * s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
-  const T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), hT = T.limits ? h * s.tfac : h, base: TextS = { type: 'text', p: pt(0, 0), h: hT, rot: 0, s: T.s, ha: 1, va: 2, ...look };
-  const box = textBox(base), W0 = box.x1 - box.x0, ht = h * s.tfac, tail = T.up !== undefined ? [T.up, T.low!].map((t): TextS => ({ ...base, h: ht, s: t, ha: 0, va: 1 })) : [], W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + h * 0.2 : 0;
-  const W = W0 + W1, H = Math.max(hT * (1 + (T.s.split('\n').length - 1) * LINE_GAP), tail.length ? ht * 2.3 : 0);
+  const raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, raw ?? d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : T.s, ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
+  const box = textBox(base), W0 = lim ? 0 : box.x1 - box.x0, ht = h * s.tfac, tail = (lim ?? (T.up !== undefined ? [T.up, T.low!] : [])).map((t): TextS => ({ ...bare, h: ht, s: t, ha: 0, va: 0 })), sep = lim ? 0 : h * 0.2, W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + sep : 0;
+  const W = W0 + W1, H0 = lim ? 0 : box.y1 - box.y0, sag = Math.max(0, ...tail.map(t => layout(t)[0].low)), pitch = (ht * 4) / 3 + sag, HT = tail.length ? ht + pitch + sag : 0, H = Math.max(H0, HT);
   const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {
     const r = readable(a), x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
     if (s.gap < 0) { const w = W / 2 + gap, v = H / 2 + gap, q = [at(-w, -v), at(w, -v), at(w, v), at(-w, v)]; q.forEach((p, i) => deco.push([p, q[(i + 1) % 4]])); }
-    const low = s.tolj === 0 ? -h / 2 : s.tolj === 2 ? h / 2 - ht * 2.3 : -ht * 1.15;
-    return { at: c, text: { ...base, p: at(-W1 / 2, 0), rot: r }, more: tail.map((t, i) => ({ ...t, p: at(-W / 2 + W0 + h * 0.2, low + (i ? 0 : ht * 1.3)), rot: r })) };
+    // Theo AutoCAD: căn đáy thì chân hàng dưới ngang chân số chính, căn đỉnh thì hai đỉnh ngang nhau
+    const mid = s.tolj === 0 ? (H0 - H) / 2 : s.tolj === 2 ? (H - H0) / 2 : 0, low = lim || s.tolj === 0 ? -H / 2 : s.tolj === 2 ? H / 2 - ht - pitch : sag - pitch;
+    if (lim) { const [up, dn] = tail.map((t, i) => ({ ...t, p: at(-W / 2, low + (i ? 0 : pitch)), rot: r })); return { at: c, text: dn, more: [up] }; }
+    return { at: c, text: { ...base, p: at(-W1 / 2, mid), rot: r }, more: tail.map((t, i) => ({ ...t, p: at(-W / 2 + W0 + sep, low + (i ? 0 : pitch)), rot: r })) };
   };
   /** Nửa chiều dài mà khối chữ chiếm trên đường nghiêng góc a so với chữ. */
   const half = (a: number) => { const c = Math.abs(Math.cos(a)), v = Math.abs(Math.sin(a)); return Math.min(c > 1e-9 ? (W / 2 + gap) / c : Infinity, v > 1e-9 ? (H / 2 + gap) / v : Infinity); };
@@ -57,14 +63,15 @@ export function dimGeo(d: DimS): DimGeo {
   const done = (l: { text: TextS; more: TextS[]; at: Pt }, def: Pt, arcs: ArcP[] = []): DimGeo => ({ arcs, segs: [...exts, ...lines], ne: exts.length, deco, tris, ...l, def, clr: [s.clrd, s.clre, s.clrt] });
   /** Xếp chữ và mũi tên trên đường dài l; a: góc chữ so với đường khi nằm trong, nằm ngoài. */
   const fit = (l: number, inA: number, outA: number, pin?: { c: number; off: number }) => {
-    const tick = [t1, t2].every(t => TICKS.includes(t)), room = tick ? 0 : 2 * asz, w = 2 * half(inA), all = l >= w + room, fitsT = l >= w, fitsA = l >= room + 2 * gap - 1e-9;
+    // Chữ nằm trên hoặc dưới đường kích thước thì không tranh chỗ với mũi tên: xét riêng từng thứ, như AutoCAD
+    const tick = [t1, t2].every(t => t === '_DOTSMALL' || TICKS.includes(t)), room = tick ? 0 : 2 * asz, over = !!s.tad && Math.abs(Math.sin(inA)) < 1e-6, w = 2 * half(inA), fitsT = l >= w - 1e-9, need = room + 2 * gap, fitsA = l > need + 1e-9, all = over ? fitsT && (tick || fitsA) : (tick ? l >= w - 1e-9 : l > w + need + 1e-9); // đúng bằng ngưỡng thì AutoCAD coi là không vừa
     let text = all, arrows = all;
-    if (!all && s.atfit === 1) text = fitsT; else if (!all && s.atfit === 2) arrows = fitsA; else if (!all && s.atfit === 3) { if (fitsT) text = true; else arrows = fitsA; }
+    if (!all && s.atfit === 1) text = fitsT; else if (!all && s.atfit === 2) arrows = fitsA; else if (!all && s.atfit === 3) { if (over) { text = fitsT; arrows = fitsA; } else { text = fitsT && (!fitsA || w > need); arrows = fitsA && !text; } } // chữ giữa đường: giữ bên trong thứ rộng hơn
     if (s.tix) { text = true; arrows = fitsA; }
     if (pin) { text = pin.c > -1e-9 && pin.c < l + 1e-9; arrows = fitsA; }
     if (tick) arrows = true;
     const a = text ? inA : outA, flat = Math.abs(Math.sin(a)) < 1e-6, off = pin ? pin.off : flat && s.tad ? gap + H / 2 : flat && s.tvp ? s.tvp * h : 0, wide = half(a), cut = Math.abs(off) < gap + H / 2 - 1e-9;
-    const none = !arrows && s.tix && s.soxd, stub = !arrows && !none ? 2 * asz : 0, near = asz + half(inA), c = pin ? pin.c : text ? (s.just === 1 || s.just === 3 ? Math.min(near, l / 2) : s.just === 2 || s.just === 4 ? Math.max(l - near, l / 2) : l / 2) : l + stub + (flat ? wide : gap + Math.abs(Math.cos(a)) * W / 2);
+    const none = !arrows && s.tix && s.soxd, stub = !arrows && !none ? 2 * asz : 0, near = asz + half(inA), c = pin ? pin.c : text ? (s.just === 1 || s.just === 3 ? Math.min(near, l / 2) : s.just === 2 || s.just === 4 ? Math.max(l - near, l / 2) : l / 2) : l + stub + (flat ? wide + (arrows ? asz : 0) : gap + Math.abs(Math.cos(a)) * W / 2);
     const segs: [number, number][] = [], x1 = arrows && TICKS.includes(t1) ? s.dle * k : 0, x2 = arrows && TICKS.includes(t2) ? s.dle * k : 0, lo = arrows ? trimOf(t1) - x1 : 0, hi = l - (arrows ? trimOf(t2) - x2 : 0), push = (p: number, q: number) => { if (q - p > 1e-9) segs.push([p, q]); };
     if (arrows || s.tofl) {
       const m = text ? c : l / 2;
@@ -73,7 +80,7 @@ export function dimGeo(d: DimS): DimGeo {
     }
     if (stub) { if (!s.sd1) push(-stub, -trimOf(t1)); if (!s.sd2) push(l + trimOf(t2), l + stub); }
     // Chữ đặt ngoài đường gióng: kéo đường kích thước ra tới chữ, trừ khi chữ nằm hẳn chỗ khác
-    if (!text && (!pin || Math.abs(off) < 2 * gap + H)) { if (c > l / 2) push(l + stub, cut ? c - wide : c + W / 2); else push(cut ? c + wide : c - W / 2, -stub); }
+    if (!text && (!pin || Math.abs(off) < 2 * gap + H)) { if (c > l / 2) push(l + stub, cut ? c - wide : c + W / 2 + gap); else push(cut ? c + wide : c - W / 2 - gap, -stub); }
     return { segs, arrows, a1: !s.sd1 && !none, a2: !s.sd2 && !none, c, off, a, text };
   };
   if (d.kind === 'linear' || d.kind === 'aligned') {

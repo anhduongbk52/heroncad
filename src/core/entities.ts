@@ -6,7 +6,9 @@ import {
 } from './geom';
 import { SplineS, bezOf } from './spline';
 import { HatchLine, inHatch, flatLoops } from './hatch';
-import type { Styled, TextStyle } from './style';
+import { type Rich, layout } from './mtext';
+import { FONTS, faceOf, type Face, type Styled, type TextStyle } from './style';
+import { type Ink, setText } from './glyphs';
 import type { Fld } from './field';
 import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
@@ -17,9 +19,9 @@ import { DimGeo, dimGeo } from './dimgeo';
 import type { DimOver, DimStyle } from './dimstyle';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
-/** Bề dày nét riêng của đối tượng, undefined là theo layer. */
-export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? undefined : e.lw);
-export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
+/** Bề dày nét riêng của đối tượng, undefined là theo layer; ByBlock ngoài khối là mặc định. */
+export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? -3 : e.lw);
+export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
 export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }
@@ -31,17 +33,19 @@ export interface PolyS { type: 'poly'; v: Vtx[]; closed: boolean }
 export interface XlineS { type: 'xline'; p: Pt; u: Pt; ray: boolean }
 export interface PointS { type: 'point'; p: Pt }
 /** ha: 0 trái, 1 giữa, 2 phải. va: 0 đường chân, 1 đáy, 2 giữa, 3 đỉnh. */
-export interface TextS extends Styled { type: 'text'; p: Pt; h: number; rot: number; s: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
+export interface TextS extends Styled { /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
 export type AttS = TextS & Props & { tag: string };
 /** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
-export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[] }
+export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Đường bao liên kết đọc từ file. */ bond?: Bond }
+/** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
+export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; flags: number[] }
 export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[] }
 /**
  * linear/aligned: p1, p2 = gốc đường gióng, p3 = vị trí đường kích thước.
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
 export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }
@@ -142,18 +146,17 @@ export function centroid(e: Shape): Pt | null {
 }
 
 /** Đo chữ; giao diện thay bằng phép đo thật của canvas. cap: chiều cao chữ hoa so với cỡ chữ. */
-export const metrics = { width: (s: string, h: number, _t: Styled) => s.length * h * 0.7, cap: (_t: Styled) => 0.716 };
+/** raw: bề rộng và mép nét của chữ TrueType so với chiều cao chữ hoa. lead, trail: khoảng trống trước nét đầu và sau nét cuối. */
+export const metrics = { raw: (s: string, _f: Face): Ink => ({ w: s.length * 0.7, top: 1, low: 0, lead: 0, trail: 0 }), width: (s: string, h: number, t: Styled) => setText(s, t).w * h, capOf: (_f: Face) => 0.716, cap: (t: Styled): number => metrics.capOf(faceOf(t)) };
 /** Hệ số rộng và độ nghiêng mà kiểu chữ áp cho chữ mới. */
 export const styled = (st?: TextStyle): Styled => (st ? { st, ...(st.wf !== 1 && { wf: st.wf }), ...(st.ob && { ob: st.ob }) } : {});
-export const LINE_GAP = 1.6;
+export const LINE_GAP = 5 / 3;
 
 /** Khung chữ trong hệ tọa độ riêng (trước khi xoay quanh p). */
 export function textBox(t: TextS): Box {
-  const ls = t.s.split('\n'), w = Math.max(...ls.map(l => metrics.width(l, t.h, t) * (t.wf ?? 1)), t.h * 0.3);
-  const total = t.h + (ls.length - 1) * t.h * LINE_GAP;
-  const x0 = -w * t.ha / 2;
-  const top = t.va === 0 ? t.h : t.va === 1 ? total : t.va === 2 ? total / 2 : 0;
-  return { x0, x1: x0 + w, y0: top - total, y1: top };
+  const ls = layout(t), total = ls[ls.length - 1].y + ls[ls.length - 1].low, x0 = Math.min(...ls.map(l => l.x));
+  const f = t.va === 1 && !t.rich && !t.mt && ls.length < 2 ? faceOf(t).shx : undefined, top = t.va === 0 ? ls[0].y : t.va === 1 ? ls[ls.length - 1].y + (f ? (t.h * f.below) / f.above : ls[ls.length - 1].low) : t.va === 2 ? total / 2 : 0;
+  return { x0, x1: Math.max(x0 + t.h * 0.3, ...ls.map(l => l.x + l.w)), y0: top - total, y1: top };
 }
 export function textCorners(t: TextS): Pt[] {
   const b = textBox(t), c = Math.cos(t.rot), s = Math.sin(t.rot);
@@ -186,7 +189,7 @@ export function rays(c: Pt, l1: Pt[], l2: Pt[], q: Pt): [Pt, Pt] | null {
 export { dimGeo };
 export type { DimGeo };
 
-const boxes = new WeakMap<Shape, Box>();
+let boxes = new WeakMap<Shape, Box>(); FONTS.reset.push(() => { boxes = new WeakMap(); });
 export function bbox(e: Shape): Box {
   let b = boxes.get(e);
   if (!b) boxes.set(e, (b = calcBox(e)));

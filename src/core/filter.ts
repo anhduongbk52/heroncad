@@ -3,8 +3,8 @@ import { tr } from './lang';
 import { Color, Entity, area, curveLen, dimValue } from './entities';
 import type { Doc } from './doc';
 
-export type Prop = 'r' | 'len' | 'area' | 'h' | 'val';
-export const PROPS: [Prop, string][] = [['r', tr('Bán kính')], ['len', tr('Chiều dài')], ['area', tr('Diện tích')], ['h', tr('Chiều cao chữ')], ['val', tr('Giá trị kích thước')]];
+export type Prop = 'r' | 'len' | 'area' | 'h' | 'val' | 'lts';
+export const PROPS: [Prop, string][] = [['r', tr('Bán kính')], ['len', tr('Chiều dài')], ['area', tr('Diện tích')], ['h', tr('Chiều cao chữ')], ['val', tr('Giá trị kích thước')], ['lts', tr('Tỷ lệ kiểu nét')]];
 /** Ô để trống nghĩa là không xét. color/ltype 'BYLAYER' = theo layer. */
 export interface Criteria { type?: Entity['type']; layer?: string; color?: Color | 'BYLAYER'; ltype?: string; block?: string; text?: string; prop?: Prop; op?: '=' | '>' | '<'; num?: number }
 const measure = (e: Entity, p: Prop): number | null => {
@@ -14,6 +14,7 @@ const measure = (e: Entity, p: Prop): number | null => {
     case 'area': return area(e);
     case 'h': return e.type === 'text' || e.type === 'dim' ? e.h : e.type === 'leader' ? e.text?.h ?? null : null;
     case 'val': return e.type === 'dim' ? dimValue(e) : null;
+    case 'lts': return e.lts ?? 1;
   }
 };
 const texts = (e: Entity) => (e.type === 'text' ? [e.s] : e.type === 'dim' ? [e.text ?? ''] : e.type === 'leader' ? [e.text?.s ?? ''] : e.type === 'insert' ? (e.att ?? []).map(a => a.s) : []);

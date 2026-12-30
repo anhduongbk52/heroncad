@@ -5,21 +5,24 @@ import { evenWidth, wid } from './width';
 import { same, intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
 import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly, readable } from './entities';
 import { bezOf, fitSpline, mkSpline } from './spline';
+import { type DwgProps, STD } from './dwgprops';
+import { fldOut, frameOut, pct, readRich, real, richOut, uchar } from './mtext';
 import { STANDARD, Styled, TextStyle } from './style';
 import { BlockDef, Xref, blank, inner } from './blocks';
 import { isStb } from './ctb';
 import { Ref, depOf, isDep, refPath, stem } from './refs';
 import { Layout, ViewportS, mkLayout, paperName, rawCtb, withCtb } from './vport';
 import { Arm, LeadS, NO_TIP, landEnd } from './leader';
+import { oleCodes, readOle } from './ole';
 import { tolDef } from './tol';
-import { HatchLine, PATTERNS, mkHatch } from './hatch';
+import { HatchLine, PATTERNS, boundOf, mkHatch } from './hatch';
 import { IMAGE_CLASSES, WIPE_CLASSES } from './dxftab';
 import { Doc, Layer, LayerState, mkLayer, nearLw, printable, LTYPES } from './doc';
 import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentName, textH, tipName } from './dimstyle';
-import { ARC_SIGN, styleOf, tipShape } from './dimgeo';
+import { ARC_SIGN, dimCode, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { nearestAci } from './color';
-import { refsIn } from './field';
+import { rawNow, refsIn } from './field';
 import { TAB, Tab, covers, dimTxt, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
 import { CLASSES, Extras, TabOut, linkRefs, plainTab } from './dxftab';
 
@@ -88,9 +91,7 @@ export function decodeDxf(buf: ArrayBuffer, soft = false): string {
 
 /** Dấu mũ trong DXF: "^ " là chính dấu ^, ^I ^J ^M là tab, xuống dòng. Dấu ^ đứng trước ký tự khác thì để nguyên, vì có phần mềm không ghi theo quy ước này. */
 const caret = (s: string) => (s.includes('^') ? s.replace(/\^([IJM ])/g, (_, c) => ({ I: '\t', J: '\n', M: '', ' ': '^' })[c as string]!) : s);
-const uchar = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const uni = (s: string) => uchar(caret(s));
-const pct = (s: string) => uchar(s).replace(/\t/g, '    ').replace(/%%c/gi, 'Ø').replace(/%%d/gi, '°').replace(/%%p/gi, '±').replace(/%%[uo]/gi, '').replace(/%%%/g, '%');
 const ctl = (s: string) => pct(caret(s));
 /** Bỏ mã định dạng của MTEXT, chỉ giữ nội dung. */
 export const plainMtext = (s: string): string => plainText(caret(s));
@@ -167,7 +168,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   const P = (r: Rec, c: number) => pt(N(r, c), N(r, c + 10));
 
   // Chia thành section -> bản ghi; nội dung bản ghi chỉ được tách ra khi cần để file lớn không ngốn bộ nhớ
-  const secs: Record<string, Rec[]> = {}, header: Record<string, string> = {}, is = (i: number, t: string) => code[i] === 0 && at(i).trim() === t;
+  const secs: Record<string, Rec[]> = {}, header: Record<string, string> = {}, heads: [string, Pair[]][] = [], is = (i: number, t: string) => code[i] === 0 && at(i).trim() === t;
   let found = false;
   for (let i = 0; i < total; i++) {
     if (!is(i, 'SECTION')) continue;
@@ -177,7 +178,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     let v = '', head = -1;
     const close = () => { if (head >= 0) recs.push(new Span(at(head).trim(), text, code, from, to, head + 1, i)); };
     for (; i < total; i++) {
-      if (name === 'HEADER') { if (is(i, 'ENDSEC')) break; if (code[i] === 9) v = at(i).trim(); else { header[v] ??= at(i).trim(); if (code[i] === 20) header[v + '/20'] ??= at(i).trim(); } }
+      if (name === 'HEADER') { if (is(i, 'ENDSEC')) break; if (code[i] === 9) { v = at(i).trim(); heads.push([v, []]); } else { heads.at(-1)?.[1].push([code[i], at(i)]); header[v] ??= at(i).trim(); if (code[i] === 20) header[v + '/20'] ??= at(i).trim(); } }
       else if (code[i] === 0) { close(); head = -1; if (is(i, 'ENDSEC')) break; head = i; }
     }
     close();
@@ -267,6 +268,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   const textSt = (r: Rec) => texts.get(uni(S(r, 7, 'Standard')).trim().toUpperCase()) ?? texts.get('STANDARD');
   const look = (st: TextStyle | undefined, wf: number, ob: number, ff?: string): Styled => ({ ...(st && { st }), ...(Math.abs(wf - 1) > 1e-9 && wf > 0 && { wf }), ...(ob && { ob }), ...(ff && { ff }) });
   doc.setLtscale(parseFloat(header.$LTSCALE) || 1);
+  readHead(doc, heads);
   if (header.$PSLTSCALE === '0') doc.setPslt(false);
   { const x = parseFloat(header.$INSBASE), y = parseFloat(header['$INSBASE/20']); if ((x || y) && Number.isFinite(x + y)) doc.setBase(pt(x, y)); const u = parseInt(header.$INSUNITS, 10); if (u >= 0 && u <= 24) doc.units = u; }
 
@@ -293,6 +295,19 @@ export function readDxf(text: string, soft = false): ImportResult {
   if (grpRecs.length) { const own = new Set(grpRecs.map(r => S(r, 5).trim().toUpperCase())); for (const r of grpRecs) for (const [c, v] of r.c) if (c === 340) inGrp.set(v.trim().toUpperCase(), []); for (const r of secs.OBJECTS ?? []) if (r.type === 'DICTIONARY') { let n = ''; for (const [c, v] of r.c) if (c === 3) n = uni(v).trim(); else if ((c === 350 || c === 360) && own.has(v.trim().toUpperCase())) grpNames.set(v.trim().toUpperCase(), n); } }
   const noField = () => note(converted, tr('Trường (FIELD) → chữ thường'));
 
+  // Gạch mặt cắt liên kết: handle các đường bao, theo từng vòng. Đường bao có thể nằm sau vùng gạch nên nối sau khi đọc xong
+  const rims = new Set<string>(), tied = new Map<Rec, { hs: string[][]; flags: number[] }>(), kins = new Map<Entity[] | null, { at: Map<string, number>; ties: [number, { hs: string[][]; flags: number[] }][] }>();
+  const kin = (k: Entity[] | null) => { let v = kins.get(k); if (!v) kins.set(k, (v = { at: new Map(), ties: [] })); return v; };
+  for (const l of [secs.ENTITIES ?? [], ...[...blocks.values()].map(b => b.recs)]) for (const r of l) if (r.type === 'HATCH' && N(r, 71) === 1) {
+    const hs: string[][] = [], flags: number[] = []; let i = r.c.findIndex(p => p[0] === 91); const n = parseInt(r.c[i]?.[1] ?? '', 10);
+    for (i++; i > 0 && i < r.c.length && r.c[i][0] !== 75; i++) { const [c, v] = r.c[i]; if (c === 92) { hs.push([]); flags.push(parseInt(v, 10) || 0); } else if (c === 330) hs.at(-1)?.push(v.trim().toUpperCase()); }
+    if (hs.length === n && hs.every(l => l.length)) { tied.set(r, { hs, flags }); hs.flat().forEach(h => rims.add(h)); }
+  }
+  /** Vùng gạch id kèm liên kết; giữ nguyên nếu thiếu đường bao. */
+  const bonded = (k: Entity[] | null, get: (id: number) => Entity | undefined, put: (id: number, e: Entity) => void) => {
+    const v = kins.get(k); if (!v) return;
+    for (const [id, { hs, flags }] of v.ties) { const e = get(id); if (e?.type !== 'hatch' || e.loops.length !== hs.length) continue; const ids = hs.map(l => l.map(h => v.at.get(h) ?? -1)), es = ids.map(l => l.map(get)); if (es.every(l => l.every(x => x))) put(id, { ...e, bond: { loops: e.loops, ids, es: es as Entity[][], flags } }); }
+  };
   let count = 0;
   type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; lw?: number; depth: number; sink?: Entity[] };
   const emit = (r: Rec, s: Shape, ctx: Ctx) => {
@@ -301,29 +316,39 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (ctx.m) s = O.transform(s, ctx.m);
     if (!finite(s)) { note(skipped, r.type + tr(' (tọa độ hỏng)')); return; }
     if (ex.fields && s.type !== 'insert') {
+      if ((s.type === 'text' || s.type === 'dim') && s.fld && ctx.sink && /_ObjId #0+>/.test(s.fld.t)) s = { ...s, fld: { ...s.fld, t: s.fld.t.replace(/_ObjId #0+>/g, '_ObjId 0>') } }; // nguồn đã mất từ trước
       if ((s.type === 'text' || s.type === 'dim') && s.fld && ctx.sink && s.fld.t.includes('_ObjId #')) { const { fld, ...t } = s; s = t as Shape; }
       if (ex.has(r) && !fieldsOf(s as Entity).length) noField();
     }
     const p = propsOf(r, ctx);
     const mine = !ctx.sink && !ctx.depth && inGrp.get(S(r, 5).trim().toUpperCase());
-    if (ctx.sink) ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); else { const id = doc.add(s, p); if (mine) mine.push(id); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
+    const tie = s.type === 'hatch' && !ctx.depth && !ctx.m ? tied.get(r) : undefined, own = !ctx.depth && rims.size ? S(r, 5).trim().toUpperCase() : '';
+    if (ctx.sink) { ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1 } as Entity); if (rims.has(own)) kin(ctx.sink).at.set(own, ctx.sink.length); if (tie) kin(ctx.sink).ties.push([ctx.sink.length, tie]); } else { const id = doc.add(s, p); if (rims.has(own)) kin(null).at.set(own, id); if (tie) kin(null).ties.push([id, tie]); if (mine) mine.push(id); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
   };
   const layerAt = new Map<string, string>();
+  const headOf = (r: Rec) => {
+    let lts: number | undefined, tra: number | undefined; const bare = !r.c.some(p => p[0] === 100);
+    if (bare && (r.type === 'MTEXT' || r.type === 'MULTILEADER')) return { lts, tra };
+    let k = 0; for (const [c, v] of r.c) { if (c === 100 && k++) break; if (c === 48) { const x = parseFloat(v); if (x > 0 && Number.isFinite(x) && x !== 1) lts = x; } else if (c === 440) { const x = parseInt(v, 10); if (x) tra = x; } }
+    return { lts, tra };
+  };
   const propsOf = (r: Rec, ctx: Ctx): Props => {
     let layer = uni(S(r, 8, '0')).trim() || '0';
     if (layer === '0' && ctx.layer) layer = ctx.layer;
     let color = colorOf(r), ltype: string | undefined = S(r, 6, 'BYLAYER').trim().toUpperCase();
-    // Trong định nghĩa khối, ByBlock được giữ để mỗi lần chèn tự quyết định
-    if (color === 0 && !(ctx.sink && !ctx.m)) color = ctx.color;
-    if (ltype === 'BYBLOCK' && !(ctx.sink && !ctx.m)) ltype = ctx.ltype;
+    // ByBlock chỉ nhận giá trị khi khối đang được mở ra tại chỗ; trong định nghĩa khối và ngoài khối thì giữ nguyên
+    if (color === 0 && ctx.m) color = ctx.color;
+    if (ltype === 'BYBLOCK' && ctx.m) ltype = ctx.ltype;
     if (ltype === 'BYLAYER') ltype = undefined;
     let lw: number | undefined = N(r, 370, -1);
-    if (lw === -2 && !(ctx.sink && !ctx.m)) lw = ctx.lw;
+    if (lw === -2 && ctx.m) lw = ctx.lw;
     if (lw !== undefined && lw !== -2 && lw !== -3) lw = lw < 0 ? undefined : nearLw(lw);
     let known = layerAt.get(layer);
     if (!known) { known = doc.layers.find(l => l.name.toLowerCase() === layer.toLowerCase())?.name; if (!known) { known = layer; doc.addLayer(mkLayer(layer)); } layerAt.set(layer, known); }
     layer = known;
-    return { layer, color, ltype, ...(lw !== undefined && { lw }) };
+    // Mã 48 và 440 chỉ thuộc phần chung; MTEXT, MULTILEADER... dùng lại số mã này cho việc khác
+    const { lts, tra } = headOf(r);
+    return { layer, color, ltype, ...(lw !== undefined && { lw }), ...(lts !== undefined && { lts }), ...(tra !== undefined && { tra }) };
   };
   const textOf = (r: Rec): TextS => {
     const h72 = N(r, 72), v = N(r, r.type === 'ATTRIB' || r.type === 'ATTDEF' ? 74 : 73), fit = h72 === 3 || h72 === 5, just = !fit && (h72 || v);
@@ -341,14 +366,11 @@ export function readDxf(text: string, soft = false): ImportResult {
     }
   }
   const mtext = (r: Rec): TextS | undefined => {
-    const raw = r.c.filter(p => p[0] === 3).map(p => p[1]).join('') + S(r, 1), s = plainMtext(raw);
-    if (!s.trim()) return;
-    // Mã định dạng đứng trước chữ đầu tiên áp cho cả đoạn; đổi giữa chừng thì chỉ giữ được mã đầu
-    const st = textSt(r), lead = /^(?:\{|\\[ACcHQTWfFp][^;]*;|\\[LlOoKk])*/.exec(raw)![0], first = (c: string) => new RegExp(`\\\\${c}[^;]*;`).exec(lead)?.[0];
-    const ff = first('[fF]'), num = (c: string, d: number) => { const v = parseFloat(first(c)?.slice(2) ?? ''); return Number.isFinite(v) ? v : d; };
-    if (new Set(raw.match(/(?<!\\)\\[fF][^;]*;/g) ?? []).size > (ff ? 1 : 0)) note(converted, tr('MTEXT nhiều font → một font'));
-    const at = N(r, 71, 1) - 1, d = P(r, 11), hc = !lead.startsWith('{') || raw.indexOf('}') === raw.length - 1 ? first('H') : undefined, hv = hc ? parseFloat(hc.slice(2)) : 0, h0 = N(r, 40, 2.5) || 2.5, h = hv > 0 ? (/x;$/i.test(hc!) ? h0 * hv : hv) : h0;
-    const t: TextS = { type: 'text', p: P(r, 10), h, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, num('W', st?.wf ?? 1), num('Q', st?.ob ?? 0), ff && uni(ff)) };
+    const raw = r.c.filter(p => p[0] === 3).map(p => p[1]).join('') + S(r, 1);
+    if (!plainMtext(raw).trim() && !ex.has(r)) return; // chữ trống mà có trường thì vẫn giữ: giá trị có thể có lại
+    const st = textSt(r), at = N(r, 71, 1) - 1, d = P(r, 11), h0 = N(r, 40, 2.5) || 2.5, room = N(r, 41), gap = N(r, 44, 1);
+    const { s, h, wf, ob, ff, rich } = readRich(caret(raw), h0, st, { ...(room > 0 && { w: room }), ...(gap >= 0.25 && gap <= 4 && gap !== 1 && { gap }), ...(N(r, 73, 1) === 2 && { exact: true }) });
+    const t: TextS = { type: 'text', p: P(r, 10), h, rot: norm(has(r, 11) ? ang(d) : N(r, 50) / R), s, ha: (at % 3) as 0 | 1 | 2, va: (3 - Math.floor(at / 3)) as 1 | 2 | 3, ...look(st, wf, ob, ff && uni(ff)), ...(rich && { rich }) };
     // Chữ trong hình của bảng: ngắt dòng theo bề rộng ô, nội dung thật vẫn nằm nguyên ở ô
     return mute && N(r, 41) > 0 ? { ...t, s: wrap(t.s, h, t, N(r, 41)).join('\n') } : t;
   };
@@ -377,7 +399,7 @@ export function readDxf(text: string, soft = false): ImportResult {
         const v = r.sub.filter(x => x.type === 'VERTEX' && !(N(x, 70) & 16)).map(x => ({ ...P(x, 10), b: N(x, 42), ...wid(N(x, 40, N(r, 40)), N(x, 41, N(r, 41))) }));
         return v.length > 1 ? emit(r, { type: 'poly', closed: !!(f & 1), v }, ctx) : note(skipped, r.type);
       }
-      case 'TEXT': case 'ATTRIB': if (r.type === 'ATTRIB' && N(r, 70) & 1) return; return S(r, 1).trim() ? emit(r, withField(r, textOf(r)), ctx) : undefined;
+      case 'TEXT': case 'ATTRIB': if (r.type === 'ATTRIB' && N(r, 70) & 1) return; return S(r, 1).trim() || ex.has(r) ? emit(r, withField(r, textOf(r)), ctx) : undefined;
       case 'MTEXT': { if (joined.has(S(r, 5).trim().toUpperCase())) return; const s = mtext(r); return s ? emit(r, withField(r, s, true), ctx) : undefined; }
       case 'SOLID': case 'TRACE': {
         const v = [P(r, 10), P(r, 11), P(r, 13), P(r, 12)].filter((q, i, l) => dist(q, l[(i + 1) % 4]) > 1e-9);
@@ -393,6 +415,7 @@ export function readDxf(text: string, soft = false): ImportResult {
         const bri = N(r, 281, 50), con = N(r, 282, 50), fade = N(r, 283);
         return emit(r, { type: 'image', def: d, o: P(r, 10), u: mul(u, W), v: mul(v, H), ...(cut && { clip: cut }), ...(cut && (!N(r, 280) || !(fl & 4)) && { uncut: true }), ...(bri !== 50 && { bri }), ...(con !== 50 && { con }), ...(fade && { fade }), ...(fl & 8 && { clear: true }), ...(!(fl & 1) && { off: true }) }, ctx);
       }
+      case 'OLE2FRAME': { const e = readOle(r.c); return e ? emit(r, e, ctx) : note(skipped, r.type); }
       case 'WIPEOUT': { // khung ảnh 1 × 1 điểm ảnh: đỉnh vùng che tính từ tâm điểm ảnh, trục Y hướng xuống
         const o = P(r, 10), u = P(r, 11), v = P(r, 12), H = N(r, 23, 1) || 1, W = N(r, 13, 1) || 1, xs = r.c.filter(p => p[0] === 14).map(p => parseFloat(p[1])), ys = r.c.filter(p => p[0] === 24).map(p => parseFloat(p[1]));
         let q = xs.map((x, i) => pt(x, ys[i])); if (N(r, 290)) return note(skipped, tr('WIPEOUT che phía ngoài'));
@@ -446,6 +469,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (b.xref) { const d = blank(b.name, b.base, b.xref); defs.set(k, d); return d; }
     const ents: Entity[] = [];
     for (const x of ordered(b.recs)) conv(x, { m: null, depth: 0, sink: ents });
+    bonded(ents, i => ents[i - 1], (i, e) => { ents[i - 1] = e; });
     const d: BlockDef = { name: b.name, base: b.base, ents };
     defs.set(k, d);
     return d;
@@ -521,6 +545,11 @@ export function readDxf(text: string, soft = false): ImportResult {
   };
   /** Giá trị ghi đè kiểu kích thước, nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị. */
   const override = (r: Rec, code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
+  // Chỗ đang xem lúc lưu; hướng nhìn nghiêng hoặc xoay thì thôi
+  for (const r of secs.TABLES ?? []) if (r.type === 'VPORT' && !doc.eye && /^\*active$/i.test(S(r, 2).trim())) {
+    const n = [N(r, 16), N(r, 26), N(r, 36, 1)], h = N(r, 40), k = N(r, 41, 1), c = pt(N(r, 12) + N(r, 17), N(r, 22) + N(r, 27));
+    if (h > 0 && k > 0 && n[2] > 0 && Math.hypot(n[0], n[1]) < 1e-6 * n[2] && !N(r, 51) && [h, k, c.x, c.y].every(Number.isFinite)) doc.eye = { c, h, k };
+  }
   const layerName = new Map((secs.TABLES ?? []).filter(r => r.type === 'LAYER').map(r => [S(r, 5).trim().toUpperCase(), uni(S(r, 2)).trim()]));
   /** Biên của khung nhìn cắt theo hình: handle của đa tuyến hoặc đường tròn đi kèm. */
   const edgeOf = (r: Rec | undefined): Vtx[] | undefined => {
@@ -575,8 +604,8 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (N(q, 296)) note(skipped, tr('Ký hiệu trong MULTILEADER'));
     let text: TextS | undefined;
     if (N(q, 290) && plainMtext(raw).trim()) {
-      const st = byHandle.get(S(q, 340).trim().toUpperCase()) ?? texts.get('STANDARD'), ha = Math.max(0, Math.min(2, N(q, 171, 1) - 1)) as 0 | 1 | 2;
-      text = { type: 'text', p: P(q, 12), h: N(q, 41, 2.5) || 2.5, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: plainMtext(raw), ha, va: 3, ...look(st, st?.wf ?? 1, st?.ob ?? 0) };
+      const st = byHandle.get(S(q, 340).trim().toUpperCase()) ?? texts.get('STANDARD'), ha = Math.max(0, Math.min(2, N(q, 171, 1) - 1)) as 0 | 1 | 2, m = readRich(caret(raw), N(q, 41, 2.5) || 2.5, st);
+      text = { type: 'text', p: P(q, 12), h: m.h, rot: norm(has(q, 13) ? ang(P(q, 13)) : N(q, 42)), s: m.s, ha, va: 3, ...look(st, m.wf, m.ob, m.ff), ...(m.rich && { rich: m.rich }) };
     }
     if (!kind || !arms.length) return text ? emit(r, text, ctx) : note(skipped, r.type); // không có nét dẫn: chỉ còn là chữ
     emit(r, { type: 'leader', arms, z: N(q, 140, 2.5), ...(tip && { tip }), ...(kind === 2 && { curved: true }), ...(text && { text }) }, ctx);
@@ -597,7 +626,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     };
     const up = t.up ?? t.style.up ?? false, best = [read(up, 0), read(!up, 0), ...(rot ? [read(up, rot), read(!up, rot)] : [])].reduce((a, b) => (b.fit > a.fit ? b : a));
     if (best.fit < 0.8) return;
-    t.cells.forEach((r, i) => r.forEach((c, j) => { const s = empty(c, i, j) && best.got.get(`${i},${j}`); if (!s) return; c.s = s; if (c.fld) c.fld = { ...c.fld, v: s }; }));
+    t.cells.forEach((r, i) => r.forEach((c, j) => { const s = empty(c, i, j) && best.got.get(`${i},${j}`); if (!s) return; c.s = s; if (c.fld) c.fld = { ...c.fld, v: s, ...(c.fld.vals && { vals: { ...c.fld.vals, of: s } }) }; }));
   };
   /** AutoCAD ghi hình của bảng đã xoay sẵn; HeronCAD giữ hình chưa xoay và xoay theo chỗ đặt. File HeronCAD cũ ghi hình chưa xoay nên phải xem hình khớp khung nào hơn. */
   const flatPic = (t: Tab, pic: BlockDef, rot: number): BlockDef => {
@@ -612,9 +641,10 @@ export function readDxf(text: string, soft = false): ImportResult {
     const rot = dist(d, pt(0, 0)) > 1e-9 ? norm(ang(d)) : 0;
     if (got) {
       if (own) fromPicture(got.t, own, rot);
+      for (const c of got.t.cells.flat()) if (c.fld?.m && !c.mt && !c.num) { const t = rawNow(c.fld); if (t) c.mt = { t, v: c.s }; } // trường con không ghi giá trị: chữ lấy từ hình bảng, định dạng lấy từ mẫu
       for (let i = 0; i < got.lost; i++) noField();
       if (ex.linked(r)) note(converted, tr('Bảng liên kết dữ liệu ngoài → bảng thường'));
-      const ents = own && flatPic(got.t, own, rot).ents.filter(e => e.layer.toLowerCase() !== 'defpoints').map(e => { if (e.type !== 'text' || !e.fld) return e; const { fld, ...o } = e; return o as Entity; }).map(e => (e.layer === '0' ? e : { ...e, layer: '0', color: e.color ?? doc.layers.find(l => l.name === e.layer)?.color ?? 0 }));
+      const ents = own && flatPic(got.t, own, rot).ents.filter(e => e.layer.toLowerCase() !== 'defpoints').map(e => { if (e.type !== 'text') return e; const { fld, ...o } = e; return { ...o, mt: true } as Entity; }).map(e => (e.layer === '0' ? e : { ...e, layer: '0', color: e.color ?? doc.layers.find(l => l.name === e.layer)?.color ?? 0 }));
       return emit(r, { type: 'insert', def: ents?.length ? { name: TAB, base: own!.base, ents, tab: got.t, asis: true } : tabDef(got.t), p: P(r, 10), sx: 1, sy: 1, rot }, ctx);
     }
     if (!own) return note(skipped, r.type);
@@ -624,9 +654,9 @@ export function readDxf(text: string, soft = false): ImportResult {
   };
   const tols = new Map<string, BlockDef>();
   const tolerance = (r: Rec, ctx: Ctx) => {
-    const s = uni(S(r, 1)), h = styles.get(uni(S(r, 3)).trim().toUpperCase())?.h ?? 2.5, k = `${h}|${s}`, d = P(r, 11);
+    const s = uni(S(r, 1)), ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), st = ds && byHandle.get(ds.tx), h = ds?.h ?? 2.5, k = `${h}|${st?.name ?? ''}|${s}`, d = P(r, 11);
     if (!s.trim()) return note(skipped, r.type);
-    if (!tols.has(k)) { let i = tols.size + 1; while (blocks.has(`DUNG_SAI_${i}`)) i++; tols.set(k, tolDef(`DUNG_SAI_${i}`, s, h)); }
+    if (!tols.has(k)) { let i = tols.size + 1; while (blocks.has(`DUNG_SAI_${i}`)) i++; tols.set(k, tolDef(`DUNG_SAI_${i}`, s, h, st)); }
     emit(r, { type: 'insert', def: tols.get(k)!, p: P(r, 10), sx: 1, sy: 1, rot: has(r, 11) ? norm(ang(d)) : 0 }, ctx);
   };
   const dimension = (r: Rec, ctx: Ctx) => {
@@ -640,7 +670,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (Math.abs(th - textH(eff)) > 1e-6 * th) ov.scale = th / (eff.st?.h || eff.txt);
     const { txt: _t, dec: _d, adec: _a, st: _s, lfac: _l, ...rest } = ov, own = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== ds[k as keyof DimStyle])) as DimOver;
     const lf = eff.lfac || 1, k = lf < 0 ? (doc.space ? -lf : 1) : lf; // số âm: chỉ áp dụng trên giấy
-    const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
+    const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw), ...(/[{}]|\\[^PX]/.test(raw) && { code: { raw: real(caret(raw)), s: plainMtext(raw) } }) }) };
     if (base.text) { const fld = ex.of(r, base.text, true); if (fld) Object.assign(base, { fld }); }
     // Chữ người dùng đã dời hoặc xoay; góc lấy theo hình vẽ sẵn nếu có
     if (kind === 'linear' || kind === 'aligned' || kind === 'angular') {
@@ -654,7 +684,7 @@ export function readDxf(text: string, soft = false): ImportResult {
       if (t === 5) {
         const e: DimS = { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) };
         // Chiều dài cung do DIMARC ghi: chữ đúng bằng dấu cung và chiều dài tính lại được
-        if (e.text?.startsWith(ARC_SIGN)) { const { text, fld, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (dimGeo(a).text.s === text) return emit(r, a, ctx); }
+        if (e.text?.startsWith(ARC_SIGN)) { const { text, fld, code, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (dimGeo(a).text.s === text) return emit(r, a, ctx); }
         return emit(r, e, ctx);
       }
       if (t === 6) return emit(r, { ...base, kind: 'ordinate', p1: P(r, 13), p2: P(r, 14), p3: P(r, 14), p4: P(r, 10), rot: norm(-N(r, 51) / R + (N(r, 70) & 64 ? 0 : Math.PI / 2)) }, ctx);
@@ -746,7 +776,8 @@ export function readDxf(text: string, soft = false): ImportResult {
   if (doc.layers.some(l => l.name === cur)) doc.setCurrent(cur);
   if (header.$PSTYLEMODE?.trim() === '0') note(converted, tr('Kiểu in theo tên (STB) chưa hỗ trợ: bản in giữ màu của đối tượng'));
   if (header.$TILEMODE === '0') { const p = pages.find(p => blocks.get('*PAPER_SPACE')?.rec === p.rec) ?? pages[0]; if (p && !p.l.fresh) doc.go(p.l.id); }
-  if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? 0); if (n !== e) doc.replace(e.id, n); }
+  if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? (/^0+$/.test(h) ? 0 : -1)); if (n !== e) doc.replace(e.id, n); }
+  bonded(null, i => doc.get(i), (i, e) => doc.replace(i, e));
   if (grpRecs.length) doc.setGroups(grpRecs.flatMap((r, i) => {
     const members = r.c.filter(p => p[0] === 340).flatMap(p => inGrp.get(p[1].trim().toUpperCase()) ?? []), anon = !!N(r, 70), desc = uni(S(r, 300)).trim();
     return members.length ? [{ name: grpNames.get(S(r, 5).trim().toUpperCase()) || `*A${i + 1}`, ...(desc && { desc }), ...(anon && { anon }), ...(!N(r, 71, 1) && { off: true }), ids: [...new Set(members)] }] : [];
@@ -774,9 +805,10 @@ export function readDxf(text: string, soft = false): ImportResult {
   return { doc, skipped, converted };
 }
 
-const esc = (s: string) => s.replace(/[\r\n]+/g, ' ').replace(/\^/g, '^ ').replace(/\t/g, '^I').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+/** Chữ ghi ra file: xuống dòng thành ^J, tab thành ^I. Tên thì dùng plainName. */
+const esc = (s: string) => s.replace(/\^/g, '^ ').replace(/\r?\n|\r/g, '^J').replace(/\t/g, '^I').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
 /** Tên lấy từ bản vẽ tham chiếu (XREF|TÊN) không được phép đứng riêng trong file: đổi như lệnh BIND của AutoCAD. */
-const plainName = (s: string) => esc(s.replace(/\|/g, '$0$'));
+const oneLine = (s: string) => esc(s.replace(/[\r\n]+/g, ' ')), plainName = (s: string) => oneLine(s.replace(/\|/g, '$0$'));
 const f = (v: number) => { const s = v.toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s === '-0.0' ? '0.0' : s; };
 
 /** Tỷ lệ trong khung vùng che: giữ đủ chữ số vì còn nhân với cỡ khung. */
@@ -785,6 +817,25 @@ const fine = (v: number) => { const s = v.toFixed(16).replace(/0+$/, ''); return
 export const countDxf = (doc: Doc) => doc.every().reduce((n, e) => n + (e.type === 'viewport' ? (e.clip && e.sp ? 1 : 0) : e.type === 'leader' && e.old ? e.arms.reduce((k, a) => k + a.lines.length, 0) + (e.text ? 1 : 0) : 1), 0);
 
 /** pathTo: đường dẫn cần ghi cho một bản vẽ tham chiếu hay ảnh. */
+/** Biến HEADER ghi lại nguyên văn: AutoCAD 2004 trở lên đều hiểu, không trỏ tới đối tượng nào. */
+const KEEP = new Set('LASTSAVEDBY FINGERPRINTGUID ORTHOMODE REGENMODE FILLMODE QTEXTMODE MIRRTEXT ATTMODE TEXTSIZE TRACEWID DISPSILH LIMMIN LIMMAX LIMCHECK LUNITS LUPREC SKETCHINC FILLETRAD AUNITS AUPREC ELEVATION PELEVATION THICKNESS CHAMFERA CHAMFERB CHAMFERC CHAMFERD SKPOLY TDCREATE TDUCREATE TDINDWG TDUSRTIMER USRTIMER ANGBASE ANGDIR PDMODE PDSIZE PLINEWID SPLFRAME SPLINETYPE SPLINESEGS SURFTAB1 SURFTAB2 SURFTYPE SURFU SURFV UCSORG UCSXDIR UCSYDIR PUCSORG PUCSXDIR PUCSYDIR USERI1 USERI2 USERI3 USERI4 USERI5 USERR1 USERR2 USERR3 USERR4 USERR5 WORLDVIEW SHADEDGE SHADEDIF MAXACTVP PINSBASE PLIMCHECK PLIMMIN PLIMMAX UNITMODE VISRETAIN PLINEGEN TREEDEPTH CMLJUST CMLSCALE PROXYGRAPHICS MEASUREMENT ENDCAPS JOINSTYLE LWDISPLAY STYLESHEET XEDIT EXTNAMES PSVPSCALE OLESTARTUP SORTENTS INDEXCTL HIDETEXT XCLIPFRAME HALOGAP OBSCOLOR OBSLTYPE INTERSECTIONDISPLAY INTERSECTIONCOLOR DIMASSOC PROJECTNAME DIMASO DIMSHO'.split(' '));
+/** Giá trị nhiều dòng ghi bằng ^J. */
+const encProp = esc;
+function readHead(doc: Doc, heads: [string, Pair[]][]) {
+  const info: DwgProps = { custom: [] }, vars: Doc['vars'] = {}; let tag: string | null = null;
+  for (const [k, ps] of heads) {
+    const n = k.slice(1).toUpperCase(), v = ps[0]?.[1] ?? '', std = STD.find(s => s[0].toUpperCase() === n);
+    if (n === 'CUSTOMPROPERTYTAG') tag = uni(v); else if (n === 'CUSTOMPROPERTY') { if (tag !== null) info.custom.push([tag, uni(v)]); tag = null; }
+    else if (std) { if (v) info[std[0]] = uni(v); }
+    else if (n === 'CECOLOR') { const c = parseInt(v, 10), rgb = ps.find(p => p[0] === 420); doc.color = rgb ? '#' + (parseInt(rgb[1], 10) & 0xffffff).toString(16).padStart(6, '0') : c >= 0 && c < 256 ? c : undefined; }
+    else if (n === 'CELTYPE') { const l = uni(v).trim().toUpperCase(), own = Object.keys(doc.ltypes).find(x => x.toUpperCase() === l); doc.ltype = l === 'BYBLOCK' ? l : own; }
+    else if (n === 'CELTSCALE') { const x = parseFloat(v); doc.lts = x > 0 && x !== 1 && Number.isFinite(x) ? x : undefined; }
+    else if (n === 'CELWEIGHT') { const w = parseInt(v, 10); doc.lw = w === -2 || w === -3 ? w : w >= 0 ? nearLw(w) : undefined; }
+    else if (KEEP.has(n) && ps.length) vars[n] = ps;
+  }
+  if (info.custom.length || STD.some(s => info[s[0]])) doc.setInfo(info);
+  doc.vars = vars;
+}
 export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x => refPath(x, doc.path)): string {
   const out: string[] = [];
   let handle = 0x100;
@@ -792,14 +843,14 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const blocks = doc.blocks.filter(b => !b.xref), mine = doc.blocks.filter(b => b.xref), own = new Set(mine.map(b => b.name.toLowerCase()));
   // Xref lồng cũng có trong danh sách khối, như AutoCAD, để layer của nó có chỗ dựa
   const deep = [...new Map(mine.flatMap(b => [...inner(b)])).values()].filter(b => !doc.block(b.name)); deep.forEach(b => own.add(b.name.toLowerCase()));
-  const dep = (s: string) => isDep(s) && own.has(depOf(s).toLowerCase()), nameOf = (s: string) => (dep(s) ? esc(s) : plainName(s));
+  const dep = (s: string) => isDep(s) && own.has(depOf(s).toLowerCase()), nameOf = (s: string) => (dep(s) ? oneLine(s) : plainName(s));
   const H = () => (handle++).toString(16).toUpperCase();
   const w = (...xs: (string | number)[]) => { for (let i = 0; i < xs.length; i += 2) out.push(String(xs[i]), String(xs[i + 1])); };
   const xy = (c: number, p: Pt) => w(c, f(p.x), c + 10, f(p.y), c + 20, '0.0');
   // Khung nhìn chỉ có nghĩa trên giấy
   const ents = doc.list(0).filter(e => e.type !== 'viewport'), every = [...ents, ...doc.layouts.flatMap(l => doc.list(l.id))], dims = [...every, ...blocks.flatMap(b => b.ents)].filter(e => e.type === 'dim') as (Entity & DimS)[];
   const styleName = (d: DimS) => `HERONCAD_${String(d.h).replace('.', '_')}_${d.dec}${d.st && d.st.name !== 'Standard' ? '_' + d.st.name : ''}${d.lf !== undefined && d.lf !== 1 ? `_L${f(d.lf).replace('.', '_')}` : ''}`;
-  const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2 }) as DimS;
+  const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2, ...(e.def.tol!.st && { st: e.def.tol!.st }) }) as DimS;
   const all = [...every, ...blocks.flatMap(b => b.ents)], leads = all.filter(e => e.type === 'leader') as (Entity & LeadS)[], leadStyle = (e: LeadS) => ({ h: Number(e.z.toFixed(6)), dec: 2 }) as DimS;
   const styles = new Map([...dims.filter(d => !d.ds), ...all.flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : e.type === 'leader' && e.old ? [leadStyle(e)] : []))].map(d => [styleName(d), d]));
   // Mỗi bảng một khối ẩn danh; bảng bị lật hoặc co lệch chỉ ghi được thành khối thường
@@ -809,6 +860,9 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const fixed = new Map<object, string>();
   for (const id of new Set(all.flatMap(fieldsOf).flatMap(x => refsIn(x.t)))) { const e = doc.get(id); if (e) fixed.set(e, H()); }
   for (const { def } of tabs.values()) for (const c of def.tab!.cells.flat()) if (c.blk) for (const e of doc.block(c.blk.def.name)?.ents ?? []) if (e.type === 'text' && e.tag && !fixed.has(e)) fixed.set(e, H());
+  const ties = new Map<object, Entity[][]>(), ofEdge = new Map<object, string[]>();
+  { const tie = (l: readonly Entity[], get: (id: number) => Entity | undefined) => { for (const e of l) if (e.type === 'hatch' && e.bond) { const b = boundOf(e, get); if (!b) continue; ties.set(e, b); const h = fixed.get(e) ?? H(); fixed.set(e, h); for (const x of new Set(b.flat())) { if (!fixed.has(x)) fixed.set(x, H()); const o = ofEdge.get(x); if (o) o.push(h); else ofEdge.set(x, [h]); } } };
+    tie(every, i => doc.get(i)); for (const b of blocks) if (b.ents.some(e => e.type === 'hatch' && e.bond)) { const m = new Map(b.ents.map(e => [e.id, e])); tie(b.ents, i => m.get(i)); } }
   const hOf = (p: object) => fixed.get(p) ?? H();
   const blk = new Map<object, { name: string; rec: string }>(dims.map((d, i) => [d, { name: `*D${i + 1}`, rec: H() }]));
   const recs = new Map([...doc.blocks.filter(b => !b.tol), ...deep, ...odd.values()].map(b => [b, H()]));
@@ -828,7 +882,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const pages = plain ? [] : [first, ...doc.layouts.filter(l => l !== first)].map((l, i) => ({ l, h: H(), rec: i ? H() : PS, block: i ? `*Paper_Space${i - 1}` : '*Paper_Space' }));
   let sheet = '';
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => nameOf((t.st ?? std).name);
-  const xt = new TabOut({ w, H, esc, f, styleN: st => styleN({ st }), recOf: d => recs.get(d) ?? recs.get(doc.block(d.name)!), refOf: id => { const e = doc.get(id); return e && fixed.get(e); }, attOf: (d, tag) => { const e = doc.block(d.name)?.ents.find(e => e.type === 'text' && e.tag === tag); return e && fixed.get(e); } });
+  const xt = new TabOut({ w, H, esc, f, styleN: st => styleN({ st }), recOf: d => recs.get(d) ?? recs.get(doc.block(d.name)!), refOf: id => { const e = doc.get(id); return e && fixed.get(e); }, attOf: (d, tag) => { const e = doc.block(d.name)?.ents.find(e => e.type === 'text' && e.tag === tag); return e && fixed.get(e); }, env: doc.env() });
 
   const layTab = H(), layXd = doc.states.length ? H() : '';
   const table = (name: string, rows: ((owner: string) => void)[], extra?: () => void) => {
@@ -844,13 +898,15 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   for (const o of grpOut) for (const i of o.g.ids) { const e = doc.get(i)!, l = grpOf.get(e); if (l) l.push(o); else grpOf.set(e, [o]); }
   const imgs = new Map<string, { h: string; d: ImgDef; name: string; /** Ảnh dùng nó và bộ báo đổi đi kèm. */ on: [string, string][] }>();
   const common = (e: Props, owner: string, h = hOf(e), by?: string, xd?: string) => {
-    const gs = grpOf.get(e); gs?.forEach(g => g.hs.push(h));
-    w(5, h); if (xd) w(102, '{ACAD_XDICTIONARY', 360, xd, 102, '}'); if (by || gs) w(102, '{ACAD_REACTORS', ...(by ? [330, by] : []), ...(gs ?? []).flatMap(g => [330, g.h]), 102, '}');
+    const gs = grpOf.get(e), hs = ofEdge.get(e); gs?.forEach(g => g.hs.push(h));
+    w(5, h); if (xd) w(102, '{ACAD_XDICTIONARY', 360, xd, 102, '}'); if (by || gs || hs) w(102, '{ACAD_REACTORS', ...(by ? [330, by] : []), ...(hs ?? []).flatMap(x => [330, x]), ...(gs ?? []).flatMap(g => [330, g.h]), 102, '}');
     w(330, owner, 100, 'AcDbEntity'); if (sheet) w(67, 1, 410, esc(sheet));
     w(8, nameOf(e.layer));
     if (e.ltype) w(6, e.ltype === 'BYBLOCK' ? 'ByBlock' : nameOf(e.ltype));
     if (e.color !== undefined) { w(62, nearestAci(e.color)); if (typeof e.color === 'string') w(420, parseInt(e.color.slice(1), 16)); }
     if (e.lw !== undefined) w(370, e.lw);
+    if (e.lts !== undefined) w(48, f(e.lts));
+    if (e.tra !== undefined) w(440, e.tra);
   };
   const attrib = (type: 'ATTRIB' | 'ATTDEF', a: TextS & { tag: string }, p: Props, owner: string) => {
     const id = hOf(p); w(0, type); common(p, owner, id, undefined, xt.attach(a, id)); w(100, 'AcDbText'); xy(10, a.p); w(40, f(a.h), 1, esc(a.s), 50, f(a.rot * R), 41, f(a.wf ?? 1), 51, f(a.ob ?? 0), 7, styleN(a), 72, a.ha);
@@ -860,7 +916,9 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     w(2, esc(a.tag), 70, a.hid ? 1 : 0, 74, a.va);
   };
   const topOf = (e: TextS) => (e.va === 3 ? e.p : add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), textBox(e).y1))); // MTEXT trong đường dẫn luôn căn theo đỉnh
+  const codeOut = (raw: string) => [...raw.matchAll(/\\U\+[0-9A-Fa-f]{4}|\\[\s\S]|[\s\S]/gu)].map(([c]) => (c === '\n' ? '^J' : esc(c)));
   const mcode = (e: TextS) => {
+    const r = richOut(e); if (r) return codeOut(r.raw);
     const cs = [...e.s].map(c => (c === '\n' ? '\\P' : '\\{}'.includes(c) ? '\\' + c : esc(c))), st = e.st ?? std, wf = e.wf ?? 1, ob = e.ob ?? 0;
     if (e.ff) cs.unshift(esc(e.ff));
     if (wf !== st.wf) cs.unshift(`\\W${wf};`);
@@ -870,14 +928,14 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const mtext = (e: TextS, p: Props, owner: string, h = hOf(p), by?: string) => {
     // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
     const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
-    w(0, 'MTEXT'); common(p, owner, h, by, xt.attach(e, h, true)); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
+    w(0, 'MTEXT'); common(p, owner, h, by, xt.attach({ s: e.s, fld: fldOut(e) }, h, true)); w(100, 'AcDbMText'); xy(10, top); const r = richOut(e), q = frameOut(e); w(40, f(r?.h ?? e.h), 41, f(q.w), 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
     let buf = '';
     for (const c of mcode(e)) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
-    w(1, buf, 7, styleN(e), 50, f(e.rot * R));
+    w(1, buf, 7, styleN(e), 50, f(e.rot * R)); if (q.gap !== 1 || q.exact) w(73, q.exact ? 2 : 1, 44, f(q.gap));
   };
   const BY_BLOCK = -1056964608, BY_LAYER = -1073741824;
   const mleader = (e: LeadS, p: Props, owner: string) => {
-    const t = e.text, a0 = e.arms[0], o = a0.lines[0][0], tip = e.tip && tips.get(e.tip.toUpperCase()), h = t?.h ?? e.z, end = landEnd(a0), at = t ? topOf(t) : end, u = t ? polar(pt(0, 0), 1, t.rot) : pt(1, 0);
+    const t = e.text, a0 = e.arms[0], o = a0.lines[0][0], tip = e.tip && tips.get(e.tip.toUpperCase()), h = (t && richOut(t)?.h) ?? t?.h ?? e.z, end = landEnd(a0), at = t ? topOf(t) : end, u = t ? polar(pt(0, 0), 1, t.rot) : pt(1, 0);
     const gap = t ? Math.max(0, Math.min(...e.arms.map(a => { const b = bbox({ ...t, rot: 0 }), x = landEnd(a).x; return a.u.x < 0 ? x - b.x1 : b.x0 - x; }))) : h / 2, vec = (c: number, q: Pt) => w(c, f(q.x), c + 10, f(q.y), c + 20, '0.0');
     w(0, 'MULTILEADER'); common(p, owner); w(100, 'AcDbMLeader', 270, 2, 300, 'CONTEXT_DATA{', 40, '1.0'); vec(10, end);
     w(41, f(h), 140, f(e.z), 145, f(gap), 174, 1, 175, 1, 176, t ? t.ha : 0, 177, 0, 290, t ? 1 : 0);
@@ -953,6 +1011,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         return;
       }
       case 'image': {
+        if (e.def.ole) { w(0, 'OLE2FRAME'); common(p, owner); w(100, 'AcDbOle2Frame', ...oleCodes(e)); return; }
         const d = e.def, k = imgKey(d); let o = imgs.get(k); if (!o) imgs.set(k, (o = { h: H(), d, name: '', on: [] }));
         const W = d.w || 1, Ht = d.h || 1, id = hOf(p), re = H(), c = e.clip ?? UNIT, rect = boxy(c); o.on.push([id, re]);
         const px = c.map(q => pt(q.x * W - 0.5, Ht - 0.5 - q.y * Ht)), v = rect ? [pt(Math.min(px[0].x, px[2].x), Math.min(px[0].y, px[2].y)), pt(Math.max(px[0].x, px[2].x), Math.max(px[0].y, px[2].y))] : [...px, px[0]];
@@ -969,19 +1028,20 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         return;
       }
       case 'hatch': {
-        const solid = e.pattern === 'SOLID';
-        w(0, 'HATCH'); common(p, owner); w(100, 'AcDbHatch', 10, '0.0', 20, '0.0', 30, '0.0', 210, '0.0', 220, '0.0', 230, '1.0', 2, esc(e.pattern), 70, solid ? 1 : 0, 71, 0, 91, e.loops.length);
-        e.loops.forEach((v, i) => { w(92, i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, 0); });
+        const solid = e.pattern === 'SOLID', tie = ties.get(e);
+        w(0, 'HATCH'); common(p, owner); w(100, 'AcDbHatch', 10, '0.0', 20, '0.0', 30, '0.0', 210, '0.0', 220, '0.0', 230, '1.0', 2, esc(e.pattern), 70, solid ? 1 : 0, 71, tie ? 1 : 0, 91, e.loops.length);
+        e.loops.forEach((v, i) => { w(92, tie ? (e.bond!.flags[i] & 0x19) | 2 : i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, tie?.[i].length ?? 0); tie?.[i].forEach(x => w(330, fixed.get(x)!)); });
         w(75, 0, 76, PATTERNS[e.pattern] ? 1 : 2);
         if (!solid) {
           w(52, f(e.angle * R), 41, f(e.scale), 77, 0, 78, e.lines.length);
           for (const l of e.lines) { w(53, f(l.a * R), 43, f(l.p.x), 44, f(l.p.y), 45, f(l.d.x), 46, f(l.d.y), 79, l.dash.length); l.dash.forEach(d => w(49, f(d))); }
         }
+        // Không ghi cờ "từ điểm bấm" (4): có nó thì AutoCAD dò lại biên theo độ phóng lúc mở, vùng nhỏ dò không ra là mất liên kết
         w(98, 0);
         return;
       }
       case 'insert': {
-        if (e.def.tol) { w(0, 'TOLERANCE'); common(p, owner); w(100, 'AcDbFcf', 3, esc(styleName(tolStyle(e)))); xy(10, e.p); w(1, esc(e.def.tol.s)); xy(11, polar(pt(0, 0), 1, e.rot)); return; }
+        if (e.def.tol) { w(0, 'TOLERANCE'); common(p, owner); w(100, 'AcDbFcf', 3, esc(styleName(tolStyle(e)))); xy(10, e.p); w(1, esc(e.def.tol.s.replace(/\^J/g, '\n'))); xy(11, polar(pt(0, 0), 1, e.rot)); return; }
         const id = hOf(p), tb = tabs.get(e), od = odd.get(e);
         if (tb) { w(0, 'ACAD_TABLE'); common(p, owner, id); w(100, 'AcDbBlockReference', 2, tb.name); xy(10, e.p); xt.table(tb.def.tab!, id, tb.rec, e.rot, !!tb.def.asis); const x = tb.def.tab!.ex; if (x) { w(1001, 'HERONCAD', 1000, EXT); for (let i = 0; i < x.length; i += 240) w(1000, x.slice(i, i + 240)); } return; }
         w(0, 'INSERT'); common(p, owner, id); w(100, 'AcDbBlockReference'); if (e.att?.length) w(66, 1);
@@ -993,7 +1053,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
       }
       case 'text': {
         if (e.tag) return attrib('ATTDEF', { ...e, tag: e.tag }, p, owner);
-        if (e.s.includes('\n') || e.ff) return mtext(e, p, owner);
+        if (e.s.includes('\n') || e.ff || e.rich) return mtext(e, p, owner);
         const just = e.ha || e.va;
         const id = hOf(p); w(0, 'TEXT'); common(p, owner, id, undefined, xt.attach(e, id)); w(100, 'AcDbText'); xy(10, e.p); w(40, f(e.h), 1, esc(e.s), 50, f(e.rot * R), 41, f(e.wf ?? 1), 51, f(e.ob ?? 0), 7, styleN(e), 72, e.ha);
         if (just) xy(11, e.p);
@@ -1022,7 +1082,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.at);
         const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
         w(70, (e.tp ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);
-        if (e.arc) w(1, esc(g.text.s).replaceAll(ARC_SIGN, `{\\fSegoe UI Symbol|b0|i0|c0|p0;${esc(ARC_SIGN)}}`)); else if (e.text) w(1, esc(e.text));
+        if (e.arc) w(1, esc(g.text.s).replaceAll(ARC_SIGN, `{\\fSegoe UI Symbol|b0|i0|c0|p0;${esc(ARC_SIGN)}}`)); else if (e.text) w(1, dimCode(e) !== undefined ? codeOut(dimCode(e)!).join('') : e.text.split('\n').map(esc).join('\\P'));
         if (e.ta !== undefined) w(53, f(e.ta * R || 360));
         w(3, esc(e.ds ? (childDim(e) ? parentName(e.ds.name) : e.ds.name) : styleName(e)));
         if (k === 'ordinate') { if (!isY && Math.sin(along) > 1e-9) w(51, f(-along * R)); w(100, 'AcDbOrdinateDimension'); xy(13, e.p1); xy(14, e.p2); return dimXd(e); }
@@ -1037,9 +1097,9 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   // Phần thân được dựng trước để biết handle lớn nhất
   const b = ents.length ? boxOf(ents.flatMap(e => { const x = bbox(e); return [pt(x.x0, x.y0), pt(x.x1, x.y1)]; })) : { x0: 0, y0: 0, x1: 100, y1: 100 };
   w(0, 'SECTION', 2, 'TABLES');
-  table('VPORT', [o => { row('VPORT', 'AcDbViewportTableRecord', '*Active')(o); const hgt = Math.max(b.y1 - b.y0, (b.x1 - b.x0) / 1.6, 1) * 1.1; w(70, 0, 10, '0.0', 20, '0.0', 11, '1.0', 21, '1.0', 12, f((b.x0 + b.x1) / 2), 22, f((b.y0 + b.y1) / 2), 16, '0.0', 26, '0.0', 36, '1.0', 40, f(hgt), 41, '1.6', 42, '50.0'); }]);
+  table('VPORT', [o => { row('VPORT', 'AcDbViewportTableRecord', '*Active')(o); const { c, h, k } = doc.eye ?? { c: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), h: Math.max(b.y1 - b.y0, (b.x1 - b.x0) / 1.6, 1) * 1.1, k: 1.6 }; w(70, 0, 10, '0.0', 20, '0.0', 11, '1.0', 21, '1.0', 12, f(c.x), 22, f(c.y), 16, '0.0', 26, '0.0', 36, '1.0', 40, f(h), 41, f(k), 42, '50.0'); }]);
   const lts = Object.entries(doc.ltypes).filter(([n, p]) => n === 'CONTINUOUS' || p.length);
-  const used = new Set([...doc.layers.map(l => l.ltype), ...doc.states.flatMap(s => s.layers.map(l => l.ltype)), ...[...all, ...[...tabs.values()].flatMap(t => t.def.ents)].map(e => e.ltype ?? '')]); used.delete('BYBLOCK');
+  const used = new Set([...doc.layers.map(l => l.ltype), ...doc.states.flatMap(s => s.layers.map(l => l.ltype)), ...[...all, ...[...tabs.values()].flatMap(t => t.def.ents)].map(e => e.ltype ?? ''), doc.ltype ?? '']); used.delete('BYBLOCK');
   for (const u of used) if (u && !lts.some(([n]) => n === u)) lts.push([u, LTYPES[u] ?? []]);
   table('LTYPE', [['ByBlock', []] as [string, number[]], ['ByLayer', []] as [string, number[]], ...lts].map(([n, p]) => o => {
     const lh = n === 'ByBlock' ? byBlock : H(); ltH.set(n.toUpperCase(), lh); row('LTYPE', 'AcDbLinetypeTableRecord', n, lh)(o); w(70, dep(n) ? 48 : 0, 3, '', 72, 65, 73, p.length, 40, f(p.reduce((s, x) => s + Math.abs(x), 0)));
@@ -1081,7 +1141,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   block('*Model_Space', MS);
   if (plain) block('*Paper_Space', PS); else pages.forEach((p, i) => block(p.block, p.rec, i ? () => putSheet(p) : undefined));
   for (const d of dims) {
-    const { name, rec } = blk.get(d)!, g = dimGeo(d), tint = (i: number): Props => ({ layer: '0', ...(g.clr[i] !== 256 && { color: g.clr[i] }), ltype: 'ByBlock', lw: -2 }), pd = tint(0);
+    const { name, rec } = blk.get(d)!, g = dimGeo(d), tint = (i: number): Props => ({ layer: '0', ...(g.clr[i] !== 256 && { color: g.clr[i] }), ltype: 'ByBlock', lw: -2, ...(d.lts !== undefined && { lts: d.lts }), ...(d.tra !== undefined && { tra: d.tra }) }), pd = tint(0);
     block(name, rec, () => {
       g.segs.forEach(([a, c], i) => put(line(a, c), i < g.ne ? tint(1) : pd, rec));
       g.deco.forEach(([a, c]) => put(line(a, c), pd, rec)); g.arcs.forEach(a => put(arcShape(a), pd, rec));
@@ -1146,7 +1206,9 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const count = new Map<string, number>(); for (let i = 0; i < body.length; i += 2) if (body[i] === '0') count.set(body[i + 1], (count.get(body[i + 1]) ?? 0) + 1);
   const classes: (string | number)[] = newer || wipes || imgVar ? [0, 'SECTION', 2, 'CLASSES', ...(imgVar ? IMAGE_CLASSES : []), ...(wipes ? WIPE_CLASSES : []), ...(newer ? [0, 'CLASS', 1, 'MULTILEADER', 2, 'AcDbMLeader', 3, 'ACDB_MLEADER_CLASS', 90, 1025, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'MLEADERSTYLE', 2, 'AcDbMLeaderStyle', 3, 'ACDB_MLEADERSTYLE_CLASS', 90, 4095, 91, 0, 280, 0, 281, 0, ...(extra ? CLASSES : [])] : []), 0, 'ENDSEC'] : [];
   for (let i = 0, n = ''; i < classes.length; i += 2) if (classes[i] === 1) n = String(classes[i + 1]); else if (classes[i] === 91) classes[i + 1] = count.get(n) ?? 0;
-  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, newer ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, doc.units, 9, '$INSBASE', 10, f(doc.base.x), 20, f(doc.base.y), 30, '0.0', 9, '$MEASUREMENT', 70, 1, 9, '$TILEMODE', 70, doc.tab && !plain ? 0 : 1, 9, '$PSLTSCALE', 70, doc.pslt ? 1 : 0, 9, '$PSTYLEMODE', 290, 1,
+  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, newer ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', ...STD.flatMap(([k]) => (doc.info[k] ? [9, '$' + k.toUpperCase(), 1, encProp(doc.info[k]!)] : [])), ...doc.info.custom.flatMap(([k, v]) => [9, '$CUSTOMPROPERTYTAG', 1, encProp(k), 9, '$CUSTOMPROPERTY', 1, encProp(v)]),
+    ...Object.entries({ MEASUREMENT: [[70, '1']] as Pair[], ...doc.vars }).flatMap(([k, ps]) => [9, '$' + k, ...ps.flat()]),
+    9, '$CECOLOR', 62, doc.color === undefined ? 256 : nearestAci(doc.color), 9, '$CELTYPE', 6, !doc.ltype ? 'ByLayer' : doc.ltype === 'BYBLOCK' ? 'ByBlock' : nameOf(doc.ltype), 9, '$CELWEIGHT', 370, doc.lw ?? -1, 9, '$CELTSCALE', 40, f(doc.lts ?? 1), 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, doc.units, 9, '$INSBASE', 10, f(doc.base.x), 20, f(doc.base.y), 30, '0.0', 9, '$TILEMODE', 70, doc.tab && !plain ? 0 : 1, 9, '$PSLTSCALE', 70, doc.pslt ? 1 : 0, 9, '$PSTYLEMODE', 290, 1,
     9, '$LTSCALE', 40, f(doc.ltscale), 9, '$CLAYER', 8, nameOf(doc.current), 9, '$TEXTSTYLE', 7, nameOf(doc.textStyle.name), 9, '$DIMSTYLE', 2, nameOf(doc.dimCur().name), ...dimHead, 9, '$EXTMIN', 10, f(b.x0), 20, f(b.y0), 30, '0.0', 9, '$EXTMAX', 10, f(b.x1), 20, f(b.y1), 30, '0.0', 0, 'ENDSEC', ...classes);
   return [...out, ...body, ''].join('\r\n');
 }

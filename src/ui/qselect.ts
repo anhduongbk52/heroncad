@@ -25,7 +25,7 @@ export function filterDialog(h: Runner, done: (s: Set<number>) => void) {
     pick(tr('Loại'), [any, ...uniq(e => e.type).map((t): [string, string] => [t, TYPE_NAMES[t]])], c.type ?? '', v => (c.type = (v || undefined) as Entity['type'] | undefined)),
     pick('Layer', [any, ...uniq(e => e.layer).sort().map((l): [string, string] => [l, l])], c.layer ?? '', v => (c.layer = v || undefined)),
     pick(tr('Màu'), [any, ['BYLAYER', tr('Theo layer')], ...cols.map((v): [string, string] => [JSON.stringify(v), typeof v === 'number' ? (COLORS[v] ?? (v ? tr`Màu ${v}` : tr('Theo khối'))) : v])], c.color === undefined ? '' : c.color === 'BYLAYER' ? 'BYLAYER' : JSON.stringify(c.color), v => (c.color = v === '' ? undefined : v === 'BYLAYER' ? 'BYLAYER' : (JSON.parse(v) as Color))),
-    pick(tr('Kiểu nét'), [any, ['BYLAYER', tr('Theo layer')], ...uniq(e => e.ltype).map((l): [string, string] => [l, l])], c.ltype ?? '', v => (c.ltype = v || undefined)),
+    pick(tr('Kiểu nét'), [any, ['BYLAYER', tr('Theo layer')], ...uniq(e => e.ltype).map((l): [string, string] => [l, l === 'BYBLOCK' ? tr('Theo khối') : l])], c.ltype ?? '', v => (c.ltype = v || undefined)),
     pick(tr('Khối'), [any, ...blocks.sort().map((b): [string, string] => [b, b])], c.block ?? '', v => (c.block = v || undefined)),
     el('label', {}, el('span', {}, tr('Có chữ')), text),
     el('div', { className: 'cond' }, pick(tr('Giá trị'), [any, ...PROPS], c.prop ?? '', v => (c.prop = (v || undefined) as Prop | undefined)), pick('', [['=', '='], ['>', '>'], ['<', '<']], c.op ?? '=', v => (c.op = v as '=')), num),

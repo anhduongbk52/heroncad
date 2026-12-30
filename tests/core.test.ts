@@ -138,7 +138,7 @@ describe('dòng lệnh', () => {
     const q = r.doc.add(poly([pt(0, 0), pt(10, 0), pt(10, 10), pt(0, 10)], true));
     type(r, 'F', 'R', '2'); r.pick(q, pt(9, 0)); r.pick(q, pt(10, 1)); expect((r.doc.get(q) as unknown as PolyS).v).toHaveLength(5);
     const s = r.doc.add(poly([pt(100, 0), pt(110, 0), pt(110, 10), pt(100, 10)], true));
-    type(r, 'S', '105,-5', '115,15', '0,0', '7,0'); expect(area(r.doc.get(s) as Shape)).toBeCloseTo(170); expect(r.errs).toEqual([]);
+    type(r, 'S', 'C', '105,-5', '115,15', '', '0,0', '7,0'); expect(area(r.doc.get(s) as Shape)).toBeCloseTo(170); expect(r.errs).toEqual([]);
   });
   it('kích thước ngang/đứng theo vị trí con trỏ', () => {
     const r = run(); type(r, 'DLI', '0,0', '30,20', '15,40', 'DLI', '0,0', '30,20', '50,10', 'DAL', '0,0', '30,40', '0,40');

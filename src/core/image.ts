@@ -1,8 +1,9 @@
 /** Ảnh chèn theo đường dẫn: khung, vùng cắt, kích cỡ đọc từ đầu file. Điểm ảnh do giao diện nạp. */
 import { Pt, add, cross, dist, mul, pt, sub } from './geom';
+import type { Ole } from './ole';
 import type { Ref } from './refs';
 
-export interface ImgDef extends Ref { name: string; /** Số điểm ảnh. */ w: number; h: number; state: 'ok' | 'missing' | 'unloaded' | 'bad'; why?: string }
+export interface ImgDef extends Ref { name: string; /** Số điểm ảnh. */ w: number; h: number; state: 'ok' | 'missing' | 'unloaded' | 'bad'; why?: string; /** Đối tượng OLE: dữ liệu gốc để ghi lại. */ ole?: Ole }
 /** o: góc dưới trái; u, v: vectơ cạnh ngang, cạnh đứng của cả tấm ảnh. Vùng cắt tính theo phần của ảnh, 0..1, trục đứng hướng lên. */
 export interface ImageS { type: 'image'; def: ImgDef; o: Pt; u: Pt; v: Pt; clip?: Pt[]; /** Có vùng cắt nhưng đang tắt. */ uncut?: boolean; /** Độ sáng, tương phản 0..100, mặc định 50; độ mờ 0..100. */ bri?: number; con?: number; fade?: number; /** Cờ nền trong suốt của AutoCAD. */ clear?: boolean; /** Ẩn hình, chỉ còn khung. */ off?: boolean }
 export const UNIT: Pt[] = [pt(0, 0), pt(1, 0), pt(1, 1), pt(0, 1)];

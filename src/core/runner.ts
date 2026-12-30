@@ -19,9 +19,9 @@ import { boundsOf } from './ops';
 
 type Opts = Record<string, string>;
 export type Req =
-  | { kind: 'point'; msg: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
+  | { kind: 'point'; msg: string; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
-  | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
+  | { kind: 'pick'; msg: string; /** Nhận nét nằm trong khối, tô riêng nét đó. */ deep?: boolean; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
   | { kind: 'text'; msg: string; def?: string; /** Nội dung tự do: trong file lệnh, dấu cách là ký tự chứ không phải Enter. */ free?: boolean; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
 /** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
@@ -103,10 +103,22 @@ export class Runner {
     this.active = { cmd, gen, req: null as unknown as Req };
     this.step(null, true);
   }
+  /** Cách phần đang chọn được chọn: các khung cắt đã quét, và đối tượng do khung đó bắt; đối tượng khác là chọn nguyên cái. STRETCH cần biết. */
+  private how = { sel: this.sel, v: -1, /** Khung cắt đầu tiên chọn được từng đối tượng; vắng mặt là chọn nguyên cả. */ cut: new Map<number, Box>() };
+  /** Đang bỏ bớt (gõ R lúc chọn), gõ A để thêm lại. */
+  dropping = false;
+  /** Thêm hoặc bỏ đối tượng khỏi phần đang chọn. box: khung cắt đã dùng. */
+  take(ids: Iterable<number>, box?: Box, remove = this.dropping) {
+    if (remove) { for (const i of ids) this.sel.delete(i); return; }
+    if (!this.sel.size || this.how.sel !== this.sel || (!this.active && this.how.v !== this.doc.version)) this.how = { sel: this.sel, v: this.doc.version, cut: new Map() };
+    for (const i of ids) if (!this.sel.has(i)) { this.sel.add(i); if (box) this.how.cut.set(i, box); else this.how.cut.delete(i); }
+  }
+  /** Các khung cắt và đối tượng chúng bắt; null khi phần đang chọn không do take() lập. fresh: bản vẽ cũng phải chưa đổi từ lúc đó. */
+  cuts(fresh = false) { const w = this.how; return w.sel === this.sel && (!fresh || w.v === this.doc.version) ? w : null; }
   private step(a: Ans, first = false) {
     const cur = this.active;
     if (!cur) return;
-    this.snapOnce = null; this.frame = null;
+    this.snapOnce = null; this.frame = null; this.dropping = false;
     if (cur.req?.kind === 'select' && this.sel.size) this.prevSel = new Set(this.sel);
     try {
       const r = first ? cur.gen.next() : cur.gen.next(a);
@@ -163,14 +175,15 @@ export class Runner {
       if (!this.frame && /^(W(INDOW)?|C(ROSSING)?)$/.test(up)) { this.frame = { cross: up[0] === 'C' }; return this.log(tr('Góc thứ nhất của khung chọn, dạng x,y')); }
       const q = parsePoint(s, this.last);
       if (q) {
-        this.last = q; const f = this.frame, take = (es: (Entity | null)[]) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); l.forEach(e => this.kin(e.id).forEach(i => this.sel.add(i))); this.selected(); };
+        this.last = q; const f = this.frame, take = (es: (Entity | null)[], box?: Box) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); this.take(l.flatMap(e => this.kin(e.id)), box); this.selected(); };
         if (!f) return take([this.hit(q, this.aper())]); if (!f.a) { f.a = q; return this.log(tr('Góc đối diện')); }
-        this.frame = null; const b = boxOf([f.a, q]); return take(this.doc.near(b).filter(e => this.doc.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id)); // cái mới vẽ đứng trước, như AutoCAD
+        this.frame = null; const b = boxOf([f.a, q]); return take(this.doc.near(b).filter(e => this.doc.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
       }
-      if (up === 'ALL') { for (const e of this.doc.list()) if (this.doc.isEditable(e)) this.sel.add(e.id); return this.selected(); }
+      if (/^R(EMOVE)?$/.test(up) || /^A(DD)?$/.test(up)) { this.dropping = up[0] === 'R'; return this.log(this.dropping ? tr('Chọn đối tượng cần bỏ ra. Gõ A để thêm lại.') : tr('Chọn đối tượng cần thêm.')); }
+      if (up === 'ALL') { this.take(this.doc.list().filter(e => this.doc.isEditable(e)).map(e => e.id)); return this.selected(); }
       const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
-      if (up === 'L') { const e = this.newest(); if (e) this.kin(e.id).forEach(i => this.sel.add(i)); return this.selected(); }
-      if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
+      if (up === 'L') { const e = this.newest(); if (e) this.take(this.kin(e.id)); return this.selected(); }
+      if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); this.take(ids); return this.selected(); }
       return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước), W hoặc C rồi hai góc khung.'), true);
     }
     if (!s) return this.step(null);

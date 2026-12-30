@@ -36,16 +36,16 @@ const deg = Math.PI / 180;
 const show = (v: number) => String(Number(v.toFixed(4)));
 
 export function ltypeSelect(h: Runner, value: string | undefined, byLayer: boolean, set: (v: string | undefined) => void, mixed = false) {
-  const names = [...new Set([...Object.keys(h.doc.ltypes), ...(value ? [value] : [])])];
+  const names = [...new Set([...(byLayer ? ['BYBLOCK'] : []), ...Object.keys(h.doc.ltypes), ...(value ? [value] : [])])];
   const s = el('select', { onchange: () => set(s.value || undefined) }, mixed && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')),
-    byLayer && el('option', { value: '' }, tr('Theo layer')), ...names.map(n => el('option', { value: n }, LT_NAMES[n] ?? n)));
+    byLayer && el('option', { value: '' }, tr('Theo layer')), ...names.map(n => el('option', { value: n }, n === 'BYBLOCK' ? tr('Theo khối') : LT_NAMES[n] ?? n)));
   s.value = mixed ? '?' : value ?? '';
   return s;
 }
 
 /** Chọn bề dày nét của đối tượng; NaN là mỗi đối tượng một khác. */
 function lwSelect(value: number | undefined, set: (v: number | undefined) => void) {
-  const mixed = Number.isNaN(value), s = el('select', { onchange: () => set(s.value ? +s.value : undefined) }, mixed && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...[undefined, ...(value === -2 ? [-2] : []), -3, ...LWEIGHTS].map(v => el('option', { value: String(v ?? '') }, lwName(v))));
+  const mixed = Number.isNaN(value), s = el('select', { onchange: () => set(s.value ? +s.value : undefined) }, mixed && el('option', { value: '?', disabled: true }, tr('Nhiều giá trị')), ...[undefined, -2, -3, ...LWEIGHTS].map(v => el('option', { value: String(v ?? '') }, lwName(v))));
   s.value = mixed ? '?' : String(value ?? '');
   return s;
 }
@@ -60,7 +60,7 @@ export function pickColor(anchor: HTMLElement, byLayer: boolean, set: (c: Color 
   const cell = (c: number) => el('button', { title: tr`Màu ${c}`, style: `background:${cssColor(c)}`, onclick: () => done(c) });
   const custom = el('input', { type: 'color', className: 'wide', title: tr('Màu khác'), onchange: () => done(custom.value) });
   const nums = [1, 2, 3, 4, 5, 6, 7, 8, 9, 250, ...[0, 2, 4, 6].flatMap(k => Array.from({ length: 24 }, (_, i) => 10 + i * 10 + k))];
-  const p = el('div', { className: 'pop palette' }, byLayer && el('button', { className: 'wide', onclick: () => done(undefined) }, tr('Theo layer')), ...nums.map(cell), custom);
+  const p = el('div', { className: 'pop palette' }, byLayer && el('button', { className: 'wide', onclick: () => done(undefined) }, tr('Theo layer')), byLayer && el('button', { className: 'wide', onclick: () => done(0) }, tr('Theo khối')), ...nums.map(cell), custom);
   (anchor.closest('dialog') ?? document.body).append(p); openPal = p; // hộp thoại nằm trên mọi thứ khác của trang
   const a = anchor.getBoundingClientRect(), b = p.getBoundingClientRect();
   p.style.left = Math.max(4, Math.min(a.left, innerWidth - b.width - 4)) + 'px';
@@ -132,10 +132,10 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'arc': return [n(tr('Tâm X'), e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n(tr('Tâm Y'), e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n(tr('Bán kính'), e.r, pos(r => ({ ...e, r }))), n(tr('Góc đầu (độ)'), e.a0 / deg, a => ({ ...e, a0: norm(a * deg) })), n(tr('Góc cuối (độ)'), e.a1 / deg, a => ({ ...e, a1: norm(a * deg) })), n(tr('Chiều dài'), curveLen(e))];
     case 'ellipse': return [n(tr('Tâm X'), e.c.x, x => ({ ...e, c: pt(x, e.c.y) })), n(tr('Tâm Y'), e.c.y, y => ({ ...e, c: pt(e.c.x, y) })), n(tr('Bán trục lớn'), len(e.mj), pos(l => ({ ...e, mj: mul(unit(e.mj), l), ratio: Math.min(1, (len(e.mj) * e.ratio) / l) }))), n(tr('Bán trục nhỏ'), len(e.mj) * e.ratio, v => (v > 0 && v <= len(e.mj) ? { ...e, ratio: v / len(e.mj) } : null)), n(tr('Góc (độ)'), norm(ang(e.mj)) / deg, a => ({ ...e, mj: polar(pt(0, 0), len(e.mj), a * deg) }))];
     case 'poly': return [n(tr('Số đỉnh'), e.v.length), [tr('Khép kín'), e.closed ? tr('Có') : tr('Không')], [tr('Bề rộng nét'), evenWidth(e) ?? tr('Thay đổi'), s => { const w = parseFloat(s.replace(',', '.')); return w >= 0 ? setWidth(e, w) : null; }], n(tr('Chiều dài'), curveLen(e)), n(tr('Diện tích'), area(e) ?? 0)];
-    case 'image': { const pct = (k: 'bri' | 'con' | 'fade', d: number) => n({ bri: tr('Độ sáng'), con: tr('Tương phản'), fade: tr('Độ mờ') }[k], e[k] ?? d, v => (v >= 0 && v <= 100 ? { ...e, [k]: Math.round(v) } : null)), W = len(e.u), grow = (k: number) => ({ ...e, u: mul(e.u, k), v: mul(e.v, k) }); return [
-      [tr('Tên'), e.def.name], [tr('Đường dẫn', 'file'), refPath(e.def, doc.path)], [tr('Trạng thái', 'xref'), IMG_STATE[e.def.state]], [tr('Điểm ảnh'), `${e.def.w} × ${e.def.h}`],
-      n('X', e.o.x, x => ({ ...e, o: pt(x, e.o.y) })), n('Y', e.o.y, y => ({ ...e, o: pt(e.o.x, y) })), n(tr('Bề ngang'), W, pos(w => grow(w / W))), n(tr('Bề đứng'), len(e.v), pos(w => grow(w / len(e.v)))), n(tr('Góc (độ)'), norm(ang(e.u)) / deg, a => transform(e, rotation(e.o, a * deg - ang(e.u)))),
-      [tr('Hiện phần cắt'), e.clip ? (e.uncut ? tr('Tắt') : tr('Bật')) : tr('Không'), ...(e.clip ? [(v: string) => ({ ...e, uncut: v === '0' ? true : undefined }), [['1', tr('Bật')], ['0', tr('Tắt')]]] : [])] as unknown as Field, pct('bri', 50), pct('con', 50), pct('fade', 0)]; }
+    case 'image': { const pct = (k: 'bri' | 'con' | 'fade', d: number) => n({ bri: tr('Độ sáng'), con: tr('Tương phản'), fade: tr('Độ mờ') }[k], e[k] ?? d, v => (v >= 0 && v <= 100 ? { ...e, [k]: Math.round(v) } : null)), W = len(e.u), ole = !!e.def.ole, grow = (k: number) => ({ ...e, u: mul(e.u, k), v: mul(e.v, k) }); return [
+      ...(ole ? [[tr('Nguồn'), tr('Dán từ chương trình khác (OLE)')]] as Field[] : [[tr('Tên'), e.def.name], [tr('Đường dẫn', 'file'), refPath(e.def, doc.path)], [tr('Trạng thái', 'xref'), IMG_STATE[e.def.state]]] as Field[]), [tr('Điểm ảnh'), `${e.def.w} × ${e.def.h}`],
+      n('X', e.o.x, x => ({ ...e, o: pt(x, e.o.y) })), n('Y', e.o.y, y => ({ ...e, o: pt(e.o.x, y) })), n(tr('Bề ngang'), W, pos(w => grow(w / W))), n(tr('Bề đứng'), len(e.v), pos(w => grow(w / len(e.v)))), ...(ole ? [] : [n(tr('Góc (độ)'), norm(ang(e.u)) / deg, a => transform(e, rotation(e.o, a * deg - ang(e.u)))),
+      [tr('Hiện phần cắt'), e.clip ? (e.uncut ? tr('Tắt') : tr('Bật')) : tr('Không'), ...(e.clip ? [(v: string) => ({ ...e, uncut: v === '0' ? true : undefined }), [['1', tr('Bật')], ['0', tr('Tắt')]]] : [])] as unknown as Field, pct('bri', 50), pct('con', 50), pct('fade', 0)])]; }
     case 'wipe': return [n(tr('Số đỉnh'), e.v.length), n(tr('Diện tích'), area(e) ?? 0)];
     case 'spline': return [[tr('Cách dựng'), e.fit ? tr('Đi qua điểm') : tr('Điểm điều khiển')], n(tr('Số điểm'), (e.fit ?? e.c).length), n(tr('Bậc'), e.deg), [tr('Khép kín'), e.closed ? tr('Có') : tr('Không')], n(tr('Chiều dài'), curveLen(e)), ...(e.closed ? [n(tr('Diện tích'), area(e)!)] : [])];
     case 'xline': return [[tr('Loại'), e.ray ? tr('Tia (RAY)') : tr('Vô hạn (XLINE)')], n(tr('Gốc X'), e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n(tr('Gốc Y'), e.p.y, y => ({ ...e, p: pt(e.p.x, y) })), n(tr('Góc (độ)'), norm(ang(e.u)) / deg, a => ({ ...e, u: polar(pt(0, 0), 1, a * deg) }))];
@@ -168,6 +168,8 @@ export function renderInspector(h: Runner, changed: () => void) {
   lay.value = all(e => e.layer) ? es[0].layer : '?';
   const col = colorButton(all(e => e.color) ? es[0].color : undefined, tr('Màu đối tượng'), true, c => set({ color: c })); col.style.cssText = 'justify-self:start;padding:4px 6px';
   const rows = [row('Layer', lay), row(tr('Màu'), col), row(tr('Kiểu nét'), ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype))), row(tr('Bề dày nét'), lwSelect(all(e => e.lw) ? es[0].lw : NaN, v => set({ lw: v })))];
+  const lts = el('input', { value: all(e => e.lts) ? show(es[0].lts ?? 1) : '', placeholder: tr('Nhiều giá trị'), onchange: () => { const v = Number(lts.value.replace(',', '.')); if (v > 0 && Number.isFinite(v)) set({ lts: v }); else { h.log(tr`Giá trị "${lts.value}" không hợp lệ cho ${tr('Tỷ lệ kiểu nét')}.`, true); changed(); } } });
+  rows.push(row(tr('Tỷ lệ kiểu nét'), lts));
   if (one) for (const [label, v, put, options] of fields(one, h.doc)) {
     const s = typeof v === 'number' ? show(v) : v;
     if (!put) { rows.push(row(label, el('output', {}, s))); continue; }

@@ -1,4 +1,5 @@
 /** Hộp thoại kiểu chữ (ST) và quản lý kiểu kích thước (D), bố cục và tên gọi theo AutoCAD. */
+import { ensureFonts, shxNames } from './fonts';
 import { tr } from '../core/lang';
 import { add, mul, polar, pt } from '../core/geom';
 import { DimS, Entity, TextS, dimGeo, styled } from '../core/entities';
@@ -38,7 +39,7 @@ const everyEnt = (d: Doc): Entity[] => [...d.every(), ...d.blocks.flatMap(b => b
 const BOLD = 0x2000000, ITALIC = 0x1000000, SHX = ['txt.shx', 'simplex.shx', 'romans.shx', 'romand.shx', 'isocp.shx', 'gothice.shx', 'monotxt.shx'];
 let families: string[] | null = null;
 /** Tên các font cài trên máy; không hỏi được thì dùng danh sách font thường có. */
-async function fonts(): Promise<string[]> {
+export async function fontFamilies(): Promise<string[]> {
   if (families) return families;
   try { const q = (window as { queryLocalFonts?: () => Promise<{ family: string }[]> }).queryLocalFonts, all = q ? await q.call(window) : []; if (all.length) return (families = [...new Set(all.map(f => f.family))].sort((a, b) => a.localeCompare(b))); } catch { /* bị từ chối: dùng danh sách sẵn */ }
   return (families = [...new Set(Object.values(FAMILIES))].sort());
@@ -51,7 +52,7 @@ const usedText = (d: Doc) => {
 };
 export function textStyleDialog(h: Runner, changed: () => void) {
   if (document.querySelector('dialog.textstyle')) return;
-  const doc = h.doc; let all = [...doc.styles], i = Math.max(0, all.indexOf(doc.textStyle)), src = new Map(all.map(s => [s, s])), current = all[i].name, dirty = false, names = Object.values(FAMILIES), onlyUsed = false;
+  const doc = h.doc; let all = [...doc.styles], i = Math.max(0, all.indexOf(doc.textStyle)), src = new Map(all.map(s => [s, s])), current = all[i].name, dirty = false, names = Object.values(FAMILIES), shxs = SHX, onlyUsed = false;
   const list = el('select', { size: 12, ariaLabel: tr('Các kiểu chữ') }), form = el('div', { className: 'style-form one' }), msg = el('p', { className: 'hint warn', ariaLive: 'polite' }), cur = el('strong'), pv = el('canvas', { width: 360, height: 130, ariaLabel: tr('Xem trước') });
   const sample = el('input', { value: tr('AaBb Ø123 Đường ống'), ariaLabel: tr('Chữ xem trước'), oninput: () => show() });
   const put = (p: Partial<TextStyle>) => { const n = { ...all[i], ...p }; src.set(n, src.get(all[i])!); src.delete(all[i]); all[i] = n; dirty = true; show(); buttons(); };
@@ -66,9 +67,9 @@ export function textStyleDialog(h: Runner, changed: () => void) {
     const s = all[i], vis = shown(); cur.textContent = current; list.replaceChildren(...vis.map(x => el('option', { value: x.name }, x.name))); list.value = s.name;
     const shx = !s.family && /\.shx$|^[^.]+$/i.test(s.font), fam = shx ? s.font : faceOf({ st: s }).family, opts = [...new Set([...names, ...(shx ? [] : [fam])])].sort((a, b) => a.localeCompare(b)), f = s.flags ?? 0, face = faceOf({ st: s }), style = (face.bold ? 1 : 0) + (face.italic ? 2 : 0);
     const font = (family: string, k: number): Partial<TextStyle> => ({ family, flags: 34 | (k & 1 ? BOLD : 0) | (k & 2 ? ITALIC : 0) | (f & 0xff00), font: (Object.entries(FAMILIES).find(([, v]) => v === family)?.[0] ?? family.toLowerCase().replace(/[^a-z0-9]/g, '')) + '.ttf', big: '' });
-    const pick = el('select', { ariaLabel: tr('Tên font'), onchange: () => { const v = pick.value; if (/\.shx$/i.test(v) || v === s.font) { const { family, flags, ...g } = all[i]; all[i] = g; src.set(g, src.get(s)!); put({ font: v }); } else put(font(v, style)); draw(); } }, el('optgroup', { label: 'TrueType' }, ...opts.map(x => el('option', { value: x }, x))), el('optgroup', { label: 'SHX' }, ...[...new Set([...SHX, ...(shx ? [s.font] : [])])].map(x => el('option', { value: x }, x)))); pick.value = fam;
+    const pick = el('select', { ariaLabel: tr('Tên font'), onchange: () => { const v = pick.value; if (/\.shx$/i.test(v) || v === s.font) { const { family, flags, ...g } = all[i]; all[i] = g; src.set(g, src.get(s)!); put({ font: v }); void ensureFonts({ files: [v], families: [] }, doc.path ?? '').then(ok => ok && draw()); } else put(font(v, style)); draw(); } }, el('optgroup', { label: 'TrueType' }, ...opts.map(x => el('option', { value: x }, x))), el('optgroup', { label: 'SHX' }, ...[...new Set([...shxs, ...(shx ? [s.font] : [])])].map(x => el('option', { value: x }, x)))); pick.value = fam;
     form.replaceChildren(
-      el('fieldset', {}, el('legend', {}, tr('Font')), el('label', {}, tr('Tên font'), pick), el('label', {}, tr('Kiểu font'), Object.assign(pickOne(tr('Kiểu font'), [['0', tr('Thường')], ['1', tr('Đậm')], ['2', tr('Nghiêng')], ['3', tr('Đậm nghiêng')]], String(style), v => { put(font(fam, +v)); draw(); }), { disabled: shx })), shx && el('p', { className: 'hint' }, tr('Font SHX được giữ nguyên trong file, trên màn hình hiện bằng font gần giống.'))),
+      el('fieldset', {}, el('legend', {}, tr('Font')), el('label', {}, tr('Tên font'), pick), el('label', {}, tr('Kiểu font'), Object.assign(pickOne(tr('Kiểu font'), [['0', tr('Thường')], ['1', tr('Đậm')], ['2', tr('Nghiêng')], ['3', tr('Đậm nghiêng')]], String(style), v => { put(font(fam, +v)); draw(); }), { disabled: shx })), shx && !face.shx && el('p', { className: 'hint' }, tr('Máy chưa có file SHX này nên chữ hiện bằng phông gần giống. Tên phông trong file vẫn giữ nguyên. Gõ FONTS để thêm phông.'))),
       el('fieldset', {}, el('legend', {}, tr('Cỡ')), num(tr('Chiều cao (0 = hỏi khi viết)'), s.h, v => v >= 0, v => put({ h: v }))),
       el('fieldset', {}, el('legend', {}, tr('Hiệu ứng')), num(tr('Hệ số rộng', 'kiểu'), s.wf, v => v >= 0.01 && v <= 100, v => put({ wf: v })), num(tr('Góc nghiêng', 'kiểu'), s.ob, v => Math.abs(v) <= 85, v => put({ ob: v }))));
     show(); buttons();
@@ -84,7 +85,7 @@ export function textStyleDialog(h: Runner, changed: () => void) {
     el('div', { className: 'style-body three' }, el('div', { className: 'style-list' }, list, pickOne(tr('Lọc'), [['a', tr('Mọi kiểu')], ['u', tr('Kiểu đang dùng')]], 'a', v => { onlyUsed = v === 'u'; if (!shown().includes(all[i])) i = Math.max(0, all.indexOf(shown()[0])); draw(); }), pv, sample), form,
       el('div', { className: 'style-list' }, btn(tr('Đặt hiện hành'), () => { current = all[i].name; dirty = true; msg.textContent = ''; draw(); }), btn(tr('Mới...'), () => void make()), btn(tr('Đổi tên...'), () => void rename()), btn(tr('Xóa', 'kiểu'), drop))), msg,
     el('div', { className: 'acts' }, apply, btn(tr('Hủy'), () => { dirty = false; d.close(); }), btn(tr('Đóng'), () => { save(); d.close(); }, true)));
-  d.onclose = () => { d.remove(); changed(); }; document.body.append(d); draw(); d.showModal(); list.focus(); void fonts().then(f => { names = f; if (d.open) draw(); });
+  d.onclose = () => { d.remove(); changed(); }; document.body.append(d); draw(); d.showModal(); list.focus(); void Promise.all([fontFamilies(), shxNames()]).then(([f, x]) => { names = f; shxs = [...new Set([...SHX, ...x])].sort(); if (d.open) draw(); });
 }
 
 // ---------- Kiểu kích thước ----------

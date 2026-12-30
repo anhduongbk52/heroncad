@@ -4,10 +4,11 @@ import { Layer, mkLayer } from './doc';
 import { InsertS, TextS, styled } from './entities';
 import { type Pt, same } from './geom';
 import { mkHatch } from './hatch';
-import { wrap } from './table';
+import { updateFields, wrap } from './table';
+import { STD, sameKey } from './dwgprops';
 import { badName, makeAtts, tagsOf } from './blocks';
 import { generated } from './clip';
-import { G, askNum, askOpt, askPt, askText, deg, isPt, select } from './ask';
+import { G, askNum, askOpt, askPt, askText, deg, isPt, select, askAng, askDist, askTurn } from './ask';
 import { askColor, askLtype, askLw, props } from './commands8';
 import { OpError } from './ops';
 import type { Cmd, Command, Runner } from './runner';
@@ -53,11 +54,11 @@ function* cInsert(h: Runner): Cmd {
   for (;;) {
     const a = yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), X: tr('Tỷ lệ X'), Y: tr('Tỷ lệ Y'), R: tr('Góc xoay') }, preview: q => [{ type: 'insert', def, p: q, sx, sy: sy ?? sx, rot: rot ?? 0 }] }); if (!a) return;
     if (isPt(a)) { p = a; break; } if (!('opt' in a)) continue;
-    if (a.opt === 'R') { rot = (yield* askNum(tr('Góc xoay (độ)'), 0))! * deg; continue; }
+    if (a.opt === 'R') { rot = (yield* askAng(h, tr('Góc xoay (độ)'), 0))! * deg; continue; }
     const v = (yield* askNum(tr('Tỷ lệ'), 1, v => v !== 0))!; if (a.opt === 'S') k = sx = sy = v; else if (a.opt === 'X') k = sx = v; else sy = v;
   }
   if (k === null) { sx = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), 1, v => v !== 0))!; sy ??= (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), sx, v => v !== 0))!; }
-  rot ??= (yield* askNum(tr('Góc xoay (độ)'), 0))! * deg;
+  rot ??= ((yield* askTurn(h, tr('Góc xoay (độ)'), p, 0)) ?? 0) * deg;
   const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, string>();
   for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: t.s }; vals.set(t.tag, r && 'text' in r ? r.text : t.s); }
   h.doc.add({ ...e, att: makeAtts(e, (t, v) => vals.get(t) ?? v) });
@@ -106,8 +107,8 @@ function* cMtext(h: Runner): Cmd {
     const b = yield* askPt(tr('Góc đối diện của khung chữ'), { box: a, opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
     if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, x0 = Math.min(a.x, b.x), y1 = Math.max(a.y, b.y); w = Math.abs(a.x - b.x); p = { x: x0 + w * f, y: y1 - Math.abs(a.y - b.y) * g }; break; }
     if (!('opt' in b)) continue;
-    if (b.opt === 'H') z = h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), z, v => v > 0))!; else if (b.opt === 'R') rot = (yield* askNum(tr('Góc xoay (độ)'), 0))!;
-    else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askNum(tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }
+    if (b.opt === 'H') z = h.mem.textH = (yield* askDist(h, tr('Chiều cao chữ'), z, v => v > 0))!; else if (b.opt === 'R') rot = (yield* askTurn(h, tr('Góc xoay (độ)'), a, 0)) ?? 0;
+    else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askDist(h, tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }
     else { const n = yield* askText(tr('Tên kiểu chữ'), st.name), s = h.doc.styles.find(s => s.name.toLowerCase() === (n ?? '').toLowerCase()); if (s) { st = h.doc.textStyle = s; z = s.h || z; } else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true); }
   }
   const ls: string[] = []; for (;;) { const r = yield { kind: 'text', free: true, msg: tr('Dòng chữ, để trống để kết thúc') }; if (!r || !('text' in r) || !r.text.trim()) break; ls.push(...r.text.trimEnd().split('\\P')); }
@@ -115,5 +116,12 @@ function* cMtext(h: Runner): Cmd {
   const i = J.indexOf(j), t: TextS = { type: 'text', p, h: z, rot: rot * deg, s: '', ha: (i % 3) as 0 | 1 | 2, va: (3 - Math.floor(i / 3)) as 1 | 2 | 3 };
   h.doc.add({ ...t, s: ls.flatMap(l => (w > 0 ? wrap(l, z, { ...t, ...styled(st) }, w) : [l])).join('\n') });
 }
+/** -DWGPROPS: đặt một thuộc tính bản vẽ từ dòng lệnh, dùng được trong file lệnh và cho AI. */
+function* cProp(h: Runner): Cmd {
+  const n = (yield* askText(tr('Tên thuộc tính (Title, Author... hoặc tên riêng)')))?.trim(); if (!n) return; const d = h.doc, o = d.info, std = STD.find(s => sameKey(s[1], n)), old = o.custom.find(c => sameKey(c[0], n));
+  const r = yield { kind: 'text', free: true, msg: tr`Giá trị của ${old?.[0] ?? n}`, def: (std ? o[std[0]] : old?.[1]) ?? '' }; if (!r || !('text' in r)) return;
+  d.setInfo(std ? { ...o, [std[0]]: r.text || undefined } : { ...o, custom: old ? o.custom.map(c => (c === old ? [c[0], r.text] : c)) : [...o.custom, [n, r.text]] });
+  h.log(tr`Đã lưu thuộc tính bản vẽ, ${updateFields(d, true).changed} đối tượng có trường được cập nhật.`);
+}
 const D = tr('Vẽ');
-export const CMDLINE: Command[] = [c('SOLID', tr('Hình tô đặc'), D, cSolid, ['SO']), c('CHANGE', tr('Đổi thuộc tính (dòng lệnh)'), tr('Hiệu chỉnh'), cChange, ['-CH']), c('-MTEXT', tr('Chữ nhiều dòng (dòng lệnh)'), D, cMtext, ['-T']), c('-LAYER', tr('Layer (dòng lệnh)'), 'Layer', cLayer, ['-LA']), c('-INSERT', tr('Chèn khối (dòng lệnh)'), tr('Khối'), cInsert, ['-I']), c('-BLOCK', tr('Tạo khối (dòng lệnh)'), tr('Khối'), cBlock, ['-B']), c('-LINETYPE', tr('Kiểu nét (dòng lệnh)'), tr('Công cụ'), cLinetype, ['-LT']), c('CLAYER', tr('Layer hiện hành'), V, cClayer), c('TEXTSTYLE', tr('Kiểu chữ hiện hành'), V, cTextstyle)];
+export const CMDLINE: Command[] = [c('-DWGPROPS', tr('Đặt thuộc tính bản vẽ (dòng lệnh)'), tr('Biến'), cProp), c('SOLID', tr('Hình tô đặc'), D, cSolid, ['SO']), c('CHANGE', tr('Đổi thuộc tính (dòng lệnh)'), tr('Hiệu chỉnh'), cChange, ['-CH']), c('-MTEXT', tr('Chữ nhiều dòng (dòng lệnh)'), D, cMtext, ['-T']), c('-LAYER', tr('Layer (dòng lệnh)'), 'Layer', cLayer, ['-LA']), c('-INSERT', tr('Chèn khối (dòng lệnh)'), tr('Khối'), cInsert, ['-I']), c('-BLOCK', tr('Tạo khối (dòng lệnh)'), tr('Khối'), cBlock, ['-B']), c('-LINETYPE', tr('Kiểu nét (dòng lệnh)'), tr('Công cụ'), cLinetype, ['-LT']), c('CLAYER', tr('Layer hiện hành'), V, cClayer), c('TEXTSTYLE', tr('Kiểu chữ hiện hành'), V, cTextstyle)];

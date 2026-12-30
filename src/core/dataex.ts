@@ -28,10 +28,10 @@ export interface Spec {
 export const ATT = 'att:';
 /** Các cột có sẵn; cột thuộc tính có mã att:TAG. */
 export const FIELDS: Record<string, string> = {
-  no: tr('STT'), count: tr('Số lượng'), name: tr('Tên', 'cột'), type: tr('Loại', 'cột'), layer: 'Layer', len: tr('Chiều dài'), area: tr('Diện tích'), text: tr('Nội dung chữ'), color: tr('Màu'), ltype: tr('Kiểu nét'), lw: tr('Bề dày nét'),
+  no: tr('STT'), count: tr('Số lượng'), name: tr('Tên', 'cột'), type: tr('Loại', 'cột'), layer: 'Layer', len: tr('Chiều dài'), area: tr('Diện tích'), text: tr('Nội dung chữ'), color: tr('Màu'), ltype: tr('Kiểu nét'), lw: tr('Bề dày nét'), lts: tr('Tỷ lệ kiểu nét'),
   x: tr('Tọa độ X'), y: tr('Tọa độ Y'), rot: tr('Góc xoay'), sx: tr('Tỷ lệ X'), sy: tr('Tỷ lệ Y'), mirror: tr('Lật gương'), space: tr('Nằm ở'), file: tr('Bản vẽ', 'cột'),
 };
-export const NUMERIC = new Set(['no', 'count', 'len', 'area', 'x', 'y', 'rot', 'sx', 'sy', 'lw']);
+export const NUMERIC = new Set(['no', 'count', 'len', 'area', 'x', 'y', 'rot', 'sx', 'sy', 'lw', 'lts']);
 export const fieldName = (k: string) => (k.startsWith(ATT) ? k.slice(ATT.length) : FIELDS[k] ?? k);
 export const headOf = (c: Col) => c.t || fieldName(c.k);
 export const firstSpec = (blocks: boolean): Spec => ({ src: 'doc', space: 'model', only: blocks ? 'blocks' : 'all', cols: blocks ? [{ k: 'no' }, { k: 'name' }, { k: 'count' }] : [{ k: 'no' }, { k: 'type' }, { k: 'layer' }, { k: 'count' }, { k: 'len', sum: true }], where: [], sort: { k: 'name' }, merge: true, title: blocks ? tr('THỐNG KÊ KHỐI') : tr('THỐNG KÊ'), dec: 2 });
@@ -52,7 +52,7 @@ export function collect(doc: Doc, s: Pick<Spec, 'space' | 'nested' | 'xref' | 'h
   const shown = (l: string) => { let r = on.get(l); if (r === undefined) { const y = doc.layer(l); on.set(l, (r = y.visible && !y.frozen)); } return r; };
   const add = (e: Shape & Props, where: string, m: Mat | null, layer: string, by: string) => {
     if (out.length >= LIMIT) throw new Error(tr`Có hơn ${LIMIT} đối tượng, hãy thu hẹp phạm vi.`);
-    const g = m ? (transform(e as Shape, m) as Shape) : (e as Shape), v: Obj['v'] = { type: TYPE_NAMES[e.type], name: TYPE_NAMES[e.type], layer, space: where, file, color: e.color === undefined || e.color === 256 ? byLayer : e.color === 0 ? by : typeof e.color === 'number' ? e.color : String(e.color), ltype: e.ltype ?? byLayer, lw: e.lw === undefined || e.lw < 0 ? byLayer : e.lw / 100 };
+    const g = m ? (transform(e as Shape, m) as Shape) : (e as Shape), v: Obj['v'] = { type: TYPE_NAMES[e.type], name: TYPE_NAMES[e.type], layer, space: where, file, color: e.color === undefined || e.color === 256 ? byLayer : e.color === 0 ? by : typeof e.color === 'number' ? e.color : String(e.color), ltype: e.ltype ?? byLayer, lw: e.lw === undefined || e.lw < 0 ? byLayer : e.lw / 100, lts: e.lts ?? 1 };
     let k = `t:${e.type}`;
     if (g.type === 'insert') {
       k = `b:${g.def.name}`; Object.assign(v, { name: g.def.name, x: g.p.x * q, y: g.p.y * q, rot: (((g.rot * 180) / Math.PI) % 360 + 360) % 360, sx: Math.abs(g.sx), sy: Math.abs(g.sy), mirror: g.sx * g.sy < 0 ? tr('Có') : tr('Không') });

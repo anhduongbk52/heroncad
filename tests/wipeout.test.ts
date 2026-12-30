@@ -32,7 +32,7 @@ test('chỉ chọn được bằng khung; khung ẩn thì không', () => {
 test('dời, xoay, tỷ lệ, kéo giãn, nắm đỉnh, xén khung', () => {
   const r = transform(transform(tri, rotation(pt(0, 0), Math.PI / 2)), scaling(pt(0, 0), 2)) as WipeS; expect(r.v[1].x).toBeCloseTo(0); expect(r.v[1].y).toBeCloseTo(20);
   expect((stretch(tri, { x0: 9, y0: -1, x1: 11, y1: 1 }, pt(5, 0)) as WipeS).v[1]).toEqual(pt(15, 0));
-  expect(grips(tri)).toHaveLength(3); expect((moveGrip(tri, 2, pt(5, 20)) as WipeS).v[2]).toEqual(pt(5, 20));
+  expect(grips(tri)).toHaveLength(6); expect((moveGrip(tri, 2, pt(5, 20)) as WipeS).v[2]).toEqual(pt(5, 20));
   expect(trimAt(tri, pt(5, 0), [line(pt(3, -5), pt(3, 5)), line(pt(7, -5), pt(7, 5))])).toBeNull(); expect(explode(tri)).toBeNull();
   const c = clipTo(tri, pt(0, 0), pt(5, 8)) as WipeS[]; expect(c).toHaveLength(1); expect(c[0].type).toBe('wipe'); expect(Math.max(...c[0].v.map(p => p.x))).toBeCloseTo(5);
 });

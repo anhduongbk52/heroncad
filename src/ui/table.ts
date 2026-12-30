@@ -21,7 +21,7 @@ const bright = (c: Color) => { const [r, g, b] = (cssColor(c).match(/[0-9a-f]{2}
 export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
   if (document.querySelector('dialog.table')) return;
   const doc = h.doc, sel = h.sel.size === 1 ? (doc.get([...h.sel][0]) as (Entity & InsertS) | undefined) : undefined, was = tabOf(sel as Shape | undefined), k = framesIn(doc)[0]?.f.k ?? 1;
-  const bom = () => { const z = Number((2.5 * k).toFixed(4)), t = fromData({ title: tr('BẢNG KÊ VẬT LIỆU'), h: z, cols: ([1, 0, 0, 1, 1, 2, 0] as const).map(al => ({ w: null, al })), rows: [[tr('STT'), tr('Tên chi tiết'), tr('Quy cách'), tr('Vật liệu'), tr('SL'), tr('Khối lượng (kg)'), tr('Ghi chú')], ...[1, 2, 3].map(i => Array.from({ length: 7 }, (_, j) => (j ? '' : String(i))))] }, doc.textStyle.name === 'Standard' ? undefined : doc.textStyle); return { ...t, cols: [12, 40, 30, 25, 12, 28, 28].map((w, j) => Math.max(w * k, t.cols[j])) }; };
+  const bom = () => { const z = Number((2.5 * k).toFixed(4)), t = fromData({ title: tr('BẢNG KÊ VẬT LIỆU'), h: z, cols: ([1, 0, 0, 1, 1, 2, 0] as const).map(al => ({ w: null, al })), rows: [[tr('STT'), tr('Tên chi tiết'), tr('Quy cách'), tr('Vật liệu'), tr('SL'), tr('Khối lượng (kg)'), tr('Ghi chú')], ...[1, 2, 3].map(i => Array.from({ length: 7 }, (_, j) => (j ? '' : String(i))))] }, doc.textStyle); return { ...t, cols: [12, 40, 30, 25, 12, 28, 28].map((w, j) => Math.max(w * k, t.cols[j])) }; };
   let t: Tab = was ?? bom(), at: At = [Math.min(1, t.rows.length - 1), 0], to: At = at, dragging = false;
   const undo: Tab[] = [];
   const env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
@@ -99,7 +99,7 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
     tools2.replaceChildren(name, select(tr('Căn chữ'), ALIGN.map(([v, l]) => [String(v), l]), String(L.al), v => set(each(c => ({ ...c, al: +v as Al9 })))), el('label', {}, tr('Cỡ chữ'), hi), el('label', {}, tr('Hàng cao'), row),
       select(tr('Hướng chữ'), [['0', tr('Chữ ngang')], ['90', tr('Chữ đứng')]], Math.abs(Math.sin(c.rot ?? 0)) > 0.5 ? '90' : '0', v => set(each(({ rot, ...c }) => (v === '90' ? { ...c, rot: Math.PI / 2 } : c)))),
       el('span', { className: 'sws' }, tr('Chữ'), colorButton(L.color || undefined, tr('Màu chữ'), true, v => set(each(({ color, ...c }) => (v === undefined ? c : { ...c, color: v }))))), el('span', { className: 'sws' }, tr('Nền'), colorButton(L.bg ?? undefined, tr('Màu nền'), true, v => set(each(({ bg, ...c }) => (v === undefined ? { ...c, bg: null } : { ...c, bg: v }))))),
-      btn(tr('Bỏ định dạng riêng'), () => set(each(({ s, fld, num, span, blk }) => ({ s, ...(fld && { fld }), ...(num && { num }), ...(span && { span }), ...(blk && { blk }) })))));
+      btn(tr('Bỏ định dạng riêng'), () => set(each(({ s, fld, num, span, blk }) => ({ s, ...(fld && { fld: { ...fld, m: undefined } }), ...(num && { num }), ...(span && { span }), ...(blk && { blk }) })))));
   }
   const styles = () => { const l = stylesIn(doc); return l.some(s => s.name === t.style.name) ? l : [t.style, ...l]; };
   const pickStyle = el('select', { ariaLabel: tr('Kiểu bảng'), onchange: () => { const s = styles().find(s => s.name === pickStyle.value); if (s) set({ ...t, style: s }); } });

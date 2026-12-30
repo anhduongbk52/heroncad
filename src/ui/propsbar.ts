@@ -64,7 +64,7 @@ function combos(h: Runner, changed: () => void) {
   const layer = combo('Layer', cur ? [...states(cur), swatch(cur.color)] : [], L.mixed ? VARY : L.v!, layers);
 
   const C = common('color', doc.color), W = common('lw', doc.lw), T = common('ltype', doc.ltype);
-  const lws = [undefined, -3, ...LWEIGHTS], none = 'BYLAYER', types = [...new Set([...Object.keys(doc.ltypes), ...(T.v && T.v !== 'BYBLOCK' ? [T.v] : [])])], ltName = (n: string | undefined) => (!n ? tr('Theo layer') : n === 'BYBLOCK' ? tr('Theo khối') : LT_NAMES[n] ?? n);
+  const lws = [undefined, -2, -3, ...LWEIGHTS], none = 'BYLAYER', types = [...new Set(['BYBLOCK', ...Object.keys(doc.ltypes), ...(T.v ? [T.v] : [])])], ltName = (n: string | undefined) => (!n ? tr('Theo layer') : n === 'BYBLOCK' ? tr('Theo khối') : LT_NAMES[n] ?? n);
   const row = (s: Element, t: string) => el('span', { className: 'smp-row' }, s, t);
   return { layer,
     color: combo(tr('Màu'), [swatch(C.mixed ? undefined : C.v ?? cur?.color)], C.mixed ? VARY : colorName(C.v), b => pickColor(b, true, color => put({ color }))),

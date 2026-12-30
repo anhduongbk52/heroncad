@@ -89,9 +89,9 @@ export class Gpu {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   }
   private style = (l: Look): number => {
-    const k = `${l.layer}\n${l.cl ?? ''}\n${l.color}\n${l.ltype ?? ''}\n${l.lw ?? ''}\n${l.gap ?? ''}\n${l.wipe ?? ''}`;
+    const k = `${l.layer}\n${l.cl ?? ''}\n${l.tl ?? ''}\n${l.wl ?? ''}\n${l.color}\n${l.ltype ?? ''}\n${l.lw ?? ''}\n${l.lts ?? ''}\n${l.gap ?? ''}\n${l.wipe ?? ''}`;
     let i = this.ids.get(k);
-    if (i === undefined) { i = this.looks.length; this.ids.set(k, i); this.looks.push({ layer: l.layer, cl: l.cl, color: l.color, ltype: l.ltype, lw: l.lw, gap: l.gap, wipe: l.wipe }); }
+    if (i === undefined) { i = this.looks.length; this.ids.set(k, i); this.looks.push({ layer: l.layer, cl: l.cl, tl: l.tl, wl: l.wl, color: l.color, ltype: l.ltype, lw: l.lw, lts: l.lts, gap: l.gap, wipe: l.wipe }); }
     return i;
   };
   private upload(a: Float32Array, size: number): Buf | undefined {

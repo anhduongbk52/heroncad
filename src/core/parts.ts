@@ -14,7 +14,7 @@ import { STANDARD } from './style';
 import { Doc } from './doc';
 import { LibItem, bringBlock, clashes } from './library';
 import { unitScale } from './xref';
-import { askNum, askPt, isPt } from './ask';
+import { askPt, isPt, askAng } from './ask';
 import type { Cmd, Runner } from './runner';
 
 export type KindId = 'bolt' | 'screw' | 'nut' | 'washer' | 'ipe' | 'upn' | 'angle' | 'box';
@@ -122,7 +122,7 @@ export function* partCmd(h: Runner, p: PartSpec): Cmd {
   const k = unitScale(4, h.doc.units), ghost = partDef(p); let rot = 0, def: BlockDef | null = null, n = 0;
   for (;;) {
     const a = yield* askPt(tr`Điểm đặt ${partSize(p)}, Enter để kết thúc`, { opts: { R: tr('Góc xoay') }, preview: q => [partIns(p, ghost, q, k, rot)] }); if (!a) break;
-    if (isPt(a)) { def ??= partBlock(h.doc, p); h.doc.add(partIns(p, def, a, k, rot)); n++; } else if ('opt' in a) rot = ((yield* askNum(tr('Góc xoay (độ)'), (rot * 180) / Math.PI))! * Math.PI) / 180;
+    if (isPt(a)) { def ??= partBlock(h.doc, p); h.doc.add(partIns(p, def, a, k, rot)); n++; } else if ('opt' in a) rot = ((yield* askAng(h, tr('Góc xoay (độ)'), (rot * 180) / Math.PI))! * Math.PI) / 180;
   }
   if (n) h.log(tr`Đã đặt ${n} chi tiết ${partSize(p)}.`);
 }

@@ -1,3 +1,6 @@
+import { fontLine, fontManager, fontsFor, lostFonts, onFonts, swapped } from './fonts';
+import { lackProps } from '../core/dwgprops';
+import { propsDialog } from './dwgprops';
 import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
 import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
 import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
@@ -9,7 +12,8 @@ import { frameDialog } from './frame';
 import { COMMANDS, GRIP, gripCmd, insertCmd } from '../core/commands';
 import { active as modes, glyph, osnap, osnapDialog, osnapMenu, saveOsnap } from './osnap';
 import { SNAP_NAMES, Snap, SnapMode, Tracker, findSnap, fromOsmode, toOsmode } from '../core/snap';
-import { boundsOf, grips } from '../core/ops';
+import { Grip, boundsOf, grips } from '../core/ops';
+import { nested } from '../core/ask';
 import { Clip, PasteMode, extract, generated, makeClip, openBlock, pack, pasteCmd, saveBlock, unpack } from '../core/clip';
 import { BlockDef } from '../core/blocks';
 import { askPt, isPt, select } from '../core/ask';
@@ -18,7 +22,7 @@ import { tolCmd } from '../core/tol';
 import { layerManager } from './layers';
 import { layerStates } from './lstates';
 import { TextEditor, editText } from './textedit';
-import { dimStyleDialog, styleBar, textStyleDialog } from './styles';
+import { dimStyleDialog, styleBar, textStyleDialog, fontFamilies } from './styles';
 import { tableDialog, tableStyleDialog } from './table';
 import { fieldDialog } from './field';
 import { fieldCmd, updateFields } from '../core/table';
@@ -84,9 +88,10 @@ let rest = 0; // hẹn giờ ghi nhận đối tượng khi con trỏ dừng
 let mouse = pt(-100, -100), inside = false, shift = false, snap: Snap | null = null, polarHit: number | null = null, onGrid: Pt | null = null;
 /** Đang đổi giữa các đối tượng chồng nhau (Shift+dấu cách): còn hiệu lực khi con trỏ chưa rời chỗ. peek: dòng đang trỏ tới trong danh sách. */
 let cyc: { at: Pt; ids: number[]; i: number; doc: Doc; v: number } | null = null, peek: number | null = null, stackAt = 0;
-let boxFrom: Pt | null = null, downAt: Pt | null = null, pan: Pt | null = null;
+/** Khung quét: góc đầu theo tọa độ bản vẽ, để thu phóng hay dời hình giữa chừng không làm nó nhảy. downAt: chỗ đang nhấn chuột, theo màn hình. press: việc làm khi nhả chuột tại chỗ. */
+let boxFrom: Pt | null = null, downAt: Pt | null = null, press: (() => void) | null = null, pan: Pt | null = null;
 /** suggest: tên gợi ý khi lưu nếu khác tên đang hiện; src: đường dẫn file đã mở. */
-interface FileRef { name: string; target?: Target; suggest?: string; src?: string }
+interface FileRef { name: string; target?: Target; suggest?: string; src?: string; /** File gốc mở ra không giữ được trọn: lưu đè lên nó phải hỏi. */ orig?: { path: string; lost: string } }
 let serial = 0;
 const blankName = () => tr`Bản vẽ ${++serial}.${hasDesktop ? cfg.saveAs : 'dxf'}`;
 let file: FileRef = { name: blankName() };
@@ -130,10 +135,15 @@ function paintMark(r: number, all: boolean) {
   markKey = key; mc.setTransform(r, 0, 0, r, 0, 0); mc.clearRect(0, 0, view.w, view.h);
   if (chosen.length) view.highlight(mc, View.editing === undefined ? chosen : chosen.filter(e => e.id !== View.editing), view.theme.sel, 2, [], h.doc);
   if (!h.active && chosen.length && cfg.grips && chosen.length <= cfg.gripMax) {
-    const k = cfg.grip; mc.fillStyle = '#2f7fd6'; mc.strokeStyle = '#dcecff'; mc.lineWidth = 1;
-    for (const e of chosen) for (const g of grips(e)) { const s = view.toS(g); mc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); mc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
+    const k = cfg.grip, bar = 1.6 * k; mc.fillStyle = '#2f7fd6'; mc.strokeStyle = '#dcecff'; mc.lineWidth = 1;
+    for (const e of chosen) for (const [g] of knobs(e)) { const s = view.toS(g);
+      if (g.hub) { mc.beginPath(); mc.arc(s.x, s.y, k + 1, 0, 7); mc.fill(); mc.stroke(); continue; }
+      if (g.edge) { const u = sub(view.toS(add(g, g.edge)), s); mc.save(); mc.translate(s.x, s.y); mc.rotate(Math.atan2(u.y, u.x)); mc.fillRect(-bar, -k / 2, 2 * bar, k); mc.strokeRect(-bar, -k / 2, 2 * bar, k); mc.restore(); continue; }
+      mc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); mc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
   }
 }
+/** Điểm nắm nhìn thấy được, kèm số thứ tự; cạnh quá ngắn trên màn hình thì bỏ điểm giữa. */
+const knobs = (e: Entity) => grips(e).map((g, i): [Grip, number] => [g, i]).filter(([g]) => !g.edge || Math.hypot(g.edge.x, g.edge.y) * view.scale > 8 * cfg.grip);
 function paint() {
   queued = false; writer?.place();
   const r = devicePixelRatio || 1, all = baseDirty;
@@ -150,14 +160,14 @@ function paint() {
       const b = view.toS(req.base);
       if (polarHit !== null) { const f = add(b, mul(pt(Math.cos(polarHit), -Math.sin(polarHit)), 9999)); oc.strokeStyle = view.theme.guide; oc.setLineDash([2, 5]); oc.lineWidth = 1; oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(f.x, f.y); oc.stroke(); oc.setLineDash([]); }
     }
-    if (req.preview) view.highlight(oc, req.preview(h.cursor).map(s => (s.type === 'ghost' ? s : h.doc.lens(s))), view.theme.acc, 1, [], h.doc);
+    if (req.preview) { const ps = req.preview(h.cursor).map(s => (s.type === 'ghost' ? s : h.doc.lens(s))); view.highlight(oc, ps, view.theme.acc, 1, [], h.doc); if (ps.length === 1 && ps[0].type === 'hatch') view.hatch(oc, ps[0]); }
     if (req.box) selBox(view.toS(req.box), cur, false);
   } else if (req?.kind === 'pick') {
     const e = under();
-    if (e) { if (req.preview) view.highlight(oc, req.preview(e.id, view.toW(m), shift), view.theme.cut, 3); else view.highlight(oc, [e], view.theme.sel, 2); }
+    if (e) { if (req.preview) view.highlight(oc, req.preview(e.id, view.toW(m), shift), view.theme.cut, 3); else view.highlight(oc, [req.deep ? nested(h, e, view.toW(m)) : e], view.theme.sel, 2); }
   } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.doc.get(i)!), view.theme.hover, 2); }
   if (peek !== null) { const e = h.doc.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.doc.get(i)!), view.theme.acc, 3); }
-  if (boxFrom) selBox(boxFrom, m, m.x < boxFrom.x);
+  if (boxFrom) { const a = view.toS(boxFrom); selBox(a, m, m.x < a.x); }
   if (req?.kind === 'point' && (tracker.ends.length || tracker.points.length)) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of [...tracker.ends, ...tracker.points.map(p => ({ p }))]) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
   if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); oc.beginPath(); for (const g of snap.guides) view.trace(oc, g); oc.stroke(); oc.setLineDash([]); }
   if (snap) marker(snap);
@@ -200,12 +210,12 @@ function label(t: string, x: number, y: number) { const w = measure(t); oc.fillS
 
 // ---------- Nhập số cạnh con trỏ ----------
 let locks: Vals = [undefined, undefined], field = 0, dynReq: unknown = null;
-const dynPoint = () => { const r = h.req; return set.dyn && r?.kind === 'point' && !r.noSnap && !r.box ? r : null; };
+const dynPoint = () => { const r = h.req; return set.dyn && r?.kind === 'point' && !r.noSnap && !r.box && !(r.num && !r.base) ? r : null; };
 /** Giá trị đã khóa cộng với số đang gõ ở ô hiện tại. */
 function dynVals(): Vals { const v: Vals = [...locks], n = parseNum(input.value); if (n !== null) v[field] = n; return v; }
 function hud(c: Pt) {
   const box = $('dyn'), r = h.req, pr = dynPoint();
-  box.hidden = !set.dyn || !r || !!writer || r.kind === 'select' || r.kind === 'pick' || (r.kind === 'point' && !pr);
+  box.hidden = !set.dyn || !r || !!writer || r.kind === 'select' || r.kind === 'pick' || (r.kind === 'point' && !pr && !(r.num && !r.noSnap && !r.box));
   if (box.hidden || !r) return;
   const typed = input.value, cells = pr
     ? dynFields(pr, h.cursor).map((f, i) => { const own = i === field && parseNum(typed) !== null, lock = locks[i] !== undefined; return el('span', { className: `cell${i === field ? ' on' : ''}${own || lock ? ' set' : ''}` }, el('i', {}, f.label), el('b', {}, own ? typed : lock ? String(locks[i]) : f.value.toFixed(f.label.includes('°') ? 1 : 2))); })
@@ -269,7 +279,11 @@ $('cmd').addEventListener('click', e => { if (e.target !== input && !getSelectio
 over.addEventListener('pointermove', e => {
   const n = local(e); shift = e.shiftKey; inside = true;
   if (pan) { const d = sub(n, pan); nav(() => { view.ox += d.x; view.oy += d.y; }); pan = n; moving = baseDirty = true; }
-  mouse = n; track(); draw();
+  mouse = n;
+  // Nhấn hoặc nhả nút thứ hai khi nút kia còn giữ: trình duyệt báo bằng pointermove
+  if (e.button === 1) { if (e.buttons & 4) { view.remember(); pan = n; } else pan = null; } else if (e.button === 0 && !(e.buttons & 1)) release(e.shiftKey);
+  if (press && downAt && !pan && dist(downAt, n) > 5) { press = null; boxFrom = view.toW(downAt); }
+  track(); draw();
   clearTimeout(rest);
   if (snapModes()) rest = window.setTimeout(() => {
     const ms = snapModes();
@@ -292,16 +306,17 @@ over.addEventListener('pointerdown', e => {
   if (r && r.kind !== 'select') return;
   if (boxFrom) { endBox(e.shiftKey); return; }
   if (!r && cfg.grips) for (const id of h.sel) {
-    const x = h.doc.get(id)!, i = h.sel.size <= cfg.gripMax ? grips(x).findIndex(g => dist(view.toS(g), mouse) < cfg.grip + 3) : -1;
+    const x = h.doc.get(id)!, i = h.sel.size <= cfg.gripMax ? knobs(x).find(([g]) => dist(view.toS(g), mouse) < cfg.grip + 3)?.[1] ?? -1 : -1;
     if (i >= 0) { h.exec(GRIP, gripCmd(h, x, i)); return; }
   }
-  if (stack.length > 1) { stackMenu(stack, w, e.shiftKey); return; }
-  const x = own ?? h.hit(w, tol);
-  if (x) { choose(x, e.shiftKey); return; }
-  boxFrom = downAt = mouse; draw();
+  // Nhả tại chỗ là chọn đối tượng dưới con trỏ; kéo đi thì thành khung quét, dù bắt đầu ngay trên đối tượng
+  const x = own ?? h.hit(w, tol), withShift = e.shiftKey; downAt = mouse;
+  if (stack.length > 1) press = () => stackMenu(stack, w, withShift); else if (x) press = () => { if (h.doc.get(x.id)) choose(x, withShift); }; else boxFrom = w;
+  draw();
 });
 function choose(x: Entity, withShift: boolean) {
-  if (withShift && (cfg.pickAdd || h.sel.has(x.id))) h.kin(x.id).forEach(i => h.sel.delete(i)); else { if (!cfg.pickAdd && !withShift) h.sel.clear(); h.kin(x.id).forEach(i => h.sel.add(i)); }
+  const drop = h.dropping || (withShift && (cfg.pickAdd || h.sel.has(x.id)));
+  if (!drop && !cfg.pickAdd && !withShift) h.sel.clear(); h.take(h.kin(x.id), undefined, drop);
   h.selected();
 }
 /** Danh sách các đối tượng chồng nhau tại chỗ vừa bấm. */
@@ -309,24 +324,29 @@ function stackMenu(es: Entity[], w: Pt, withShift: boolean) {
   const at = mouse, req = h.req, doc = h.doc, lay = new Map(doc.layers.map(l => [l.name, l.color]));
   onceBox.replaceChildren(el('div', { className: 'once-head' }, tr`Chọn 1 trong ${es.length} đối tượng`), ...es.slice(0, 20).map(e => {
     const b = el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); if (h.doc !== doc || h.req !== req || !doc.get(e.id)) return; if (req?.kind === 'pick') h.pick(e.id, w, withShift); else choose(e, withShift); } },
-      el('span', { className: 'it' }, el('span', { className: 'sw', style: `background:${cssColor(e.color ?? lay.get(e.layer) ?? 7)}` }), e.type === 'insert' ? `${TYPE_NAMES.insert} ${e.def.name}` : TYPE_NAMES[e.type]), el('kbd', {}, e.layer));
+      el('span', { className: 'it' }, el('span', { className: 'sw', style: `background:${cssColor(e.color === 0 ? 7 : e.color ?? lay.get(e.layer) ?? 7)}` }), e.type === 'insert' ? `${TYPE_NAMES.insert} ${e.def.name}` : TYPE_NAMES[e.type]), el('kbd', {}, e.layer));
     b.onpointerenter = b.onfocus = () => { peek = e.id; draw(); }; b.onpointerleave = b.onblur = () => { if (peek === e.id) { peek = null; draw(); } };
     return b;
   }));
   stackAt = window.setTimeout(() => placeMenu(at)); // sau khi việc bấm chuột đã đóng các menu cũ
 }
 over.addEventListener('pointerup', e => {
+  mouse = local(e);
   if (e.button === 1) { pan = null; return; }
-  if (downAt && boxFrom && dist(downAt, mouse) > 5) endBox(e.shiftKey);
-  downAt = null;
+  release(e.shiftKey);
 });
+over.addEventListener('pointercancel', () => { boxFrom = downAt = press = pan = null; draw(); });
+function release(withShift: boolean) {
+  const at = downAt, go = press; downAt = press = null;
+  if (go) { if (!pan) go(); } else if (at && boxFrom && dist(at, mouse) > 5) endBox(withShift);
+}
 function endBox(withShift: boolean) {
   if (!boxFrom) return;
-  const remove = withShift && cfg.pickAdd;
-  if (!cfg.pickAdd && !withShift) h.sel.clear();
-  const crossing = mouse.x < boxFrom.x, b = boxOf([view.toW(boxFrom), view.toW(mouse)]);
-  boxFrom = downAt = null;
-  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) for (const e of h.doc.near(b)) if (h.doc.isEditable(e) && inWindow(e, b, crossing)) for (const i of h.kin(e.id)) { if (remove) h.sel.delete(i); else h.sel.add(i); }
+  const remove = h.dropping || (withShift && cfg.pickAdd);
+  if (!cfg.pickAdd && !withShift && !remove) h.sel.clear();
+  const crossing = mouse.x < view.toS(boxFrom).x, b = boxOf([boxFrom, view.toW(mouse)]);
+  boxFrom = downAt = press = null;
+  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.doc.near(b).filter(e => h.doc.isEditable(e) && inWindow(e, b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
   h.selected();
 }
 over.addEventListener('contextmenu', e => {
@@ -349,7 +369,7 @@ over.addEventListener('dblclick', e => {
   clearTimeout(stackAt); closeMenus();
   if (h.active) return;
   const at = local(e), x = h.hit(view.toW(at), cfg.pickbox / view.scale), port = h.doc.port, on = h.doc.tab ? h.doc.portAt(view.sheet.toW(at)) : undefined;
-  if (port ? !on : on && (!x || isVp(x))) { boxFrom = downAt = null; if (port) h.go(h.doc.tab); else enterVp(h, on!); refresh(); draw(true); return; }
+  if (port ? !on : on && (!x || isVp(x))) { boxFrom = downAt = press = null; if (port) h.go(h.doc.tab); else enterVp(h, on!); refresh(); draw(true); return; }
   if (!x || !cfg.dblEdit) return;
   const go = (n: string) => { h.sel = new Set([x.id]); h.start(n); };
   if (frameOf(x as Shape)) go('KHUNGTEN');
@@ -402,7 +422,7 @@ function submit(s: string) {
     // Một số đơn lẻ vẫn theo cách cũ của dòng lệnh; hai ô hoặc hình chữ nhật thì lấy điểm đang xem trước
     if (v.some(x => x !== undefined) && (locks.some(x => x !== undefined) || field > 0 || dr.rect)) { input.value = s; track(); at = h.cursor; }
   }
-  pastAt = past.length; input.value = ''; pick = 0; boxFrom = null;
+  pastAt = past.length; input.value = ''; pick = 0; boxFrom = press = null;
   if (at) h.point(at); else h.submit(s);
   suggest();
 }
@@ -443,7 +463,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === '9') { e.preventDefault(); cmdLine(!prefs.cmd); return; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'w') { e.preventDefault(); flip('cycle'); return; }
   if (e.key === 'Escape' && !foreign && !onceBox.hidden) { e.preventDefault(); closeMenus(); input.focus(); return; }
-  if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom) boxFrom = downAt = null; else h.cancel(); draw(); return; }
+  if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom || press) boxFrom = downAt = press = null; else h.cancel(); draw(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); stepTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.altKey) {
     const key = `Ctrl+${e.shiftKey ? 'Shift+' : ''}${k.toUpperCase()}`, c = [...h.commands.values()].find(c => c.key === key);
@@ -502,7 +522,7 @@ function showTab(t: Tab) {
   if (t === cur) return;
   stash(); cur = t;
   h.doc = t.doc; h.sel = t.sel; h.active = t.active; h.show = t.show; h.last = t.last; h.snapOnce = t.snapOnce; file = t.file; host = t.host; view.restore(t.view);
-  boxFrom = downAt = pan = null; locks = [undefined, undefined]; field = 0; input.value = ''; suggest(); closeMenus(); blockBar(); refresh(); draw(true); input.focus();
+  boxFrom = downAt = press = pan = null; locks = [undefined, undefined]; field = 0; input.value = ''; suggest(); closeMenus(); blockBar(); refresh(); draw(true); input.focus();
 }
 const stepTab = (d: number) => showTab(tabs[(tabs.indexOf(cur) + d + tabs.length) % tabs.length]);
 /** Bản vẽ trống chưa đụng tới: mở file sẽ thay luôn nó, như AutoCAD. */
@@ -512,7 +532,10 @@ function load(doc: Doc, f: FileRef, reuse = true) {
   const at = doc.tab; doc.go(0); // file lưu khi đang mở layout: vẫn cần sẵn khung nhìn của tab Model
   if (reuse && untouched()) { h.doc = doc; view.blank(); h.sel.clear(); file = f; autoClean(cur); }
   else { const t = fresh(doc, f); tabs.splice(tabs.indexOf(cur) + 1, 0, t); showTab(t); }
-  extents(); doc.go(at); refresh(); draw(true);
+  extents(); // rồi về chỗ đang xem lúc lưu, nếu ở đó có hình
+  const e = doc.eye, W = e ? (e.h * view.w) / view.h / 2 : 0, a = e && { x0: e.c.x - W, x1: e.c.x + W, y0: e.c.y - e.h / 2, y1: e.c.y + e.h / 2 }, b = a && boundsOf(doc.visible());
+  if (a && b && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) nav(r => view.fit(a, 1, r));
+  doc.go(at); refresh(); draw(true);
 }
 async function closeTab(t: Tab): Promise<boolean> {
   showTab(t); h.cancel(true);
@@ -551,7 +574,7 @@ async function wait(msg: string | null) {
 }
 // ---------- Bản vẽ tham chiếu ----------
 const hostOf = (d: Doc) => (isAbs(d.path) ? d.path : '');
-const refIO = (again = false): RefIO => ({ find: (host, ps, kind) => refFind(host, ps, kind ?? 'dwg', again), dxf: async f => { await wait(tr`Đang đọc ${baseOf(f)}...`); try { return decodeDxf(await refRead(f)); } catch (e) { throw new Error(errText(e)); } } });
+const refIO = (again = false): RefIO => ({ find: (host, ps, kind) => refFind(host, ps, kind ?? 'dwg', again), dxf: async f => { await wait(tr`Đang đọc ${baseOf(f)}...`); try { const t = decodeDxf(await refRead(f)); await fontsFor(t, f); return t; } catch (e) { throw new Error(errText(e)); } } });
 const failed = (r: RefReport) => r.fails.map(f => `${f.name}: ${f.path} (${f.why ?? STATE[f.state]})`);
 const tellRefs = (r: RefReport) => failed(r).forEach(s => log(tr`Không nạp được bản vẽ tham chiếu ${s}`, true));
 /** Nạp lại xref của bản vẽ đang mở; người dùng tự gọi nên hỏi lại cả thư mục từng bị từ chối. */
@@ -612,7 +635,7 @@ async function transmit() {
   const doc = h.doc, host = hostOf(doc), src = file.target?.path ?? file.src ?? file.name; h.cancel(true); let l: PackList, has: boolean[];
   const raw = new Map<string, ArrayBuffer>(), io = refIO(true), base = stem(baseOf(src)).replace(/[<>:"/\\|?*]/g, '_') || 'Drawing';
   // Tên bản vẽ chính trong gói phải biết trước vì có thể có file tham chiếu trùng tên
-  try { l = await gatherPack(doc, host, `${base}.dwg`, { ...io, dxf: async f => { if (isDwg(f)) return io.dxf(f); await wait(tr`Đang đọc ${baseOf(f)}...`); const b = await refRead(f); raw.set(f, b); return decodeDxf(b); } }); has = await autosave.fontsFind(l.fonts); }
+  try { l = await gatherPack(doc, host, `${base}.dwg`, { ...io, dxf: async f => { if (isDwg(f)) return io.dxf(f); await wait(tr`Đang đọc ${baseOf(f)}...`); const b = await refRead(f); raw.set(f, b); return decodeDxf(b); } }); has = await autosave.fontsFind({ host, names: l.fonts }); }
   catch (e) { log(errText(e), true); return; } finally { wait(null); }
   const c = await transmitDialog(base, l, has, isDwg(src)); if (!c || h.doc !== doc) { input.focus(); return; }
   try {
@@ -623,7 +646,7 @@ async function transmit() {
       const t = isBinary(b) ? null : repath(decodeDxf(b), s, new Map([...i.inner].map(([k, v]) => [k, own(v)]))); if (t === null) { l.warn.push(tr`${i.name}: không sửa được đường dẫn bên trong.`); return { name: i.name, from: i.from }; }
       const data = new Uint8Array(t.length); for (let k = 0; k < t.length; k++) data[k] = t.charCodeAt(k); return { name: i.name, from: i.from, data };
     }), got = c.fonts ? l.fonts.filter((_, i) => has[i]) : [], lost = l.fonts.filter((_, i) => !has[i]); for (const m of l.missing) m.by = own(m.by);
-    const r = await autosave.transmit({ to: to.path, main: { name, text: packDoc(doc, l), ver: cfg.dwgVer, count: countDxf(doc) }, files, fonts: got, note: packNote(name, l, { got, lost }) });
+    const r = await autosave.transmit({ to: to.path, main: { name, text: packDoc(doc, l), ver: cfg.dwgVer, count: countDxf(doc) }, files, fonts: got, host, note: packNote(name, l, { got, lost }) });
     log(tr`Đã tạo ${r.name}: ${r.files} file, ${(r.size / 1e6).toFixed(1)} MB.`); if (l.missing.length + lost.length) log(tr`Thiếu ${[...l.missing.map(m => baseOf(m.path)), ...lost].join(', ')}.`, true);
   } catch (e) { log(tr`Không tạo được gói: ${errText(e)}`, true); } finally { wait(null); input.focus(); }
 }
@@ -640,10 +663,19 @@ async function recover(f?: Picked) {
   } catch (e) { log(tr`Không cứu được ${f.name}: ${errText(e)}`, true); if (f.dwg) log(tr('DWG hỏng nặng thì ODA File Converter không đọc được. Hãy thử bản .bak cạnh file, hoặc bản DXF nếu có.')); } finally { wait(null); }
   input.focus();
 }
+const openFonts = () => { h.cancel(true); void fontManager(h.doc, hostOf(h.doc), fontFamilies, () => input.focus(), log); };
+onFonts(() => { for (const d of new Set([h.doc, ...tabs.map(t => t.doc)])) d.refit(); draw(true); });
+/** Ghi phông thiếu vào lịch sử lệnh; trả về phần cần báo ngay: phông thiếu chưa có phông thay do người dùng chọn. */
+/** Lần mở vừa rồi có thiếu phông; có phải chỉ thiếu phông thôi không. */
+let fontGap = false, onlyFonts = true, propGap = false;
+/** Trường trỏ tới thuộc tính bản vẽ không tồn tại. */
+function missingProps(doc: Doc): string { const l = lackProps(doc); if (l.length) { propGap = true; log(tr`Trường dùng thuộc tính chưa có: ${l.map(u => `${u.name} (${u.n})`).join(', ')}. Gõ DWGPROPS để thêm.`, true); } return l.slice(0, 12).map(u => tr`${u.name} (${u.n} trường)`).join('\n'); }
+const openProps = () => { h.cancel(true); propsDialog(h, () => { refresh(); draw(true); input.focus(); }); };
+function missingFonts(doc: Doc): string { const l = lostFonts(doc); if (l.length) log(tr`Thiếu phông: ${l.map(u => u.name).join(', ')}. Gõ FONTS để thêm hoặc thay phông.`, true); return l.filter(u => !swapped(u)).slice(0, 12).map(fontLine).join('\n'); }
 async function open() {
   let list;
   try { list = await pickFiles(); } catch (e) { log(tr`Không mở được file: ${errText(e)}`, true); return; }
-  const notes: string[] = [];
+  const notes: string[] = []; fontGap = propGap = false; onlyFonts = true;
   for (const f of list) {
     stash();
     const same = f.path && tabs.find(t => [t.file.src, t.file.target?.path].some(p => p?.toLowerCase() === f.path!.toLowerCase()));
@@ -651,13 +683,17 @@ async function open() {
     try { const n = await openFile(f); if (n) notes.push(list.length > 1 ? `${f.name}\n${n}` : n); }
     catch (e) { log(tr`Không mở được ${f.name}: ${errText(e)}`, true); wait(null); if (!f.dwg && (await ask(tr`Không mở được ${f.name}`, tr`${errText(e)}\n\nThử cứu phần còn đọc được? File gốc không bị thay đổi.`, [['', tr('Để sau')], ['yes', tr('Cứu file')]])) === 'yes') await recover(f); }
   }
-  if (notes.length) await ask(tr('Một số nội dung không giữ nguyên'), [...notes, ...(file.target ? [] : [tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')])].join('\n\n'), [['ok', tr('Đã hiểu')]]);
+  if (notes.length) {
+    const title = onlyFonts ? (fontGap && propGap ? tr('Thiếu phông chữ và thuộc tính') : propGap ? tr('Thiếu thuộc tính bản vẽ') : tr('Thiếu phông chữ')) : tr('Một số nội dung không giữ nguyên'), body = [...notes, ...(file.target || onlyFonts ? [] : [tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')])].join('\n\n');
+    const go = await ask(title, body, [...(fontGap ? [['fonts', tr('Quản lý phông...')] as [string, string]] : []), ...(propGap ? [['props', tr('Thuộc tính bản vẽ...')] as [string, string]] : []), ['ok', tr('Đã hiểu')]]);
+    if (go === 'fonts') { openFonts(); return; } if (go === 'props') { openProps(); return; }
+  }
   input.focus();
 }
 /** Đọc một file cùng bản vẽ tham chiếu và ảnh của nó, chưa đưa vào thẻ nào. */
 async function readFile(f: Picked) {
   const { data, by } = await f.read(); await wait(tr`Đang dựng bản vẽ ${f.name}...`);
-  const r = readDxf(decodeDxf(data)); let refs: RefReport | null = null, lost: ImgDef[] = [];
+  const text = decodeDxf(data); await fontsFor(text, f.path ?? ''); const r = readDxf(text); let refs: RefReport | null = null, lost: ImgDef[] = [];
   if (refsOf(r.doc).length || r.doc.images().length) { r.doc.loading = true; try { refs = await loadRefs(r.doc, f.path ?? '', refIO()); lost = await findImages(r.doc, f.path ?? '', refIO()); } finally { r.doc.settle(); } }
   return { ...r, data, by, refs, lost };
 }
@@ -668,11 +704,12 @@ async function openFile(f: Picked): Promise<string> {
       const r = await readFile(f), { data, by, refs, lost } = r;
       const bin = isBinary(data), lossy = Object.keys(r.skipped).length > 0 || Object.keys(r.converted).length > 0;
       // DWG, hoặc file có phần không giữ được: lần lưu đầu phải chọn nơi lưu để không ghi đè bản gốc
-      load(r.doc, { name: f.name, src: f.path, ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
+      const lostNow = [...Object.entries(r.skipped).map(([k, n]) => `${k}: ${n}`), ...Object.entries(r.converted).map(([k, n]) => `${k}: ${n}`)];
+      load(r.doc, { name: f.name, src: f.path, ...(lossy && f.path && { orig: { path: f.path, lost: [...lostNow.slice(0, 15), ...(lostNow.length > 15 ? ['...'] : [])].join('\n') } }), ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
       log(tr`Đã mở ${f.name}: ${r.doc.every().length} đối tượng.${bin ? tr(' Đây là DXF nhị phân; khi lưu, HeronCAD sẽ hỏi nơi lưu mới để giữ nguyên bản gốc.') : ''}`);
-      if (refs) tellRefs(refs); tellImages(lost);
+      if (refs) tellRefs(refs); tellImages(lost); const fonts = missingFonts(r.doc), gaps = missingProps(r.doc); if (fonts) fontGap = true; if (lossy || refs?.fails.length || lost.length) onlyFonts = false;
       if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
-      return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : '', refs?.fails.length ? tr`Không nạp được bản vẽ tham chiếu:\n${failed(refs).join('\n')}` : '', lost.length ? tr`Không tìm thấy ảnh:\n${lostImages(lost).join('\n')}` : ''].filter(Boolean).join('\n');
+      return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : '', refs?.fails.length ? tr`Không nạp được bản vẽ tham chiếu:\n${failed(refs).join('\n')}` : '', lost.length ? tr`Không tìm thấy ảnh:\n${lostImages(lost).join('\n')}` : '', fonts && tr`Thiếu phông chữ:\n${fonts}`, gaps && tr`Trường dùng thuộc tính bản vẽ chưa có:\n${gaps}`].filter(Boolean).join('\n');
     } finally { wait(null); }
 }
 const REOPEN = 'vicad.reopen';
@@ -690,17 +727,21 @@ async function reopen() {
   try { l = JSON.parse(sessionStorage.getItem(REOPEN) ?? '[]'); sessionStorage.removeItem(REOPEN); } catch { /* không có gì để mở lại */ }
   if (hasDesktop) for (const p of l) { const name = p.split(/[\\/]/).at(-1)!; try { await openFile({ name, path: p, dwg: isDwg(name), read: () => readPath(p) }); } catch (e) { log(tr`Không mở được ${name}: ${errText(e)}`, true); } }
 }
+const samePath = (a: string, b: string) => { const k = (s: string) => s.replace(/\//g, '\\').toLowerCase(); return k(a) === k(b); };
 /** Ghi một bản vẽ ra DXF hoặc DWG, hiện thông báo chờ khi phải đổi định dạng. */
-async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup) {
-  try { return await saveFile(p => { doc.path = p; updateFields(doc, true); return writeDxf(doc); }, name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`) }); }
+async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup, sure?: (path: string) => Promise<boolean>) {
+  stash(); const t = tabs.find(t => t.doc === doc && !t.host), m = t && (t.view.tab ? t.view.tabs.get(0) : t.view);
+  if (m && view.w > 1 && view.h > 1) doc.eye = { c: pt((view.w / 2 - m.ox) / m.scale, (m.oy - view.h / 2) / m.scale), h: view.h / m.scale, k: view.w / view.h };
+  try { return await saveFile(p => { doc.path = p; updateFields(doc, true); return writeDxf(doc); }, name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`), sure }); }
   finally { wait(null); }
 }
 async function save(as = false): Promise<boolean> {
   if (host) { if (as) { busy(); return false; } return storeBlock(); }
   try {
-    const doc = h.doc, tab = cur, r = await write(doc, file.suggest ?? file.name, as ? undefined : file.target);
+    const doc = h.doc, tab = cur, orig = file.orig, sure = async (p: string) => !orig || !samePath(p, orig.path) || (await ask(tr('Ghi đè bản gốc?'), tr`${baseOf(p)} có phần HeronCAD không giữ được. Ghi đè sẽ mất hẳn:\n${orig.lost}`, [['over', tr('Vẫn ghi đè')], ['', tr('Chọn tên khác')]])) === 'over';
+    const r = await write(doc, file.suggest ?? file.name, as ? undefined : file.target, undefined, sure);
     if (!r) return false;
-    doc.markSaved(); autoClean(tab); tab.file = { name: r.name, target: r }; if (tab === cur) file = tab.file;
+    doc.markSaved(); autoClean(tab); tab.file = { name: r.name, target: r, ...(orig && !samePath(r.path ?? '', orig.path) && { orig }) }; if (tab === cur) file = tab.file;
     log(tr`Đã lưu ${r.name}${r.by ? tr` (DWG ${cfg.dwgVer}, nhờ ${r.by})` : ''}.`); refresh();
     return true;
   } catch (e) { log(tr`Không lưu được file: ${errText(e)}`, true); return false; }
@@ -902,7 +943,7 @@ async function dataCmd() {
     pick: async have => { let l: Picked[] = []; const bad: string[] = []; try { l = await pickFiles(); } catch (e) { bad.push(errText(e)); } const out = await dataFiles(l.filter(f => !f.path || !have.includes(f.path.toLowerCase())), bad); await tellBad(bad); return out; },
     load: async p => { const bad: string[] = [], out = await dataLoad(p, bad); await tellBad(bad); return out; },
     place: (g, s) => {
-      if (h.doc !== doc) return; const t = extractTab(g, s, h.mem.textH, doc.textStyle.name === 'Standard' ? undefined : doc.textStyle, had?.e.def.tab); h.sel.clear();
+      if (h.doc !== doc) return; const t = extractTab(g, s, h.mem.textH, doc.textStyle, had?.e.def.tab); h.sel.clear();
       if (had && doc.get(had.e.id)) { doc.run(() => doc.replace(had.e.id, withTab(had.e, t))); log(tr`Đã cập nhật bảng ${g.rows.length} hàng, ${g.cols.length} cột.`); h.prune(); refresh(); draw(true); return; }
       h.exec(h.find('TABLE')!, tableCmd(h, t)); refresh();
     }, log, done: () => input.focus(),
@@ -950,6 +991,8 @@ h.register([
     if (es.length) toClip(es, p);
   } },
   act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id)); refresh(); }), ['TB', 'TABLEDIT'], tr('Vẽ')),
+  act('DWGPROPS', tr('Thuộc tính bản vẽ...'), '', () => { if (!busy()) openProps(); }, [], tr('Tệp')),
+  act('FONTS', tr('Quản lý phông chữ...'), '', () => { if (!busy()) openFonts(); }, ['FONTMAP', 'FONTALT'], tr('Vẽ')),
   act('STYLE', tr('Kiểu chữ...'), '', () => { if (!busy()) textStyleDialog(h, () => { refresh(); draw(true); }); }, ['ST', 'DDSTYLE'], tr('Vẽ')),
   act('DIMSTYLE', tr('Kiểu kích thước...'), '', () => { if (!busy()) dimStyleDialog(h, () => { refresh(); draw(true); }); }, ['D', 'DST', 'DDIM', 'DIMSTY'], tr('Kích thước')),
   act('TABLESTYLE', tr('Kiểu bảng...'), '', () => tableStyleDialog(h), ['TS'], tr('Vẽ')),
@@ -1027,7 +1070,10 @@ h.register([
 
 // ---------- Menu, công cụ, trạng thái ----------
 function history(on: boolean) { if (!on) for (const d of $('log').children) d.classList.add('old'); prefs.hist = on; applyPrefs(); }
-function cmdLine(on: boolean) { prefs.cmd = on; ui(); input.focus(); if (!on) log(tr('Dòng lệnh chỉ hiện khi đang gõ hoặc đang chạy lệnh. Ctrl+9 để hiện lại luôn.')); }
+let toldCmd = false;
+/** Ẩn dòng lệnh thì đóng luôn lịch sử: nút tắt của nó nằm trên dòng lệnh. */
+function cmdLine(on: boolean) { if (!on && prefs.hist) history(false); prefs.cmd = on; ui(); input.focus(); if (!on && !toldCmd) { toldCmd = true; log(tr('Dòng lệnh chỉ hiện khi đang gõ hoặc đang chạy lệnh. Ctrl+9 để hiện lại luôn.')); } }
+stage.append(el('div', { id: 'log-bar' }, el('div', { id: 'split-l', className: 'split', role: 'separator', tabIndex: 0, ariaOrientation: 'horizontal', ariaLabel: tr('Đổi chiều cao lịch sử lệnh') }), el('button', { type: 'button', className: 'cmd-btn', title: `${tr('Đóng lịch sử lệnh')} (F2)`, ariaLabel: tr('Đóng lịch sử lệnh'), onclick: () => { history(false); input.focus(); } }, '×')));
 $('line').append(...([['TEXTSCR', 'up', tr('Lịch sử lệnh'), 'F2'], ['COMMANDLINE', 'chevron', tr('Ẩn dòng lệnh'), 'Ctrl+9']] as const).map(([n, i, l, k]) => { const b = el('button', { type: 'button', className: 'cmd-btn', title: `${l} (${k})`, ariaLabel: l, html: icon(i), onclick: () => { if (n === 'TEXTSCR') history(!prefs.hist); else cmdLine(!prefs.cmd); input.focus(); } }); b.dataset.cmd = n; return b; }));
 const closeMenus = () => { modeBox.hidden = onceBox.hidden = true; if (peek !== null) { peek = null; draw(); } };
 const openOsnap = () => osnapDialog(() => { set.osnap = osnap.on; status(); track(); draw(); input.focus(); });
@@ -1080,7 +1126,7 @@ $('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, rb.min, el('span', {
 $('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['library', tr('Thư viện')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
   const b = el('button', { type: 'button', title: tr`Hiện hoặc ẩn: ${l}`, onclick: () => { b.blur(); if (p === 'chat') go(h.find('AICHAT')!); else if (p === 'library') showLib(!paneOn(p)); else { setPane(p, !paneOn(p)); ui(); } } }, l); b.dataset.pane = p; return b;
 }));
-splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
+splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90); splitter('split-l', 'histH', 60, () => stage.clientHeight * 0.8);
 document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#modes, #once, #mode-btn')) closeMenus(); });
 for (const g of [tr('Vẽ'), tr('Hiệu chỉnh'), tr('Kích thước'), tr('Công cụ')]) $('tools').append(el('div', {}, el('h2', {}, g),
   ...by(g).map(c => { const b = el('button', { html: icon(c.name), title: `${c.label} (${c.aliases[0]})`, ariaLabel: c.label, onclick: () => { b.blur(); go(c); } }); b.dataset.cmd = c.name; return b; })));

@@ -4,16 +4,19 @@ import { baseOf } from '../core/refs';
 import { picture } from './images';
 import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, add, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
-import { PolyS, DimGeo, Entity, LINE_GAP, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
+import { PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
 import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
-import { Face, faceOf } from '../core/style';
+import { FONTS, Face, faceOf } from '../core/style';
+import { type Ink, setText } from '../core/glyphs';
+import { bars, layout } from '../core/mtext';
 import { isOn, type Doc, type Vp } from '../core/doc';
 import { Mat, transform } from '../core/ops';
 import { sheetOf, vpBox, vpLoop, vpSees } from '../core/vport';
 import { cssColor } from '../core/color';
+import type { Color } from '../core/entities';
 import type { Ghost } from '../core/runner';
 import { Look } from '../core/mesh';
 import { Gpu, Pen, Scene, newScene, theGpu } from './gpu';
@@ -45,7 +48,7 @@ const rgb = (css: string) => { let c = rgbs.get(css); if (!c) { mctx.fillStyle =
 const blends = new Map<string, string>();
 /** Pha a về phía b một phần k. */
 function blend(a: string, b: string, k: number): string { const key = `${a}${b}${k}`; let c = blends.get(key); if (!c) { const p = rgb(a), q = rgb(b); blends.set(key, (c = '#' + p.map((v, i) => Math.round((v + (q[i] - v) * k) * 255).toString(16).padStart(2, '0')).join(''))); } return c; }
-const scenes = new WeakMap<Doc, Map<number, Scene>>(), marks = new WeakMap<readonly Entity[], Scene>();
+let scenes = new WeakMap<Doc, Map<number, Scene>>(), marks = new WeakMap<readonly Entity[], Scene>(); FONTS.reset.push(() => { scenes = new WeakMap(); marks = new WeakMap(); });
 /** Cảnh của một danh sách không đổi; chọn hết thì dùng lại cảnh của cả bản vẽ. */
 function markScene(g: Gpu, es: readonly Entity[], doc?: Doc): Scene {
   const s = doc && scenes.get(doc)?.get(doc.space);
@@ -53,20 +56,17 @@ function markScene(g: Gpu, es: readonly Entity[], doc?: Doc): Scene {
   let m = marks.get(es); if (!m) marks.set(es, (m = newScene()));
   g.sync(m, es, 0); return m;
 }
-const caps = new Map<Face, number>();
+const caps = new Map<string, number>(), widths = new Map<string, Ink>(); FONTS.reset.push(() => { caps.clear(); widths.clear(); });
 // AutoCAD lấy chiều cao chữ hoa làm chiều cao chữ, tỷ lệ này mỗi font một khác
-metrics.cap = t => {
-  const f = faceOf(t);
-  let c = caps.get(f);
-  if (c === undefined) { mctx.font = cssFont(f, 1000); c = mctx.measureText('H').actualBoundingBoxAscent / 1000; if (!(c > 0.2)) c = 0.716; caps.set(f, c); }
+metrics.capOf = f => {
+  const k = `${f.css}${f.bold}${f.italic}`; let c = caps.get(k);
+  if (c === undefined) { mctx.font = cssFont(f, 1000); c = mctx.measureText('H').actualBoundingBoxAscent / 1000; if (!(c > 0.2)) c = 0.716; caps.set(k, c); }
   return c;
 };
-const widths = new Map<string, number>();
-metrics.width = (s, h, t) => {
-  const f = faceOf(t), key = `${f.css}${f.bold}${f.italic}${f.sx}\n${s}`;
-  let w = widths.get(key);
-  if (w === undefined) { if (widths.size > 20000) widths.clear(); const cap = metrics.cap(t); mctx.font = cssFont(f, 100); widths.set(key, (w = (mctx.measureText(s).width * f.sx) / (100 * cap))); }
-  return w * h;
+metrics.raw = (s, f) => {
+  const key = `${f.css}${f.bold}${f.italic}${f.sx}\n${s}`; let w = widths.get(key);
+  if (w === undefined) { if (widths.size > 20000) widths.clear(); const cap = metrics.capOf(f); mctx.font = cssFont(f, 100); const m = mctx.measureText(s); widths.set(key, (w = { w: (m.width * f.sx) / (100 * cap), top: m.actualBoundingBoxAscent / (100 * cap), low: Math.max(0, m.actualBoundingBoxDescent / (100 * cap)), lead: (-m.actualBoundingBoxLeft * f.sx) / (100 * cap), trail: ((m.width - m.actualBoundingBoxRight) * f.sx) / (100 * cap) })); }
+  return w;
 };
 
 /** Những ảnh nằm dưới cùng, theo phiên bản của bản vẽ. */
@@ -182,7 +182,8 @@ export class View {
     prims(e).forEach((p, i) => this.trace(c, p, !i));
     if ((e.type === 'poly' || e.type === 'spline') && e.closed) c.closePath();
   }
-  text(c: CanvasRenderingContext2D, t: TextS) {
+  /** tone: màu của đoạn chữ có màu riêng; không có thì vẽ cả khối bằng màu đang đặt. */
+  text(c: CanvasRenderingContext2D, t: TextS, tone?: (x: Color) => string) {
     const s = this.toS(t.p), px = t.h * this.scale;
     if (px < 1.5) { // chữ quá nhỏ: vẽ vạch thay thế
       const b = textBox(t);
@@ -190,19 +191,27 @@ export class View {
       return;
     }
     c.save(); c.translate(s.x, s.y); c.rotate(-t.rot);
-    const f = faceOf(t), sx = (t.wf ?? 1) * f.sx, skew = -Math.tan(((t.ob ?? 0) * Math.PI) / 180);
-    c.font = cssFont(f, px / metrics.cap(t)); c.textAlign = (['left', 'center', 'right'] as const)[t.ha]; c.textBaseline = 'alphabetic';
-    const top = textBox(t).y1 * this.scale;
-    t.s.split('\n').forEach((l, i) => { c.save(); c.translate(0, -top + px + i * px * LINE_GAP); c.transform(sx, 0, skew, 1, 0, 0); c.fillText(l, 0, 0); c.restore(); });
+    const k = this.scale, y1 = textBox(t).y1, own = c.fillStyle; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.setLineDash([]);
+    for (const l of layout(t)) for (const r of l.runs) {
+      const x = (l.x + r.x) * k, y = (l.y - y1) * k, z = r.h * k, lean = Math.tan((r.ob * Math.PI) / 180), word = setText(r.s, r.look); c.fillStyle = tone && r.color !== undefined ? tone(r.color) : own;
+      if (word.pen) { c.strokeStyle = c.fillStyle; c.beginPath(); }
+      for (const b of word.bits) {
+        const bx = x + b.x * z * r.wf;
+        if (b.g) for (const v of b.g.lines) { c.moveTo(bx + (v[0] * r.wf + v[1] * lean) * z, y - v[1] * z); for (let i = 2; i < v.length; i += 2) c.lineTo(bx + (v[i] * r.wf + v[i + 1] * lean) * z, y - v[i + 1] * z); }
+        else if (b.s!.trim()) { c.save(); c.translate(bx, y); c.transform(r.wf * b.face.sx, 0, -lean, 1, 0, 0); c.font = cssFont(b.face, z / metrics.capOf(b.face)); c.fillText(b.s!, 0, 0); c.restore(); }
+      }
+      if (word.pen) c.stroke();
+      for (const at of bars(r)) c.fillRect(x, y - at * z, r.w * k, Math.max(0.5, z * 0.06));
+    }
     c.restore();
   }
-  /** tone: màu của từng phần theo mã trong kiểu kích thước; không có thì vẽ một màu đang đặt. */
-  dim(c: CanvasRenderingContext2D, g: DimGeo, tone?: (n: number) => string) {
+  /** part: màu ghi trong chữ gõ. tone: màu của từng phần theo mã trong kiểu kích thước; không có thì vẽ một màu đang đặt. */
+  dim(c: CanvasRenderingContext2D, g: DimGeo, tone?: (n: number) => string, part?: (x: Color) => string) {
     const ink = (i: number) => { if (tone) c.strokeStyle = c.fillStyle = tone(g.clr[i]); }, segs = (v: [Pt, Pt][]) => { for (const [a, b] of v) this.trace(c, { k: 's', a, b }); };
     if (g.ne) { ink(1); c.beginPath(); segs(g.segs.slice(0, g.ne)); c.stroke(); }
     ink(0); c.beginPath(); segs(g.segs.slice(g.ne)); segs(g.deco); for (const a of g.arcs) this.trace(c, a); c.stroke();
     c.beginPath(); for (const t of g.tris) { t.forEach((p, i) => { const s = this.toS(p); if (i) c.lineTo(s.x, s.y); else c.moveTo(s.x, s.y); }); c.closePath(); } c.fill();
-    ink(2); this.text(c, g.text); for (const t of g.more) this.text(c, t);
+    ink(2); this.text(c, g.text, part); for (const t of g.more) this.text(c, t);
   }
   private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of e.loops) this.path(c, { type: 'poly', closed: true, v }); }
   hatch(c: CanvasRenderingContext2D, e: HatchS) {
@@ -298,7 +307,8 @@ export class View {
     let items: Entity[] = [];
     // Đối tượng nhỏ hơn một điểm ảnh chỉ còn là một chấm; mỗi điểm ảnh chấm một lần là đủ
     const W = Math.ceil(this.w) + 12, hit = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
-    const ink = (e: Look) => { const l = layers.get(e.layer) ?? doc.layers[0], css = cssColor(e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const ink = (e: Look) => { const css = cssColor(e.color === 0 ? 7 : e.color ?? (layers.get(e.cl ?? e.layer) ?? layers.get(e.layer) ?? doc.layers[0]).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
+    const look = (lt: string | undefined, tl: string | undefined, l: { ltype: string }) => (lt === 'BYBLOCK' ? 'CONTINUOUS' : lt ?? (layers.get(tl ?? '') ?? l).ltype);
     const tone = (e: Look) => { const css = ink(e); return View.fade > 0 && (layers.get(e.layer) ?? doc.layers[0]).locked ? blend(css, this.theme.bg, View.fade / 100) : css; };
     const take = (e: Entity, size: number) => {
       if (e.id === View.editing && e.type === 'text') return;
@@ -321,25 +331,25 @@ export class View {
       for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e); } }
       this.strokes(g, c, s, l => {
         if (!seen(l.layer) || (l.wipe && !(l.wipe === 'image' ? doc.imageFrame : doc.wipeFrame)) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
-        const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : (l.ltype === 'BYBLOCK' ? undefined : l.ltype) ?? y.ltype;
-        return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? y.lw) * kr, dash: this.dash(doc.ltypes[lt], dk).map(v => v * kr) };
+        const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : look(l.ltype, l.tl, y);
+        return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? (layers.get(l.wl ?? '') ?? y).lw) * kr, dash: this.dash(doc.ltypes[lt], dk * (l.lts ?? 1)).map(v => v * kr) };
       });
       for (const e of near) if (e.type !== 'hatch' && e.type !== 'wipe' && e.type !== 'image') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
     } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     const paint = (es: Entity[]) => { for (const e of es) {
       const l = layers.get(e.layer) ?? doc.layers[0];
-      const lt = (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? l.ltype, col = e.color || (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = pen(ownLw(e) ?? l.lw), k = `${col}|${lt}|${lw}|${l.locked}`;
+      const lt = look(e.ltype, e.tl, l), col = e.color === 0 ? 7 : e.color ?? (e.cl === undefined ? l : layers.get(e.cl) ?? l).color, lw = pen(ownLw(e) ?? (layers.get(e.wl ?? '') ?? l).lw), k = `${col}|${lt}|${lw}|${e.lts ?? 1}|${l.locked}`;
       if (k !== key) {
         flush(); key = k;
         c.strokeStyle = c.fillStyle = tone(e);
-        c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk));
+        c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk * (e.lts ?? 1)));
       }
-      if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e); }
+      if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
-      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined); } key = ''; }
+      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
         if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }

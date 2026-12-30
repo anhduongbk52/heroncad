@@ -5,6 +5,7 @@
  */
 import { imgFrame } from './image';
 import { refPath } from './refs';
+import { STD } from './dwgprops';
 import { Arm, LeadS, mkLead, retext, sizeLead } from './leader';
 import { tr } from './lang';
 import { evenWidth, isWide, wid } from './width';
@@ -53,7 +54,7 @@ const vs = (v: Vtx[]) => v.map(p => (p.b ? [...P(p), r6(p.b)] : P(p)));
 /** Tên loại dùng với bên ngoài. */
 const kindOf = (e: Entity) => (e.type === 'poly' ? 'polyline' : e.type === 'wipe' ? 'wipeout' : e.type);
 export function toJson(e: Entity, d?: Doc): J {
-  const o: J = { id: e.id, type: kindOf(e), layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
+  const o: J = { id: e.id, type: kindOf(e), layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(e.lts !== undefined && { ltscale: e.lts }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
   switch (e.type) {
     case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(curveLen(e)) };
     case 'circle': return { ...o, center: P(e.c), radius: r6(e.r) };
@@ -146,8 +147,8 @@ function propsOf(o: J, d: Doc, made: Set<string>, base?: Props): Props {
   const l = d.layer(layer);
   if (l.locked || !isOn(l)) bad(tr`Layer "${layer}" đang ${l.locked ? tr('khóa') : tr('ẩn')}.`);
   const color = o.color !== undefined ? colorOf(o.color) : base?.color, lt = o.ltype === undefined ? base?.ltype : o.ltype === null || o.ltype === 'bylayer' ? undefined : (LTYPES(d).find(k => k.toUpperCase() === strOf(o, 'ltype').toUpperCase()) ?? bad(tr`Không có kiểu nét "${o.ltype}". Đang có: ${LTYPES(d).join(', ')}.`));
-  const lw = o.lineweight === undefined ? base?.lw : o.lineweight === null || o.lineweight === 'bylayer' ? undefined : nearLw(numOf(o, 'lineweight') * 100);
-  return { layer, ...(color !== undefined && { color }), ...(lt !== undefined && { ltype: lt }), ...(lw !== undefined && { lw }) };
+  const lw = o.lineweight === undefined ? base?.lw : o.lineweight === null || o.lineweight === 'bylayer' ? undefined : nearLw(numOf(o, 'lineweight') * 100), lts = o.ltscale === undefined ? base?.lts : posOf(o, 'ltscale');
+  return { layer, ...(color !== undefined && { color }), ...(lt !== undefined && { ltype: lt }), ...(lw !== undefined && { lw }), ...(lts !== undefined && { lts }) };
 }
 
 function draw(c: Ctx, a: J) {
@@ -169,7 +170,7 @@ function update(c: Ctx, a: J) {
   const d = c.doc, l = Array.isArray(a.changes) && a.changes.length ? (a.changes as J[]) : bad(tr('"changes" phải là danh sách, mỗi phần tử có "id" và các trường cần đổi.')), { h } = runner(c), made = new Set<string>();
   once(d, () => l.forEach((o, i) => {
     try {
-      const [id] = idsOf({ ids: [o?.id] }, d), e = d.get(id)!, old = toJson(e), { id: _, layer, color, ltype, lineweight, ...geo } = o, keys = Object.keys(geo).filter(k => k !== 'type');
+      const [id] = idsOf({ ids: [o?.id] }, d), e = d.get(id)!, old = toJson(e), { id: _, layer, color, ltype, lineweight, ltscale, ...geo } = o, keys = Object.keys(geo).filter(k => k !== 'type');
       if (geo.type !== undefined && geo.type !== old.type) bad(tr('Không đổi được loại đối tượng. Hãy xóa rồi vẽ lại.'));
       const unknown = keys.filter(k => !(k in old) && !['text', 'scaleY', 'attributes'].includes(k) && !(e.type === 'poly' && k === 'width'));
       if (unknown.length) bad(tr`Trường không dùng được cho ${old.type}: ${unknown.join(', ')}.`);
@@ -185,7 +186,7 @@ function update(c: Ctx, a: J) {
         else s = fromJson({ ...old, ...geo, ...(e.type === 'insert' && has(geo, 'attributes') && { attributes: { ...(old.attributes as J), ...(geo.attributes as J) } }) }, d, h);
         d.replace(id, s!);
       }
-      if (layer !== undefined || color !== undefined || ltype !== undefined || lineweight !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }), ...(lineweight !== undefined && { lineweight }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw }); }
+      if (layer !== undefined || color !== undefined || ltype !== undefined || lineweight !== undefined || ltscale !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }), ...(lineweight !== undefined && { lineweight }), ...(ltscale !== undefined && { ltscale }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw, lts: p.lts }); }
     } catch (e) { bad(tr`changes[${i}]: ${(e as Error).message} Chưa đổi đối tượng nào.`); }
   }));
   return { changed: l.length, ...(made.size && { newLayers: [...made] }) };
@@ -259,7 +260,7 @@ function layer(c: Ctx, a: J) {
 const layersOf = (d: Doc) => { const n = new Map<string, number>(); for (const e of d.every()) n.set(e.layer, (n.get(e.layer) ?? 0) + 1); return d.layers.map(l => ({ name: l.name, color: l.color, ltype: l.ltype, ...(l.lw >= 0 && { lineweight: l.lw / 100 }), visible: l.visible, ...(l.frozen && { frozen: true }), locked: l.locked, entities: n.get(l.name) ?? 0, ...(l.name === d.current && { current: true }) })); };
 function info(c: Ctx) {
   const d = c.doc, b = boundsOf(d.visible());
-  return { space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.xref && { xref: refPath(x.xref, d.path), status: x.xref.state, ...(x.xref.overlay && { overlay: true }) }), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, textStyles: d.styles.map(s => s.name), dimStyle: d.dimCur().name, dimStyles: d.dimStyles.map(s => s.name), ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
+  return { ...((d.info.custom.length || STD.some(s => d.info[s[0]])) && { properties: { ...Object.fromEntries(STD.flatMap(([k]) => (d.info[k] ? [[k, d.info[k]]] : []))), ...(d.info.custom.length && { custom: Object.fromEntries(d.info.custom) }) } }), space: d.vp ? tr`mô hình, qua khung nhìn trên ${d.layout!.name}` : d.layout?.name ?? 'Model', layouts: d.layouts.map(l => ({ name: l.name, paper: paperName(l), size: [r6(l.w), r6(l.h)], viewports: d.viewports(l.id).map(v => ({ id: v.id, scale: scaleText(v.k * l.u) })), entities: d.list(l.id).length })), entities: d.list().length, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), layers: layersOf(d), blocks: d.blocks.map(x => ({ name: x.name, inserts: d.blockCount(x.name), ...(x.xref && { xref: refPath(x.xref, d.path), status: x.xref.state, ...(x.xref.overlay && { overlay: true }) }), ...(x.ents.some(e => e.type === 'text' && e.tag) && { attributes: x.ents.flatMap(e => (e.type === 'text' && e.tag ? [e.tag] : [])) }) })), ltypes: LTYPES(d), textStyle: d.textStyle.name, textStyles: d.styles.map(s => s.name), dimStyle: d.dimCur().name, dimStyles: d.dimStyles.map(s => s.name), ltscale: d.ltscale, units: tr('1 đơn vị = 1 mm; góc tính bằng độ, ngược chiều kim đồng hồ') };
 }
 function undo(c: Ctx, a: J) { const n = Math.min(50, Math.max(1, Math.round(numOf(a, 'steps', 1)))); let k = 0; while (k < n && c.doc.undo()) k++; return { undone: k }; }
 

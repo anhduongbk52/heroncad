@@ -74,7 +74,7 @@ describe('công thức của AutoCAD', () => {
   });
   it('trường nhiều dòng, có ngoặc nhọn, trong ô và chữ giữ nguyên qua DXF', () => {
     const d = new Doc(), fld = { t: 'a {b} \\ c\n\nd %<\\AcExpr (1+1)>%\ne', v: 'a {b} \\ c\n\nd 2\ne' }; d.add(tabIns(setCell(mk([['1', '2']]), 0, 0, { s: fld.v, fld }), pt(0, 0))); d.add({ type: 'text', p: pt(0, 0), h: 2, rot: 0, s: fld.v, ha: 0, va: 3, fld });
-    const r = readDxf(writeDxf(d)).doc, [t, e] = r.list(); expect((e as TextS).fld).toEqual(fld); expect(S(r, t.id)[0][0]).toBe(fld.v); expect(updateFields(r).changed).toBe(0);
+    const r = readDxf(writeDxf(d)).doc, [t, e] = r.list(); expect((e as TextS).fld).toMatchObject(fld); expect(S(r, t.id)[0][0]).toBe(fld.v); expect(updateFields(r).changed).toBe(0);
   });
   it('bảng xoay: hình trong file xoay sẵn như AutoCAD, đọc lại không xoay thêm; file cũ ghi hình chưa xoay vẫn đúng', () => {
     for (const a of [0.3, Math.PI / 2, Math.PI, -2]) {

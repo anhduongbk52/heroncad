@@ -3,7 +3,7 @@ import { tr } from './lang';
 import { ArcP, Pt, add, ang, cross, dist, dot, mid, mul, norm, polar, primAt, pt, same, sub, unit } from './geom';
 import { DimS, Shape, area, curveLen, dimArc, line, poly, prims } from './entities';
 import { G, askOpt, askPt, deg, isPt, num } from './ask';
-import { isPick, pickOne, round, straight } from './commands2';
+import { isPick, pickAs, pickOne, round, straight } from './commands2';
 import type { Cmd, Command, Runner } from './runner';
 
 const MODES: Record<string, string> = { D: tr('Khoảng cách'), R: tr('Bán kính'), A: tr('Góc'), AR: tr('Diện tích'), X: tr('Thoát') };
@@ -27,7 +27,7 @@ function between(h: Runner, c: Pt, a: Pt, b: Pt, note: (v: number) => string) {
   h.log(tr`Góc = ${angText(w)}${note(w)}`);
 }
 function* angle(h: Runner): G<void> {
-  const a = yield* pickOne(h, tr('Chọn cung, đường tròn hoặc đường thẳng, Enter để chỉ đỉnh góc'), { opts: { V: tr('Đỉnh và hai điểm') } });
+  const a = yield* pickAs(h, tr('Chọn cung, đường tròn hoặc đường thẳng, Enter để chỉ đỉnh góc'), a => round(a.e, a.p) ?? straight(a), '', { opts: { V: tr('Đỉnh và hai điểm') } });
   if (!isPick(a)) {
     const c = yield* askPt(tr('Đỉnh góc'));
     if (!isPt(c)) return;
@@ -49,9 +49,9 @@ function* angle(h: Runner): G<void> {
     h.log(tr`Góc ở tâm = ${angText(Math.abs(g.sw))}, bán kính = ${num(g.r)}, chiều dài cung = ${num(Math.abs(g.sw) * g.r)}`);
     return;
   }
-  const l = straight(a), b = yield* pickOne(h, tr('Chọn đường thẳng thứ hai'));
+  const l = straight(a), b = yield* pickAs(h, tr('Chọn đường thẳng thứ hai'), straight, '');
   if (!isPick(b)) return;
-  const m = straight(b), d1 = unit(sub(l.b, l.a)), d2 = unit(sub(m.b, m.a)), k = cross(d1, d2);
+  const m = b.v, d1 = unit(sub(l.b, l.a)), d2 = unit(sub(m.b, m.a)), k = cross(d1, d2);
   if (Math.abs(k) < 1e-9) { h.log(tr`Hai đường song song, góc = 0°, cách nhau ${num(Math.abs(cross(d1, sub(m.a, l.a))))}`); h.show = null; return; }
   const c = add(l.a, mul(d1, cross(sub(m.a, l.a), d2) / k));
   // Lấy phía của mỗi đường mà người dùng đã bấm
@@ -67,10 +67,9 @@ function* distance(h: Runner): G<void> {
   h.log(tr`Khoảng cách = ${num(dist(a, b))}, ΔX = ${num(b.x - a.x)}, ΔY = ${num(b.y - a.y)}, góc = ${num(norm(ang(sub(b, a))) / deg)}°`);
 }
 function* radius(h: Runner): G<void> {
-  const a = yield* pickOne(h, tr('Chọn cung hoặc đường tròn'));
+  const a = yield* pickAs(h, tr('Chọn cung hoặc đường tròn'), a => round(a.e, a.p), tr('Đối tượng không phải cung hay đường tròn.'));
   if (!isPick(a)) return;
-  const o = round(a.e, a.p);
-  if (!o) { h.log(tr('Đối tượng không phải cung hay đường tròn.'), true); return; }
+  const o = a.v;
   const u = same(a.p, o.c) ? pt(1, 0) : unit(sub(a.p, o.c)), p = add(o.c, mul(u, o.r));
   h.show = px => [dim(px, { kind: 'radius', p1: o.c, p2: p, p3: add(p, mul(u, 30 * px)) })];
   h.log(tr`Bán kính = ${num(o.r)}, đường kính = ${num(o.r * 2)}`);

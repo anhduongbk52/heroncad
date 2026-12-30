@@ -2,7 +2,7 @@
 import { tr } from './lang';
 import { Pt, add, dist, pt, same, sub } from './geom';
 import { Entity, bbox } from './entities';
-import { G, askNum, askPt, isPt, select } from './ask';
+import { G, askPt, isPt, select, askDist } from './ask';
 import { isPick, pickOne } from './commands2';
 import { LeadS, addTip, dropTip, landEnd, leadPath, mkLead, slideLead } from './leader';
 import * as O from './ops';
@@ -38,7 +38,7 @@ function* cMleader(h: Runner): Cmd {
     if (q.opt !== 'O') { m.leadLand = q.opt === 'L'; continue; }
     const o = yield* pickOption(h);
     if (o === 'S') m.leadCurve = !m.leadCurve; else if (o === 'A') m.leadBare = !m.leadBare;
-    else if (o === 'H') { const v = (yield* askNum(tr('Chiều cao chữ và mũi tên'), h.dimH, v => v > 0))!; h.setDim({ txt: v / (h.dim.scale || 1) }); }
+    else if (o === 'H') { const v = (yield* askDist(h, tr('Chiều cao chữ và mũi tên'), h.dimH, v => v > 0))!; h.setDim({ txt: v / (h.dim.scale || 1) }); }
   }
   const from = a, order = (q: Pt) => (m.leadLand ? [q, from] : [from, q]);
   const q = yield* askPt(m.leadLand ? tr('Điểm đặt mũi tên') : tr('Điểm đặt đoạn ngang'), { base: from, preview: q => (same(q, from) ? [] : [make(h, order(q))]) });

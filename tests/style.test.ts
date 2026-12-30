@@ -19,7 +19,7 @@ const src = L(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1032', 9, '$TEXTST
   0, 'DIMENSION', 8, 0, 3, 'KT', 70, 0, 10, 0, 20, -10, 13, 0, 23, 0, 14, 50, 24, 0, 0, 'ENDSEC', 0, 'EOF', '');
 it('giữ kiểu chữ, font riêng của MTEXT và kiểu chưa dùng', () => {
   const a = readDxf(src), b = readDxf(writeDxf(a.doc));
-  expect(a.converted).toEqual({ 'MTEXT nhiều font → một font': 1 }); expect(b.converted).toEqual({}); expect(b.skipped).toEqual({});
+  expect(a.converted).toEqual({}); expect(b.converted).toEqual({}); expect(b.skipped).toEqual({});
   expect(b.doc.styles).toEqual(a.doc.styles); expect(b.doc.textStyle.name).toBe('Ghi chú'); expect(b.doc.styles.map(s => s.font)).toEqual(['txt', 'tcvn.ttf', 'romans.shx']);
   const t = (d: Doc) => d.list().filter(e => e.type === 'text') as unknown as TextS[], [x, y, z] = t(b.doc);
   expect(t(b.doc).map(e => [e.st?.name, e.wf, e.ob, e.ff])).toEqual(t(a.doc).map(e => [e.st?.name, e.wf, e.ob, e.ff]));

@@ -3,7 +3,7 @@ import { tr } from './lang';
 import { Pt, TAU, add, ang, bulgePrim, cross, dist, intersect, mid, mul, norm, perp, polar, primAt, primLen, primNearest, pt, same, sub, unit } from './geom';
 import { DimS, Entity, PolyS, Shape, TextS, Vtx, area, curveLen, edges, isClosed, line, metrics, nearest, poly, prims, styled } from './entities';
 import * as O from './ops';
-import { G, askNum, askOpt, askPt, circle, isPt, num, others, rect, select, strip, swap } from './ask';
+import { G, askNum, askOpt, askPt, circle, isPt, num, others, rect, select, strip, swap, askDist } from './ask';
 import { atLength, isPick, pickOne, round } from './commands2';
 import { fieldsOf, tableCmd, updateFields } from './table';
 import { generated } from './clip';
@@ -30,7 +30,7 @@ function* cNumber(h: Runner): Cmd {
     if (!isPt(a)) {
       if (!('opt' in a)) continue;
       if (a.opt === 'L') bal.lead = !bal.lead; else if (a.opt === 'C') bal.ring = !bal.ring;
-      else if (a.opt === 'H') h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), z, v => v > 0))!;
+      else if (a.opt === 'H') h.mem.textH = (yield* askDist(h, tr('Chiều cao chữ'), z, v => v > 0))!;
       else if (a.opt === 'B') bal.step = (yield* askNum(tr('Bước nhảy'), bal.step, v => Number.isInteger(v) && v !== 0))!;
       else if (a.opt === 'P') bal.pre = ((yield* askText(tr('Tiền tố, để trống nếu không dùng'), '')) ?? '').trim();
       else { const l = done.pop()!; h.doc.remove(l.ids); bal.next = l.n; }
@@ -57,7 +57,7 @@ function* cBreakLine(h: Runner): Cmd {
     const q = yield* askPt(tr`Điểm đầu (cỡ ký hiệu ${num(z())})`, { opts: { S: tr('Cỡ ký hiệu') } });
     if (!q) return;
     if (isPt(q)) { a = q; break; }
-    breakSize = (yield* askNum(tr('Cỡ ký hiệu'), z(), v => v > 0))!;
+    breakSize = (yield* askDist(h, tr('Cỡ ký hiệu'), z(), v => v > 0))!;
   }
   const b = yield* askPt(tr('Điểm cuối'), { base: a, preview: q => (same(a, q) ? [] : [breakLine(a, q, z())]) });
   if (isPt(b) && !same(a, b)) { if (dist(a, b) <= z()) throw new O.OpError(tr('Hai điểm quá gần so với cỡ ký hiệu. Dùng S để giảm cỡ.')); h.doc.add(breakLine(a, b, z())); }
@@ -82,7 +82,7 @@ export function textAlong(e: Shape, q: Pt, s: string, h: number, st: ReturnType<
 function* cTextAlong(h: Runner): Cmd {
   const s = (yield* askFree(tr('Nội dung chữ')))?.trim();
   if (!s) return;
-  h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0))!;
+  h.mem.textH = (yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0))!;
   const mk = (e: Shape, p: Pt) => textAlong(e, p, s, h.mem.textH, styled(h.doc.textStyle));
   const a = yield* pickOne(h, tr('Chọn đường, bấm chỗ đặt giữa chữ (phía trên hoặc phía dưới đường)'), { preview: (id, p) => { try { return mk(h.doc.get(id)!, p); } catch { return []; } } });
   if (isPick(a)) mk(a.e as Shape, a.p).forEach(t => h.doc.add(t));
@@ -147,14 +147,14 @@ function* cGap(h: Runner): Cmd {
   for (;;) {
     const a = yield* pickOne(h, tr`Bấm giữa khe hở trên đường (rộng ${num(gapW)}), Enter để kết thúc`, { opts: { W: tr('Bề rộng') }, preview: (id, p) => { try { return cut(h.doc.get(id)!, p); } catch { return []; } } });
     if (!a) return;
-    if (!isPick(a)) { gapW = (yield* askNum(tr('Bề rộng khe hở'), gapW, v => v > 0))!; continue; }
+    if (!isPick(a)) { gapW = (yield* askDist(h, tr('Bề rộng khe hở'), gapW, v => v > 0))!; continue; }
     try { swap(h, a.e, cut(a.e as Shape, a.p)); } catch (x) { if (!(x instanceof O.OpError)) throw x; h.log(x.message, true); }
   }
 }
 function* cBox(h: Runner): Cmd {
   const es = yield* select(h), b = O.boundsOf(es as Shape[]);
   if (!b) return;
-  const m = (yield* askNum(tr('Khoảng hở quanh đối tượng'), 0, v => v >= 0))!;
+  const m = (yield* askDist(h, tr('Khoảng hở quanh đối tượng'), 0, v => v >= 0))!;
   h.doc.add(rect(pt(b.x0 - m, b.y0 - m), pt(b.x1 + m, b.y1 + m)));
   h.log(tr`Kích thước bao ${num(b.x1 - b.x0)} × ${num(b.y1 - b.y0)}.`);
 }

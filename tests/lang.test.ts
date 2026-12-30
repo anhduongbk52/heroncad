@@ -26,7 +26,7 @@ function scan(dir: string, skip: RegExp) {
   }
   return out;
 }
-const web = [...scan('src/core', /^(en|lang)\.ts$/), ...scan('src/ui', /^$/)], main = scan('electron', /^lang\.cjs$/), mainEn: Record<string, string> = JSON.parse(readFileSync('electron/en.json', 'utf8'));
+const web = [...scan('src/core', /^(en|lang|vn)\.ts$/), ...scan('src/ui', /^$/)], main = scan('electron', /^lang\.cjs$/), mainEn: Record<string, string> = JSON.parse(readFileSync('electron/en.json', 'utf8'));
 it('mọi câu tiếng Việt đều qua tr() và có bản tiếng Anh', () => {
   const both = 'Language / Ngôn ngữ';
   expect([...web, ...main].filter(s => !s.wrapped && s.key !== both).map(s => `${s.at} ${s.key}`)).toEqual([]);

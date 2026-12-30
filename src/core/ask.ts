@@ -1,7 +1,8 @@
 /** Các câu hỏi và tiện ích dùng chung cho lệnh. */
 import { tr } from './lang';
-import { Pt, overlap, pt } from './geom';
-import { CircleS, Entity, Shape, bbox, poly } from './entities';
+import { Pt, ang, len, norm, overlap, pt, sub } from './geom';
+import { CircleS, Entity, Shape, bbox, hitDist, poly } from './entities';
+import { expand } from './blocks';
 import * as O from './ops';
 import type { Ans, Ghost, Req, Runner } from './runner';
 
@@ -22,6 +23,37 @@ export function* askNum(msg: string, def?: number, ok: (n: number) => boolean = 
     if ('num' in a && ok(a.num)) return a.num;
   }
 }
+/** Đã bấm điểm a: hỏi điểm thứ hai rồi trả về đoạn đo được, null nếu bỏ. Tọa độ @ sau đó vẫn tính từ last. */
+export function* span(h: Runner, a: Pt, last: Pt): G<Pt | null> {
+  const b = yield { kind: 'point', msg: tr('Điểm thứ hai'), base: a, preview: q => [{ type: 'line', a, b: q }] };
+  h.last = last; return b && 'pt' in b ? sub(b.pt, a) : null;
+}
+function* measured(h: Runner, msg: string, def: number | undefined, ok: (n: number) => boolean, of: (d: Pt) => number): G<number | null> {
+  for (;;) {
+    const last = h.last, a = yield { kind: 'point', msg, num: true, def: def === undefined ? undefined : num(def) };
+    if (!a) return def ?? null;
+    let n: number; if ('num' in a) n = a.num; else if ('pt' in a) { const d = yield* span(h, a.pt, last); if (!d) continue; n = of(d); } else continue;
+    if (ok(n)) return n; h.log(tr`Giá trị "${num(n)}" không hợp lệ.`, true);
+  }
+}
+/** Hỏi chiều dài kèm tùy chọn: trả về số (gõ hoặc đo bằng hai điểm), tùy chọn, hoặc null khi Enter. */
+export function* lenOr(h: Runner, msg: string, def: number, opts?: Record<string, string>): G<{ num: number } | { opt: string } | null> {
+  for (;;) {
+    const last = h.last, a = yield { kind: 'point', msg, num: true, def: num(def), opts }; if (!a) return null;
+    if ('num' in a || 'opt' in a) return a; if (!('pt' in a)) continue;
+    const d = yield* span(h, a.pt, last); if (d) return { num: len(d) };
+  }
+}
+/** Hỏi chiều dài: gõ số, hoặc bấm hai điểm để đo; Enter lấy mặc định. */
+export const askDist = (h: Runner, msg: string, def?: number, ok: (n: number) => boolean = () => true) => measured(h, msg, def, ok, len);
+/** Như askAng khi đã có điểm gốc: bấm một điểm, góc tính từ gốc đó. */
+export function* askTurn(h: Runner, msg: string, o: Pt, def: number): G<number | null> {
+  const last = h.last, a = yield { kind: 'point', msg, num: true, turn: true, def: num(def), base: o, preview: q => [{ type: 'line', a: o, b: q }] };
+  if (!a) return def; if ('num' in a) return a.num; if (!('pt' in a)) return null;
+  h.last = last; const d = sub(a.pt, o); return len(d) > 1e-9 ? norm(ang(d)) / deg : def;
+}
+/** Hỏi góc theo độ: gõ số, hoặc bấm hai điểm để lấy hướng; Enter lấy mặc định. */
+export const askAng = (h: Runner, msg: string, def?: number, ok: (n: number) => boolean = () => true) => measured(h, msg, def, ok, d => norm(ang(d)) / deg);
 export function* askOpt(msg: string, opts: Record<string, string>, def: string): G<string> {
   const a = yield { kind: 'value', msg, opts, def };
   return a && 'opt' in a ? a.opt : def;
@@ -34,7 +66,7 @@ export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
 export const rect = (a: Pt, b: Pt) => poly([a, pt(b.x, a.y), b, pt(a.x, b.y)], true);
 export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length > 400 ? [{ type: 'ghost', es, m }] : es.map(e => O.transform(e as Shape, m)));
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
-export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw });
+export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */
 export function swap(h: Runner, e: Entity, parts: Shape[]) {
   if (!parts.length) return h.doc.remove(e.id);
@@ -50,3 +82,11 @@ export const num = (v: number) => String(Number(v.toFixed(4)));
 /** Như askText nhưng là nội dung tự do, có dấu cách. */
 export function* askFree(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def, free: true }; return a && 'text' in a ? a.text.trim() : null; }
 export function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; }
+/** Đối tượng con của khối nằm sát q nhất, đã mang màu và nét nhìn thấy. */
+export function nested(h: Runner, e: Entity, q: Pt): Entity {
+  if (e.type !== 'insert') return e;
+  let best: Entity | null = null, bd = Infinity;
+  for (const c of expand(e)) { const d = hitDist(c, q) + (c.type === 'hatch' ? 1e-6 : 0); if (d < bd) { bd = d; best = c; } }
+  if (!best) return e;
+  return h.doc.fixed(best);
+}

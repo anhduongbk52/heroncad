@@ -16,7 +16,7 @@ npm test       # kiểm thử
 ## Thao tác
 
 - Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy. Chuột phải tương đương Enter, đang chọn đối tượng thì mở menu nhanh.
-- Dòng lệnh chỉ chiếm một hàng. Thông báo hiện đè lên đáy vùng vẽ rồi mờ đi sau vài giây; F2 mở cả lịch sử. Ctrl+9 ẩn dòng lệnh, khi đó nó chỉ hiện lúc đang gõ hoặc đang chạy lệnh.
+- Dòng lệnh chỉ chiếm một hàng. Thông báo hiện đè lên đáy vùng vẽ rồi mờ đi sau vài giây; F2 mở cả lịch sử (kéo mép trên để đổi chiều cao, bấm × để đóng). Ctrl+9 ẩn dòng lệnh và đóng lịch sử, khi đó nó chỉ hiện lúc đang gõ hoặc đang chạy lệnh.
 - Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách.
 - Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
@@ -31,7 +31,12 @@ npm test       # kiểm thử
 - `MA` chép layer, màu, kiểu nét, bề dày nét, kiểu chữ, kích thước, mẫu gạch: chọn đối tượng mẫu rồi bấm hoặc quét các đối tượng đích, đổi ngay; `S` để chọn phần được chép.
 - `G` (GROUP) gộp nhóm, có hoặc không đặt tên: bấm một đối tượng là chọn cả nhóm, chép nhóm thì thành nhóm mới. `UNGROUP`, `GROUPEDIT`, Ctrl+H (bật tắt chọn cả nhóm) như AutoCAD; nhóm được giữ khi lưu DXF, DWG.
 - `HIDE`, `ISOLATE` ẩn tạm đối tượng, `UNISOLATE` hiện lại; đối tượng ẩn vẫn được lưu đủ.
-- Kéo nút nắm trên chữ kích thước, hoặc dùng DIMTEDIT, để dời chữ.
+- Kéo nút nắm trên chữ kích thước, hoặc dùng DIMTEDIT, để dời chữ. Các lệnh kích thước và đo nhận cả nét nằm trong khối, khối lồng nhau và bản vẽ tham chiếu.
+- Chỗ nào lệnh hỏi chiều dài hoặc góc (RECTANG, OFFSET, FILLET, chiều cao chữ...) thì gõ số hoặc bấm hai điểm để đo.
+- Đa tuyến có điểm nắm ở đỉnh và ở giữa mỗi cạnh: kéo cạnh thẳng để dời cạnh, kéo cạnh cong để đổi độ cong. Hatch cũng vậy, thêm điểm tròn ở tâm để dời cả vùng.
+- Chọn đối tượng: bấm vào nó hoặc kéo khung quét, có thể bắt đầu ngay trên một đối tượng. Quét trái sang phải lấy những gì nằm trọn bên trong, phải sang trái lấy mọi thứ khung chạm tới. Đang quét vẫn thu phóng và dời hình được. Giữ Shift để bỏ bớt, hoặc gõ `R` (bỏ), `A` (thêm).
+- `S` (STRETCH) nhận nhiều khung quét cắt: đỉnh nằm trong khung nào cũng dời, đối tượng bấm riêng hoặc nằm trọn trong khung bao thì dời nguyên cái.
+- Mỗi đối tượng có tỷ lệ kiểu nét riêng, nhân với LTSCALE: đặt trong bảng Thuộc tính hoặc bằng CHPROP. CELTSCALE đặt cho đối tượng vẽ mới.
 - Con trỏ đổi theo bước của lệnh: hỏi điểm thì chỉ có dấu thập, chọn đối tượng thì chỉ có ô vuông, kèm ký hiệu của lệnh (cọ của `MA`, dấu xóa của `E`...).
 - Khi bắt điểm hoặc dò góc, dấu thập vẫn theo chuột; điểm sẽ lấy hiện bằng ký hiệu bắt và hình xem trước. Chỉ bắt lưới (F9) làm dấu thập nhảy theo mắt lưới.
 - Mỗi bản vẽ là một thẻ dưới Ribbon: Ctrl+N thêm bản mới, Ctrl+O mở một hoặc nhiều file, Ctrl+Tab chuyển thẻ, Ctrl+F4 đóng. Lệnh đang dở được giữ khi chuyển sang thẻ khác.
@@ -54,7 +59,7 @@ npm test       # kiểm thử
 | Khối | B (tạo), I (chèn), ATT (ô thuộc tính), ED (sửa giá trị), X (phân rã), BE (sửa khối, mọi chỗ chèn đổi theo; BS lưu, BC đóng; bấm đúp vào khối cũng được), BURST (phá khối, thuộc tính thành chữ), ATTSYNC, RENAME (đổi tên) |
 | Thư viện và chi tiết | BLOCKSPALETTE (THUVIEN, ADCENTER, ADC), BLOCKSPALETTECLOSE, PARTS (chi tiết tiêu chuẩn); `-INSERT` và `-BLOCK` dùng trên dòng lệnh |
 | Tham chiếu | XREF (XR, bảng quản lý), XATTACH (XA, gắn DWG/DXF; có tham chiếu lồng nhau và overlay), IMAGEATTACH (IAT, gắn ảnh), IMAGECLIP (ICL, cắt ảnh), IMAGEADJUST (IAD), IMAGEFRAME, BASE; `-XREF` và `-IMAGE` dùng trên dòng lệnh |
-| File | AUDIT (tìm và sửa lỗi), RECOVER (mở phần còn đọc được của file hỏng thành bản vẽ mới, không đụng file gốc), ETRANSMIT (một file ZIP gồm bản vẽ, tham chiếu, ảnh, font; đường dẫn tương đối; kê file thiếu) |
+| File | AUDIT (tìm và sửa lỗi), RECOVER (mở phần còn đọc được của file hỏng thành bản vẽ mới, không đụng file gốc), ETRANSMIT (một file ZIP gồm bản vẽ, tham chiếu, ảnh, font (cả font đã thêm); đường dẫn tương đối; kê file thiếu) |
 | Sao chép | CO (`A`: nhiều bản cách đều), NCOPY (chép nét nằm trong khối), Ctrl+C, COPYBASE (Ctrl+Shift+C, có điểm gốc), Ctrl+V, PASTEBLOCK (Ctrl+Shift+V, dán thành khối), PASTEORIG (đúng tọa độ cũ). Dán được sang cửa sổ HeronCAD khác |
 | Hiệu chỉnh | M, CO, RO, MI, SC, S, TR và EX (T: chọn biên, F: đường quét, C: khung quét, U: lùi), O (E: xóa gốc, L: layer, M: nhiều lần), F và CHA (T: không cắt cạnh, M: nhiều góc, Shift: góc nhọn), AR (R chữ nhật, PA theo đường, PO tròn), BR (điểm chọn là điểm ngắt thứ nhất), J, X, E, ED, LEN, AL, MA, PE, OVERKILL, HE (sửa gạch), DR (thứ tự trên dưới), G (gộp nhóm), REVERSE (đảo chiều), BLEND (nối cong trơn), BREAKATPOINT, EXTRIM (cắt mọi thứ ở một phía), MOCORO, CHPROP, SETBYLAYER, OOPS, HATCHTOBACK, TEXTTOFRONT; chữ: TJUST, TXT2MTXT, TORIENT, TEXTFIT, TCOUNT, TCIRCLE |
 | Ghép hình | UNI (hợp), SU (trừ), IN (phần chung), XOR (bỏ phần chung). Vòng nằm trong thành lỗ; lệnh báo diện tích kết quả |
@@ -135,11 +140,13 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 - WIPEOUT: chỉ có cạnh thẳng; vùng che đảo (che mọi thứ ở phía ngoài) bị bỏ qua và có báo.
 - Bộ thiết lập layer: màu 24 bit chỉ HeronCAD đọc lại đúng, phần mềm khác thấy màu gần nhất trong 255 màu chuẩn. Chưa lưu thiết lập riêng của từng khung nhìn.
 - Chưa có: đường dẫn có nội dung là khối (chỉ giữ nét, bỏ ký hiệu).
-- Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX hiện trên màn hình và bản in bằng font thay thế có độ rộng gần đúng.
+- Đọc được DXF dạng chữ và nhị phân; luôn ghi dạng chữ. Kiểu chữ và font của bản gốc được giữ khi lưu; font SHX (kể cả bigfont) được vẽ, in và xuất bằng đúng nét của nó. Font được tìm trong số font bạn đã thêm, cạnh bản vẽ, rồi thư mục Fonts của AutoCAD và Windows; font thiếu được báo khi mở, lệnh FONTS để thêm file font hoặc chọn font thay. Font thay không làm đổi tên font trong file. Chữ dùng font VNI, TCVN3 vẫn đọc được khi thiếu font. Chữ viết dọc đang vẽ thành ngang.
 - Spline và elip: chưa nối bằng JOIN, chưa kéo dài bằng EXTEND; dùng PE để đổi thành đa tuyến trước.
 - Gạch mặt cắt không tự cập nhật khi sửa đường biên. Dùng HE để đổi mẫu, tỷ lệ, góc.
+- MTEXT giữ phông, cỡ, độ rộng, độ nghiêng, màu và gạch chân của từng đoạn chữ; mã gốc được lưu lại nguyên vẹn nếu bạn không sửa chữ. Sửa nội dung, đổi phông hoặc kiểu chữ thì cả khối về một định dạng. Chữ tự ngắt dòng theo bề rộng khung; chưa theo tab và thụt lề ghi trong đoạn, phân số xếp chồng hiện dạng 1/2; mỗi ô bảng chỉ có một định dạng. Chữ gõ của kích thước và chữ có trường cũng giữ định dạng.
 - Bảng (TB) là đối tượng TABLE như AutoCAD: gộp ô, kiểu bảng (TS), căn 9 vị trí, màu, viền, công thức `=Sum(C3:C5)*2`, trường trong ô. Sửa trong hộp thoại (nhấn đúp vào bảng), kéo điểm nắm để đổi bề rộng cột. Bảng bị lật hoặc co giãn lệch được ghi thành khối. Bảng `BANG_n` của bản cũ vẫn sửa được và được đổi thành TABLE.
-- Trường (FIELD): ngày, tên file, tên layout, người dùng, thuộc tính đối tượng (diện tích, chiều dài, bán kính...), công thức. Tự tính lại khi mở, lưu, in và RE; riêng ngày giờ chỉ đổi khi dùng UPDATEFIELD. Trường loại khác (Sheet Set, LISP, thông tin in) giữ chữ đang có và ghi lại nguyên vẹn.
+- Trường (FIELD): ngày, tên file, tên layout, người dùng, thuộc tính đối tượng (diện tích, chiều dài, bán kính...), thuộc tính bản vẽ, công thức. Tự tính lại khi mở, lưu, in và RE; riêng ngày giờ chỉ đổi khi dùng UPDATEFIELD. Thuộc tính bản vẽ (DWGPROPS: tiêu đề, tác giả, ghi chú và thuộc tính riêng) được đọc, lưu và dùng trong trường, kể cả trường trong khối; `-DWGPROPS` đặt một thuộc tính từ dòng lệnh hoặc file lệnh. Khi mở, HeronCAD kê các trường trỏ tới thuộc tính không có và giữ nguyên chữ. Trường loại khác (Sheet Set, LISP, thông tin in) giữ chữ đang có và ghi lại nguyên vẹn.
+- Đối tượng dán từ chương trình khác (OLE, ví dụ logo từ Paint) được giữ nguyên khi lưu, cả trong khối; dời, đổi cỡ, xóa được. Ảnh bitmap hiện đúng hình, loại khác hiện khung. Khung luôn nằm ngang và không sửa được nội dung bên trong.
 - FILLET/CHAMFER chỉ áp dụng cho đoạn thẳng và cạnh thẳng của đa tuyến.
 
 ## Đóng góp

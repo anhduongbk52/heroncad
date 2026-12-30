@@ -6,7 +6,7 @@ import { Prim, Pt, TAU, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, int
 import { Entity, PolyS, Shape, Vtx, area, bbox, curveLen, edges, isClosed, line, nearest, poly, prims, uTol } from './entities';
 import { wid, widAt } from './width';
 import * as O from './ops';
-import { G, askNum, askOpt, askPt, clone, deg, isPt, moved, num, rect, select, strip, swap } from './ask';
+import { G, askNum, askOpt, askPt, clone, deg, isPt, moved, num, rect, select, strip, swap, lenOr } from './ask';
 import { atLength, isPick, pickOne } from './commands2';
 import { flatten, inside } from './hatch';
 import { buildRegions, regionAt } from './region';
@@ -186,7 +186,7 @@ function* cMoveRotate(h: Runner): Cmd {
 function* cScaleText(h: Runner): Cmd {
   const es = (yield* select(h, tr('Chọn các chữ, Enter để tiếp tục'))).filter(e => e.type === 'text' || (e.type === 'leader' && e.text));
   if (!es.length) throw new O.OpError(tr('Chưa chọn chữ nào.'));
-  const a = yield { kind: 'value', msg: tr`Chiều cao mới cho ${es.length} chữ`, num: true, def: num(h.mem.textH), opts: { M: tr('Theo chữ mẫu'), S: tr('Theo hệ số') } };
+  const a = yield* lenOr(h, tr`Chiều cao mới cho ${es.length} chữ`, h.mem.textH, { M: tr('Theo chữ mẫu'), S: tr('Theo hệ số') });
   let f = (_: number) => h.mem.textH;
   if (a && 'num' in a) { if (a.num <= 0) throw new O.OpError(tr('Chiều cao phải lớn hơn 0.')); const v = a.num; f = () => v; }
   else if (a && 'opt' in a && a.opt === 'S') { const k = yield* askNum(tr('Hệ số'), 1, v => v > 0); f = v => v * k!; }

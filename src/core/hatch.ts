@@ -2,7 +2,7 @@
 import { tr } from './lang';
 import { bare } from './width';
 import { Pt, TAU, add, dot, mul, perp, polar, primAt, pt, boxOf, Box, inBox } from './geom';
-import type { HatchS, Vtx } from './entities';
+import type { Entity, HatchS, Vtx } from './entities';
 import { bulgePrim } from './geom';
 
 /** Một họ nét song song: góc a (rad), điểm gốc p, bước dời d giữa hai nét, dash như kiểu nét (âm = trống). */
@@ -29,6 +29,14 @@ export function restyle(e: HatchS, pattern: string, scale: number, angle: number
   if (PATTERNS[pattern]) return { ...e, pattern, scale, angle, lines: patternLines(pattern, scale, angle) };
   const k = scale / e.scale, t = angle - e.angle;
   return { ...e, pattern, scale, angle, lines: e.lines.map(l => ({ a: l.a + t, p: spin(mul(l.p, k), t), d: spin(mul(l.d, k), t), dash: l.dash.map(v => v * k) })) };
+}
+const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'sp']);
+const sameForm = (a: Entity, b: Entity) => { if (a === b) return true; const k = (e: Entity) => JSON.stringify(Object.entries(e).filter(([n, v]) => !LOOK.has(n) && v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1))); return a.type === b.type && a.type !== 'insert' && k(a) === k(b); };
+/** Đường bao của từng vòng khi liên kết còn đúng; null khi gạch hoặc đường bao đã sửa, hoặc không có liên kết. */
+export function boundOf(e: HatchS, get: (id: number) => Entity | undefined): Entity[][] | null {
+  const b = e.bond; if (!b || b.loops !== e.loops) return null;
+  const out: Entity[][] = []; for (let i = 0; i < b.ids.length; i++) { const l: Entity[] = []; for (let j = 0; j < b.ids[i].length; j++) { const x = get(b.ids[i][j]); if (!x || !sameForm(x, b.es[i][j])) return null; l.push(x); } out.push(l); }
+  return out;
 }
 export const mkHatch = (loops: Vtx[][], pattern: string, scale: number, angle: number): HatchS => ({ type: 'hatch', loops: loops.map(bare), pattern, scale, angle, lines: patternLines(pattern, scale, angle) });
 

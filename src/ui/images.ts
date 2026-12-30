@@ -11,20 +11,22 @@ export const onPicture = (f: () => void) => { changed = f; };
 const key = (f: string) => f.toLowerCase(), extOf = (f: string) => ({ png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', bmp: 'image/bmp', gif: 'image/gif', webp: 'image/webp' })[/[^.]*$/.exec(f)![0].toLowerCase()] ?? 'application/octet-stream';
 /** Đọc kích cỡ để gắn ảnh mới. */
 export async function measure(file: string) { const b = new Uint8Array(await refRead(file)), s = imgSize(b); return s && s.w * s.h <= MOST ? s : null; }
-async function read(file: string, p: Pic) {
+/** Dữ liệu của ảnh: ảnh dán nằm ngay trong bản vẽ, ảnh khác đọc từ file. */
+const load = async (d: ImgDef): Promise<BlobPart> => (d.ole?.bmp ? d.ole.bmp as Uint8Array<ArrayBuffer> : refRead(d.file!));
+async function read(d: ImgDef, p: Pic) {
   try {
-    const data = await refRead(file), b = new Uint8Array(data), s = imgSize(b); if (!s) throw new Error('format'); if (s.w * s.h > MOST) throw new Error('size');
+    const file = d.file!, data = await load(d), b = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer), s = imgSize(b); if (!s) throw new Error('format'); if (s.w * s.h > MOST) throw new Error('size');
     // AutoCAD không xoay ảnh theo thẻ EXIF; trình duyệt thì có, nên làm mờ thẻ đó đi
     if (b[0] === 0xff && b[1] === 0xd8) for (let i = 2; i + 10 < b.length && b[i] === 0xff && b[i + 1] !== 0xda; i += 2 + b[i + 2] * 256 + b[i + 3]) if (b[i + 1] === 0xe1 && b[i + 4] === 0x45 && b[i + 5] === 0x78) b[i + 4] = 0x58;
     const blob = new Blob([data], { type: extOf(file) }), k = Math.min(1, SIDE / Math.max(s.w, s.h));
-    p.bytes = data.byteLength; p.bmp = await createImageBitmap(blob, { imageOrientation: 'none', ...(k < 1 && { resizeWidth: Math.max(1, Math.round(s.w * k)), resizeHeight: Math.max(1, Math.round(s.h * k)), resizeQuality: 'medium' as const }) });
+    p.bytes = b.byteLength; p.bmp = await createImageBitmap(blob, { imageOrientation: 'none', ...(k < 1 && { resizeWidth: Math.max(1, Math.round(s.w * k)), resizeHeight: Math.max(1, Math.round(s.h * k)), resizeQuality: 'medium' as const }) });
   } catch (e) { p.why = (e as Error).message; }
   changed();
 }
 /** Hình để vẽ; chưa có thì bắt đầu nạp và vẽ lại khi xong. Mỗi lúc chỉ giải nén một ảnh cho khỏi hết bộ nhớ. */
 export function picture(d: ImgDef): Pic | null {
   if (!d.file || d.state !== 'ok') return null; const k = key(d.file); let p = cache.get(k);
-  if (!p) { const n: Pic = p = {}, f = d.file; cache.set(k, n); chain = chain.then(() => (cache.get(k) === n ? read(f, n) : undefined)); }
+  if (!p) { const n: Pic = p = {}; cache.set(k, n); chain = chain.then(() => (cache.get(k) === n ? read(d, n) : undefined)); }
   return p;
 }
 /** Đợi các ảnh nạp xong. */
@@ -40,7 +42,7 @@ export async function preparePlot(defs: ImgDef[], full: boolean) {
   for (const d of defs) {
     const p = d.file && cache.get(key(d.file)); if (!p || !p.bmp) continue; const type = /\.jpe?g$/i.test(d.file!) ? 'image/jpeg' : 'image/png';
     p.small ??= await shrink(p.bmp, 900, type);
-    if (full) p.full ??= p.bytes! < 24e6 && !/\.jpe?g$/i.test(d.file!) ? await url(new Blob([await refRead(d.file!)], { type: extOf(d.file!) })) : await shrink(p.bmp, SIDE, type);
+    if (full) p.full ??= p.bytes! < 24e6 && !/\.jpe?g$/i.test(d.file!) ? await url(new Blob([await load(d)], { type: extOf(d.file!) })) : await shrink(p.bmp, SIDE, type);
   }
 }
 /** Xong việc in: bỏ bản lớn cho nhẹ bộ nhớ. */

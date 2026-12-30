@@ -1,6 +1,7 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
 import { ImgDef, imgKey } from './image';
 import { tr } from './lang';
+import { type DwgProps, NO_PROPS } from './dwgprops';
 import { DimS, Entity, InsertS, Props, Shape, Color, bbox, ownLw, styled } from './entities';
 import type { Box, Pt } from './geom';
 import { STANDARD, TextStyle } from './style';
@@ -33,7 +34,7 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt }
+interface State { /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -42,7 +43,7 @@ interface Space { list: Entity[] | null; ix: Index | null }
 export type Vp = Entity & ViewportS;
 
 /** Thiết lập hiện hành, không nằm trong hoàn tác. */
-const NOW = ['tab', 'vp', 'color', 'ltype', 'lw', 'textStyle', 'tabStyle', 'dimStyle', 'dimOver'] as const;
+const NOW = ['tab', 'vp', 'color', 'ltype', 'lw', 'lts', 'textStyle', 'tabStyle', 'dimStyle', 'dimOver'] as const;
 
 export class Doc {
   private ents = new Map<number, Entity>();
@@ -52,11 +53,17 @@ export class Doc {
   private nextLayout = 2;
   /** Tab đang mở: 0 là mô hình, còn lại là id layout. vp: khung nhìn đang làm việc bên trong. */
   tab = 0; vp = 0;
+  /** Phần mô hình đang xem lúc lưu: tâm, chiều cao, tỷ lệ ngang trên đứng. Không nằm trong hoàn tác. */
+  eye?: { c: Pt; h: number; k: number };
   private uses: { of: Entity[]; n: Map<string, number> } | null = null;
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, imageFrame: 1, layerFor: { dim: '', hatch: '' }, base: pt(0, 0) };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, imageFrame: 1, layerFor: { dim: '', hatch: '' }, base: pt(0, 0), info: NO_PROPS };
+  get info() { return this.st.info; }
+  setInfo(info: DwgProps) { this.setState({ info }); }
+  /** Biến HEADER mà HeronCAD không dùng tới, giữ để ghi lại. */
+  vars: Record<string, [number, string][]> = {};
   /** Đơn vị bản vẽ theo mã INSUNITS; 4 là mm. */
   units = 4;
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
@@ -81,11 +88,13 @@ export class Doc {
   tabStyle = 'Standard';
   /** Đường dẫn file, cho trường Filename. */
   path = '';
-  env(): FldEnv { return { get: id => this.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model' }; }
+  env(): FldEnv { return { get: id => this.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model', props: this.info }; }
   /** Màu, kiểu nét, bề dày nét hiện hành; undefined = ByLayer. */
   color?: Color;
   ltype?: string;
   lw?: number;
+  /** CELTSCALE; undefined = 1. */
+  lts?: number;
   /** Số bước hoàn tác giữ lại; file lệnh tạm bỏ giới hạn để gộp được cả lượt chạy. */
   limit = 300;
   private undos: Tx[] = [];
@@ -118,9 +127,9 @@ export class Doc {
   setImageFrame(imageFrame: 0 | 1 | 2) { this.setState({ imageFrame }); }
   /** Đối tượng có khung ẩn (vùng che, ảnh) thì không chọn hay bắt điểm được. */
   framed(e: Shape) { return e.type === 'wipe' ? !!this.wipeFrame : e.type === 'image' ? !!this.imageFrame : true; }
-  /** Các ảnh bản vẽ đang dùng, kể cả trong khối; refs: tính cả ảnh của bản vẽ tham chiếu. */
+  /** Các ảnh bản vẽ đang dùng, kể cả trong khối; refs: tính cả ảnh của bản vẽ tham chiếu và ảnh dán (OLE), là các hình cần nạp để vẽ. */
   images(refs = false): ImgDef[] {
-    const m = new Map<string, ImgDef>(), done = new Set<BlockDef>(), see = (e: Entity) => { if (e.type === 'image' && !m.has(imgKey(e.def))) m.set(imgKey(e.def), e.def); else if (refs && e.type === 'insert') into(e.def); }, into = (b: BlockDef) => { if (done.has(b)) return; done.add(b); b.ents.forEach(see); };
+    const m = new Map<string, ImgDef>(), done = new Set<BlockDef>(), see = (e: Entity) => { if (e.type === 'image' && e.def.ole && !refs) return; if (e.type === 'image' && !m.has(imgKey(e.def))) m.set(imgKey(e.def), e.def); else if (refs && e.type === 'insert') into(e.def); }, into = (b: BlockDef) => { if (done.has(b)) return; done.add(b); b.ents.forEach(see); };
     this.every().forEach(see); for (const b of this.blocks) if (refs || !b.xref) into(b); return [...m.values()];
   }
   imageCount(d: ImgDef) { const k = imgKey(d); return this.every().filter(e => e.type === 'image' && imgKey(e.def) === k).length; }
@@ -158,6 +167,9 @@ export class Doc {
   get space() { return this.vp ? 0 : this.tab; }
   /** Đổi tab hoặc vào, ra khung nhìn. */
   go(tab: number, vp = 0) { this.tab = this.st.layouts.some(l => l.id === tab) ? tab : 0; this.vp = 0; const e = vp && this.tab ? this.ents.get(vp) : undefined; if (e?.type === 'viewport' && e.sp === this.tab) this.vp = vp; }
+  /** Phông vừa đổi: đo lại khung bao của mọi chữ. */
+  refit() { for (const s of this.spaces.values()) { s.list = this.list0(s); s.ix = null; } this.version++; }
+  private list0(s: Space) { return s.list ?? (s.ix ? s.ix.es.filter((e): e is Entity => !!e) : null); }
   private sp(k: number): Space { let s = this.spaces.get(k); if (!s) this.spaces.set(k, (s = { list: null, ix: null })); return s; }
   /** Mọi đối tượng của bản vẽ, ở mô hình lẫn các layout. */
   every(): Entity[] { return (this.cache ??= [...this.ents.values()].sort((a, b) => a.id - b.id)); }
@@ -248,10 +260,13 @@ export class Doc {
     for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if ((on.get(e.layer) ?? true) && !this.hidden.has(e.id)) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
   }
   near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
-  colorOf(e: Props): Color { return e.color || this.layer(e.cl ?? e.layer).color; }
-  ltypeOf(e: Props): string { return (e.ltype === 'BYBLOCK' ? undefined : e.ltype) ?? this.layer(e.layer).ltype; }
+  /** Đối tượng lấy ra khỏi khối: màu và nét đang theo layer của lần chèn thành giá trị riêng. */
+  fixed(e: Entity): Entity { const { cl, tl, wl, ...r } = e; return { ...r, ...(cl && cl !== r.layer && { color: this.layer(cl).color }), ...(tl && { ltype: this.layer(tl).ltype }), ...(wl && { lw: this.layer(wl).lw }) } as Entity; }
+  /** ByBlock ngoài khối: màu 7, nét liền, bề dày mặc định, như AutoCAD. */
+  colorOf(e: Props): Color { return e.color === 0 ? 7 : e.color ?? this.layer(e.cl ?? e.layer).color; }
+  ltypeOf(e: Props): string { return e.ltype === 'BYBLOCK' ? 'CONTINUOUS' : e.ltype ?? this.layer(e.tl ?? e.layer).ltype; }
 
-  lwOf(e: Props): number { return ownLw(e) ?? this.layer(e.layer).lw; }
+  lwOf(e: Props): number { return ownLw(e) ?? this.layer(e.wl ?? e.layer).lw; }
 
   begin() { this.tx ??= { log: [], ents: new Map(), state: [this.st, this.st], rev: ++this.revs }; }
   commit() {
@@ -302,7 +317,7 @@ export class Doc {
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
   fork(): Doc {
     const d = new Doc();
-    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units;
+    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units; d.vars = this.vars;
     d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
@@ -378,10 +393,12 @@ export class Doc {
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
       const id = this.nextId++;
       const props: Props = { layer: p?.layer ?? this.home(s) };
-      const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw;
+      const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw, lts = p ? p.lts : this.lts;
       if (color !== undefined) props.color = color;
       if (ltype !== undefined) props.ltype = ltype;
       if (lw !== undefined) props.lw = lw;
+      if (lts !== undefined && lts !== 1) props.lts = lts;
+      if (p?.tra !== undefined) props.tra = p.tra;
       const e = { ...this.lens(s), ...props, id } as Entity, k = this.space;
       if (k) e.sp = k; else if ('sp' in e) delete e.sp;
       this.put(id, e);
@@ -397,6 +414,8 @@ export class Doc {
     if (o.color !== undefined) e.color = o.color; else delete e.color;
     if (o.ltype !== undefined) e.ltype = o.ltype; else delete e.ltype;
     if (o.lw !== undefined) e.lw = o.lw; else delete e.lw;
+    if (o.lts !== undefined) e.lts = o.lts; else delete e.lts;
+    if (o.tra !== undefined) e.tra = o.tra; else delete e.tra;
     this.run(() => this.put(id, e));
   }
   setProps(ids: Iterable<number>, p: Partial<Props>) {
@@ -408,6 +427,8 @@ export class Doc {
         if (e.color === undefined) delete e.color;
         if (e.ltype === undefined) delete e.ltype;
         if (e.lw === undefined) delete e.lw;
+        if (e.lts === undefined || e.lts === 1) delete e.lts;
+        if (e.tra === undefined) delete e.tra;
         this.put(id, e);
       }
     });

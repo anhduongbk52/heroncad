@@ -23,7 +23,7 @@ export function setDimStyles(d: Doc, list: DimStyle[], from: Map<DimStyle, DimSt
       // Kiểu con vừa thêm hoặc bỏ cho loại kích thước này cũng phải có tác dụng
       const ds = list.find(s => s.name === `${top}$${CHILD[e.kind]}`) ?? list.find(s => s.name === top) ?? e.ds;
       if (ds === e.ds) return e;
-      n++; return { ...redress(e, ds, true), id: e.id, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && { lw: e.lw }), ...(e.sp && { sp: e.sp }), ...(e.cl && { cl: e.cl }) } as Entity;
+      n++; return { ...redress(e, ds, true), id: e.id, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && { lw: e.lw }), ...(e.lts !== undefined && { lts: e.lts }), ...(e.tra !== undefined && { tra: e.tra }), ...(e.sp && { sp: e.sp }), ...(e.cl && { cl: e.cl }), ...(e.tl && { tl: e.tl }), ...(e.wl && { wl: e.wl }) } as Entity;
     });
   });
   return n;

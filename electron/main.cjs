@@ -100,7 +100,8 @@ async function dxfToDwg(text, ver, count) {
 }
 require('./publish.cjs')({ winOf });
 require('./library.cjs')({ winOf, dxfOf: f => dwgToDxf(f) });
-require('./transmit.cjs')({ allowed, granted: refs.granted, toDwg: dxfToDwg });
+const addedFonts = require('./fonts.cjs')({ winOf, open: f => picked.has(f) || allowed.has(f) || refs.granted(f) });
+require('./transmit.cjs')({ allowed, granted: refs.granted, toDwg: dxfToDwg, findFont: addedFonts.find });
 /** Hỏi nơi lưu; loại file theo đuôi của tên gợi ý. */
 ipcMain.handle('save-path', async (e, name) => {
   const dwg = { name: tr('Bản vẽ DWG'), extensions: ['dwg'] }, r = await dialog.showSaveDialog(winOf(e), { filters: /\.zip$/i.test(name) ? [{ name: 'ZIP', extensions: ['zip'] }] : isDwg(name) ? [dwg, ...filters()] : [...filters(), dwg], defaultPath: name });

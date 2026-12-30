@@ -56,7 +56,7 @@ describe('hiệu chỉnh', () => {
     const h = run('L', '0,0', '0,5', '', 'M', 'sel:1', 'D', '10,0'); expect(xs(h)).toEqual([10]); h.go('M', '5,0', ''); expect(xs(h)).toEqual([15]);
     h.sel.clear(); h.go('CO', 'sel:1', '0,0', '10,0', '20,0', 'U', '30,0', ''); expect(xs(h)).toEqual([15, 25, 45]); h.undo(); expect(xs(h)).toEqual([15]); h.redo(); expect(xs(h)).toEqual([15, 25, 45]); h.undo();
     h.sel.clear(); h.go('CO', 'P', '', 'O', '0,0', '1,0'); expect(h.active).toBeNull(); expect(xs(h)).toEqual([15, 16]); h.sel.clear(); h.go('E', 'L', ''); expect(xs(h)).toEqual([15]);
-    h.go('S', '14,-1', '16,2', 'D', '3,0'); expect(xs(h)).toEqual([18]); expect(h.of<LineS>('line')[0].b.x).toBe(15); expect(h.errs).toEqual([]);
+    h.sel.clear(); h.go('S', 'C', '14,-1', '16,2', '', 'D', '3,0'); expect(xs(h)).toEqual([18]); expect(h.of<LineS>('line')[0].b.x).toBe(15); expect(h.errs).toEqual([]);
   });
   it('OFFSET: xóa gốc, layer hiện hành, nhiều lần, lùi', () => {
     const h = run('L', '0,0', '10,0', ''); h.go('O', '2', 'p:1:5,0', 'M', '5,9', '5,9', '5,9', 'U', '', ''); expect(h.of<LineS>('line').map(l => l.a.y)).toEqual([0, 2, 4]);

@@ -2,25 +2,15 @@
 import { isDep } from './refs';
 import { tr } from './lang';
 import { Pt, add, dot, mul, polar, pt, sub, unit, same } from './geom';
-import { DimS, Entity, HatchS, Shape, hitDist } from './entities';
+import { DimS, Entity, HatchS, Shape } from './entities';
 import * as O from './ops';
-import { G, askNum, askOpt, askPt, deg, isPt, num, select, strip } from './ask';
-import { expand } from './blocks';
+import { G, askNum, askOpt, askPt, deg, isPt, num, select, strip, askAng, nested } from './ask';
 import { PATTERNS, hatchSegs, restyle } from './hatch';
 import type { Cmd, Command, Runner } from './runner';
 
 const askText = function* (msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; };
 
 // ---------- NCOPY ----------
-/** Đối tượng con của khối nằm sát q nhất, đã mang màu và nét nhìn thấy. */
-function nested(h: Runner, e: Entity, q: Pt): Entity {
-  if (e.type !== 'insert') return e;
-  let best: Entity | null = null, bd = Infinity;
-  for (const c of expand(e)) { const d = hitDist(c, q) + (c.type === 'hatch' ? 1e-6 : 0); if (d < bd) { bd = d; best = c; } }
-  if (!best) return e;
-  const { cl, ...r } = best;
-  return { ...r, ...(cl && cl !== r.layer && { color: h.doc.layer(cl).color }) } as Entity;
-}
 /** Nét lấy từ bản vẽ tham chiếu: layer, kiểu nét TEN|X không đứng riêng được nên thành TEN$0$X, như AutoCAD. */
 function free(h: Runner, p: ReturnType<typeof strip>): typeof p {
   const own = (n: string) => n.replace(/\|/g, '$0$$'), lt = (n: string) => { const t = own(n).toUpperCase(); if (t !== n) h.doc.ltypes[t] ??= h.doc.ltypes[n] ?? []; return t; };
@@ -60,7 +50,7 @@ function* cHatchEdit(h: Runner): Cmd {
     if (k === 'Q') return;
     if (k === 'P') { const ks = Object.keys(PATTERNS), i = +(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(Math.max(0, ks.indexOf(e.pattern)) + 1))) - 1; set(x => restyle(x, ks[i], x.pattern === 'SOLID' ? h.mem.hScale : x.scale, x.angle)); }
     else if (k === 'C') { const v = yield* askNum(tr('Tỷ lệ mẫu'), Number(num(e.scale)), v => v > 0); if (v) set(x => restyle(x, x.pattern, v, x.angle)); }
-    else { const v = yield* askNum(tr('Góc thêm (độ)'), Number(num(e.angle / deg))); if (v !== null) set(x => restyle(x, x.pattern, x.scale, v * deg)); }
+    else { const v = yield* askAng(h, tr('Góc thêm (độ)'), Number(num(e.angle / deg))); if (v !== null) set(x => restyle(x, x.pattern, x.scale, v * deg)); }
   }
 }
 function* cDrawOrder(h: Runner): Cmd {
