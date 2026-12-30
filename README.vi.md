@@ -8,7 +8,7 @@ Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD
 
 Cho Windows 10, 11 (64-bit): tải `HeronCAD-Setup-….exe` ở trang [Releases](https://github.com/anhduongbk52/heroncad/releases) rồi chạy. Không cần quyền quản trị hay Node.js. Gỡ trong Settings → Apps của Windows; thiết lập và bản tự lưu được giữ lại.
 
-Bộ cài chưa có chữ ký số nên Windows có thể hiện "Windows protected your PC". Chỉ tiếp tục (**More info → Run anyway**) khi file được tải từ đúng trang trên.
+Bộ cài chưa có chữ ký số nên Windows có thể hiện "Windows protected your PC". Chỉ tiếp tục (**More info → Run anyway**) khi file được tải từ đúng trang trên. Xem [Code signing policy](CODE_SIGNING.md#chính-sách-ký-số) (chính sách ký số và quyền riêng tư).
 
 ## Chạy từ mã nguồn
 

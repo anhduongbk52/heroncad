@@ -197,7 +197,7 @@ async function htmlToPdf(html, out) {
 }
 
 function openWindow() {
-  const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs') } });
+  const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), spellcheck: false } });
   const wc = win.webContents.id; win.on('closed', () => closeStates.delete(wc));
   win.webContents.on('will-prevent-unload', ev => {
     const { dirty, blocks } = closeStates.get(wc) ?? { dirty: true, blocks: [] }, names = blocks.map(b => `"${b}"`).join(', '); closeStates.delete(wc);
@@ -224,6 +224,7 @@ else {
   app.on('second-instance', openWindow);
   app.whenReady().then(() => {
     // Trang chỉ cần danh sách font; máy ảnh, micro, vị trí, thông báo... đều từ chối
+    session.defaultSession.setSpellCheckerLanguages([]); session.defaultSession.setSpellCheckerEnabled(false); // không ô nào dùng, mà Chromium tự tải từ điển của ngôn ngữ máy từ mạng
     session.defaultSession.setPermissionRequestHandler((_, p, done) => done(p === 'local-fonts')); session.defaultSession.setPermissionCheckHandler((_, p) => p === 'local-fonts');
     Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); require('./chat.cjs')({ owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); });
 }

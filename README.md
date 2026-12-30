@@ -8,7 +8,7 @@
 
 Windows 10 or 11 (64-bit): download `HeronCAD-Setup-….exe` from [Releases](https://github.com/anhduongbk52/heroncad/releases) and run it. No administrator rights or Node.js needed. Uninstall from Windows Settings → Apps; your settings and autosaves are kept.
 
-The installer is not code-signed yet, so Windows may show "Windows protected your PC". Continue (**More info → Run anyway**) only if you downloaded the file from the page above.
+The installer is not code-signed yet, so Windows may show "Windows protected your PC". Continue (**More info → Run anyway**) only if you downloaded the file from the page above. See the [Code signing policy](CODE_SIGNING.md), which also covers privacy.
 
 ## Run from source
 

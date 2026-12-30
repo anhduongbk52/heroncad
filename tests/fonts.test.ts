@@ -96,7 +96,7 @@ it('reads TrueType family names in the main process', async () => {
     const f = join(dir, 'a.ttf'); writeFileSync(f, Buffer.concat([b, head, name])); expect(await readNames(f)).toEqual({ families: [n], bold: true, italic: false });
     writeFileSync(f, Buffer.concat([b, head]).fill(255, 12)); expect(await readNames(f)).toBeNull();
   } finally { rmSync(dir, { recursive: true, force: true }); }
-});
+}, 120000); // lần đầu trên máy sạch, require('electron') tải cả Electron về
 
 it('căn lề phông nét theo mép nét như AutoCAD', () => {
   add('le.shx', shapes({ 32: [2, 0x40], 72: [2, 0x10, 1, UP, 2, DOWN, 0x30] })); // trống trước 1, sau 3, rộng 4

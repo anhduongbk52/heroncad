@@ -1,6 +1,6 @@
 {
   "name": "heroncad",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "2D CAD for technical drawing with AutoCAD-style commands",
   "private": true,
   "license": "GPL-3.0-or-later",
@@ -26,6 +26,7 @@
     "appId": "io.github.anhduongbk52.heroncad",
     "productName": "HeronCAD",
     "copyright": "GPL-3.0-or-later",
+    "publish": null,
     "directories": {
       "output": "release"
     },
@@ -45,6 +46,7 @@
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "packElevateHelper": false,
       "allowToChangeInstallationDirectory": true,
       "installerLanguages": [
         "en_US",
