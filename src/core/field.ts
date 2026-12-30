@@ -6,7 +6,11 @@ import { Entity, Shape, area, curveLen, dimValue } from './entities';
 /** t: mẫu có mã trường, v: chữ hiện ra ở lần tính gần nhất. Chữ bị sửa tay khác v thì trường không còn hiệu lực, như AutoCAD. raw: dữ liệu riêng của trường lạ, giữ để ghi lại. */
 export interface Fld { t: string; v: string; raw?: Record<string, [number, string][]> }
 export const fldOf = (e: { s: string; fld?: Fld }): Fld | undefined => (e.fld && e.fld.v === e.s ? e.fld : undefined);
-export interface FldEnv { get: (id: number) => Entity | undefined; file: string; user: string; now: Date; tab: string; /** Giá trị ô của bảng đang tính. */ cell?: (r: number, c: number) => { n: number | null; s: string } | null }
+export interface FldEnv { get: (id: number) => Entity | undefined; file: string; user: string; now: Date; tab: string; /** Giá trị ô của bảng đang tính. */ cell?: (r: number, c: number) => CellVal | null; /** Giá trị ô của bảng id. undefined: id không phải bảng. */ other?: (id: number, r: number, c: number) => CellVal | null | undefined }
+/** Số (chưa làm tròn nếu biết) và chữ đang hiện của một ô. */
+export interface CellVal { n: number | null; s: string; /** Số nguyên theo cách hiểu của AutoCAD: không có số lẻ nào tham gia. */ int?: boolean }
+/** Kết quả một biểu thức. */
+export interface Res { v: number; int: boolean }
 /** Máy đang chạy: tên người dùng, số lẻ mặc định, đồng hồ. */
 export const HOST = { user: '', prec: 4, now: () => new Date() };
 /** Kết quả khi biểu thức sai hoặc đối tượng không còn. */
@@ -36,7 +40,8 @@ export function split(code: string): { ev: string; body: string; fmt: string } |
 }
 
 // ---------- Định dạng ----------
-const cased = (s: string, k: number) => (k === 1 ? s.toLocaleUpperCase(locale) : k === 2 ? s.toLocaleLowerCase(locale) : k === 3 ? s.slice(0, 1).toLocaleUpperCase(locale) + s.slice(1).toLocaleLowerCase(locale) : k === 4 ? s.toLocaleLowerCase(locale).replace(/(^|[\s_.-])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase(locale)) : s);
+/** Kiểu 3 và 4 chỉ viết hoa chữ đầu, các chữ hoa khác để nguyên như AutoCAD. */
+const cased = (s: string, k: number) => (k === 1 ? s.toLocaleUpperCase(locale) : k === 2 ? s.toLocaleLowerCase(locale) : k === 3 ? s.slice(0, 1).toLocaleUpperCase(locale) + s.slice(1) : k === 4 ? s.replace(/(^|[\s_.-])(\p{L})/gu, (_, a, b) => a + b.toLocaleUpperCase(locale)) : s);
 const flag = (f: string, k: string) => { const m = new RegExp(`%${k}(\\d+)`).exec(f); return m ? +m[1] : null; };
 /** Số theo mã định dạng của AutoCAD; null nếu kiểu số không hỗ trợ (feet, phân số). */
 export function fmtNum(v: number, f: string): string | null {
@@ -44,6 +49,7 @@ export function fmtNum(v: number, f: string): string | null {
   const lu = flag(f, 'lu'), ct = flag(f, 'ct'), pr = flag(f, 'pr'), k = /%ct8\[([-\d.eE]+)\]/.exec(f);
   if ((lu !== null && ![1, 2, 6].includes(lu)) || (ct !== null && !k)) return null;
   if (k) v *= +k[1];
+  v *= 1 + 1e-13; // 235.35 lưu nhị phân hơi thấp hơn: vẫn làm tròn lên như AutoCAD
   let s = lu === 1 ? v.toExponential(pr ?? HOST.prec).toUpperCase().replace(/E([+-])(\d)$/, 'E$10$2') : v.toFixed(Math.min(15, pr ?? HOST.prec));
   if ((flag(f, 'zs') ?? 0) & 8) s = s.replace(/(\.\d*?)0+(?=E|$)/, '$1').replace(/\.(?=E|$)/, '');
   if (/^-0(\.0*)?$/.test(s)) s = s.slice(1);
@@ -116,52 +122,72 @@ function show(v: Val, f: string): string | null {
 // ---------- Biểu thức ----------
 export const colName = (c: number): string => (c < 26 ? '' : colName(Math.floor(c / 26) - 1)) + String.fromCharCode(65 + (c % 26));
 export const colOf = (s: string) => [...s.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+/** Phần chưa hỗ trợ: giữ chữ cũ. */
 class Unknown extends Error {}
-/** Tính biểu thức: + - * / ^, ngoặc, ô A1, Sum/Average/Count trên vùng A1:B3, và trường lồng bên trong. Trả null khi có phần không hỗ trợ. */
-export function calc(src: string, env: FldEnv): number | null {
+/** Công thức chắc chắn sai: ####. */
+class Wrong extends Error {}
+/** Tính biểu thức: + - * / ^, ngoặc, ô A1 hoặc $A$1, ô của bảng khác Table(%<\_ObjId 12>%).A1, Sum/Average/Count trên vùng A1:B3, và trường lồng bên trong. Trả null khi có phần không hiểu, NaN khi công thức sai. */
+export const calc = (src: string, env: FldEnv): number | null => calcRes(src, env)?.v ?? null;
+const whole = (s: string) => /^\s*[-+]?\d+\s*$/.test(s);
+export function calcRes(src: string, env: FldEnv): Res | null {
+  let int = true; const wrong: Res = { v: NaN, int: false };
   const T: string[] = [], nested: string[] = [];
   let t = pieces(src).map(p => (p.code ? `{${nested.push(p.s) - 1}}` : p.s)).join('');
-  while ((t = t.trimStart())) { const m = /^(\{\d+\}|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/^():,;])/.exec(t); if (!m) return NaN; T.push(m[0]); t = t.slice(m[0].length); }
+  if (/\?{4}|#{4}/.test(t)) return wrong; // ô được trỏ tới đã bị xóa
+  while ((t = t.trimStart())) { const m = /^(\{\d+\}|\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+|\$?[A-Za-z]{1,3}\$?\d+(?![\w$])|[A-Za-z_]\w*|[-+*/^():,;.])/.exec(t); if (!m) return null; T.push(m[0]); t = t.slice(m[0].length); }
   let i = 0;
-  const cell = (s: string) => { const m = /^([A-Za-z]{1,3})(\d+)$/.exec(s); return m ? { c: colOf(m[1]), r: +m[2] - 1 } : null; };
-  const at = (r: number, c: number) => { if (!env.cell) throw new Unknown(); const v = env.cell(r, c); if (!v) throw new RangeError(); return v; };
+  const cell = (s: string) => { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); return m ? { c: colOf(m[1]), r: +m[2] - 1 } : null; };
+  const at = (r: number, c: number, tab?: number) => { const v = tab === undefined ? env.cell?.(r, c) : env.other?.(tab, r, c); if (v === undefined) throw new Unknown(); if (!v) throw new Wrong(); return v; };
+  /** Đọc A1, A1:B3 hoặc Table(id).A1:B3 tại vị trí i; không phải tham chiếu ô thì không đọc gì. */
+  const ref = (): { tab?: number; a: { r: number; c: number }; b?: { r: number; c: number } } | null => {
+    let j = i, tab: number | undefined;
+    if (T[j]?.toLowerCase() === 'table' && T[j + 1] === '(') {
+      const k = /^\{(\d+)\}$/.exec(T[j + 2] ?? ''), id = k && /^\\_ObjId (-?\d+)$/.exec(nested[+k[1]].trim());
+      if (!id || T[j + 3] !== ')' || T[j + 4] !== '.') throw new Unknown();
+      tab = +id[1]; j += 5;
+    }
+    const a = cell(T[j] ?? ''); if (!a) { if (tab !== undefined) throw new Unknown(); return null; }
+    if (T[j + 1] !== ':') { i = j + 1; return { tab, a }; }
+    const b = cell(T[j + 2] ?? ''); if (!b) throw new Wrong(); i = j + 3; return { tab, a, b };
+  };
   const FN: Record<string, (v: number[]) => number> = { sum: v => v.reduce((a, b) => a + b, 0), average: v => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN), count: v => v.length };
   const M: Record<string, (x: number) => number> = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, round: Math.round, trunc: Math.trunc };
   const sum = (): number => { let v = term(); while (T[i] === '+' || T[i] === '-') v = T[i++] === '+' ? v + term() : v - term(); return v; };
-  const term = (): number => { let v = unary(); while (T[i] === '*' || T[i] === '/') v = T[i++] === '*' ? v * unary() : v / unary(); return v; };
+  const term = (): number => { let v = unary(); while (T[i] === '*' || T[i] === '/') v = T[i++] === '*' ? v * unary() : ((int = false), v / unary()); return v; };
   const unary = (): number => (T[i] === '-' ? (i++, -unary()) : T[i] === '+' ? (i++, unary()) : pow());
   const pow = (): number => { const v = atom(); return T[i] === '^' ? (i++, v ** unary()) : v; };
-  const eat = (c: string) => { if (T[i++] !== c) throw new RangeError(); };
+  const eat = (c: string) => { if (T[i++] !== c) throw new Wrong(); };
   const atom = (): number => {
+    const one = T[i + 1] === '(' && T[i].toLowerCase() !== 'table' ? null : ref();
+    if (one) { if (one.b) throw new Wrong(); const v = at(one.a.r, one.a.c, one.tab); if (v.n === null && v.s.trim()) throw new Wrong(); if (v.n !== null && !v.int) int = false; return v.n ?? 0; }
     const k = T[i++];
-    if (k === undefined) throw new RangeError();
+    if (k === undefined) throw new Wrong();
     if (k === '(') { const v = sum(); eat(')'); return v; }
-    if (/^[\d.]/.test(k)) return parseFloat(k);
-    if (k[0] === '{') { const s = evalCode(nested[+k.slice(1, -1)], env, true); if (s === null) throw new Unknown(); return typeof s === 'number' ? s : num(s) ?? NaN; }
+    if (/^\.?\d/.test(k)) { if (!whole(k)) int = false; return parseFloat(k); }
+    if (k[0] === '{') { const s = evalCode(nested[+k.slice(1, -1)], env, true); if (s === null) throw new Unknown(); if (typeof s === 'string') { if (!whole(s)) int = false; return num(s) ?? NaN; } if (!s.int) int = false; return s.v; }
     const f = k.toLowerCase();
     if (T[i] === '(') {
       i++;
       if (FN[f]) {
         const v: number[] = [];
         for (;;) {
-          const a = cell(T[i] ?? '');
-          if (a && T[i + 1] === ':') {
-            const b = cell(T[i + 2] ?? ''); if (!b) throw new RangeError(); i += 3;
-            for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++) for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) { const x = at(r, c); if (f === 'count' ? x.s.trim() : x.n !== null) v.push(x.n ?? 0); }
-          } else if (a && /^[,;)]$/.test(T[i + 1] ?? '')) { i++; const x = at(a.r, a.c); if (f === 'count' ? x.s.trim() : x.n !== null) v.push(x.n ?? 0); } else v.push(sum());
+          const i0 = i, q = ref(), add = (x: CellVal) => { if (f === 'count' ? x.s.trim() : x.n !== null) { if (f === 'sum' && !x.int) int = false; v.push(x.n ?? 0); } };
+          if (q?.b) {
+            const { a, b } = q;
+            for (let r = Math.min(a.r, b.r); r <= Math.max(a.r, b.r); r++) for (let c = Math.min(a.c, b.c); c <= Math.max(a.c, b.c); c++) add(at(r, c, q.tab));
+          } else if (q && /^[,;)]$/.test(T[i] ?? '')) add(at(q.a.r, q.a.c, q.tab)); else { i = i0; v.push(sum()); }
           if (T[i] === ',' || T[i] === ';') { i++; continue; }
-          eat(')'); return FN[f](v);
+          if (f === 'average') int = false; eat(')'); return FN[f](v);
         }
       }
       if (!M[f]) throw new Unknown();
-      const v = sum(); eat(')'); return M[f](v);
+      const was = int, v = sum(); eat(')'); int = f === 'round' || f === 'trunc' ? was : f === 'abs' && int; return M[f](v);
     }
-    const c = cell(k);
-    if (!c) { if (f === 'pi') return Math.PI; throw new Unknown(); }
-    const v = at(c.r, c.c); if (v.n === null && v.s.trim()) throw new RangeError();
-    return v.n ?? 0;
+    if (f === 'pi') { int = false; return Math.PI; }
+    if (/^[A-Za-z_]/.test(k)) throw new Unknown();
+    throw new Wrong();
   };
-  try { const v = sum(); return i < T.length ? NaN : v; } catch (e) { return e instanceof Unknown ? null : NaN; }
+  try { const v = sum(); return i < T.length || !Number.isFinite(v) ? wrong : { v, int: int && Number.isInteger(v) }; } catch (e) { return e instanceof Wrong ? wrong : null; }
 }
 /** Số viết trong chữ, hiểu cả dấu phẩy thập phân và dấu tách nghìn. */
 export function num(s: string): number | null {
@@ -175,7 +201,7 @@ export function num(s: string): number | null {
 }
 
 /** Giá trị một mã; null: không hỗ trợ, giữ chữ đang có. exact: trả số chưa làm tròn, dùng trong biểu thức. */
-function evalCode(code: string, env: FldEnv, exact = false): string | number | null {
+function evalCode(code: string, env: FldEnv, exact = false): string | Res | null {
   const c = split(code);
   if (!c) return null;
   if (c.ev === 'AcVar') switch (c.body.toLowerCase()) {
@@ -191,15 +217,15 @@ function evalCode(code: string, env: FldEnv, exact = false): string | number | n
     const e = env.get(+m[1]);
     if (!e) return +m[1] > 0 ? BAD : null;
     const v = propOf(e, m[2]);
-    return v && (exact && 'n' in v ? v.n : show(v, c.fmt));
+    return v && (exact && 'n' in v ? { v: v.n, int: m[2].toLowerCase() === 'numberofvertices' } : show(v, c.fmt));
   }
-  if (c.ev === 'AcExpr') { const v = calc(c.body, env); return v === null ? null : exact ? v : fmtNum(v, c.fmt); }
+  if (c.ev === 'AcExpr') { const r = calcRes(c.body, env); return r && (exact ? r : c.fmt || Number.isNaN(r.v) ? fmtNum(r.v, c.fmt) : r.int ? String(r.v) : r.v.toFixed(6)); } // không có định dạng: AutoCAD hiện số nguyên trơn, số thực 6 số lẻ
   return null;
 }
 /** Chữ của cả mẫu; null nếu có mã không tính được. */
 export function evalTpl(t: string, env: FldEnv): string | null {
   let s = '';
-  for (const p of pieces(t)) { const v = p.code ? evalCode(p.s, env) : p.s; if (v === null) return null; s += v; }
+  for (const p of pieces(t)) { const v = p.code ? (evalCode(p.s, env) as string | null) : p.s; if (v === null) return null; s += v; }
   return s;
 }
 /** Id các đối tượng mà mẫu trỏ tới. */
@@ -213,15 +239,17 @@ export function toFormula(t: string): string | null {
   const m = /^\(([\s\S]*)\)$/.exec(c.body); let d = 0;
   return '=' + (m && [...m[1]].every(k => (d += k === '(' ? 1 : k === ')' ? -1 : 0) >= 0) ? m[1] : c.body);
 }
-/** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. */
+/** Giá trị chưa làm tròn khi cả mẫu chỉ là một mã cho ra số; null khi không phải số. */
+export function exactOf(t: string, env: FldEnv): Res | null { const p = pieces(t), v = p.length === 1 && p[0].code ? evalCode(p[0].s, env, true) : null; return v && typeof v === 'object' && Number.isFinite(v.v) ? v : null; }
+/** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. Dấu $ được giữ; ô của bảng khác không dời. */
 export const shiftRefs = (t: string, row: boolean, at: number, n: number) => pieces(t).map(p => {
   if (!p.code) return p.s;
   const c = split(p.s); if (c?.ev !== 'AcExpr') return `%<${p.s}>%`;
   const mv = (k: number) => (k < at ? k : n < 0 && k < at - n ? null : k + n);
-  const body = c.body.replace(/\b([A-Za-z]{1,3})(\d+)(?::([A-Za-z]{1,3})(\d+))?\b(?!\s*\()/g, (m, c1, r1, c2, r2) => {
-    const one = (cc: string, rr: string, end: boolean): string | null => { let r = +rr - 1, k = colOf(cc); const v = mv(row ? r : k); if (v === null) { if (!c2) return null; const e = end ? at - 1 : at; if (row) r = e; else k = e; } else if (row) r = v; else k = v; return r < 0 || k < 0 ? null : colName(k) + (r + 1); };
-    const a = one(c1, r1, false), b = c2 && one(c2, r2, true);
+  const body = pieces(c.body).map(q => q.code ? `%<${q.s}>%` : q.s.replace(/(?<![\w$.:])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?\b(?!\s*\()/g, (_, p1, c1, q1, r1, p2, c2, q2, r2) => {
+    const one = (cc: string, rr: string, end: boolean, pc: string, pr: string): string | null => { let r = +rr - 1, k = colOf(cc); const v = mv(row ? r : k); if (v === null) { if (!c2) return null; const e = end ? at - 1 : at; if (row) r = e; else k = e; } else if (row) r = v; else k = v; return r < 0 || k < 0 ? null : pc + colName(k) + pr + (r + 1); };
+    const a = one(c1, r1, false, p1, q1), b = c2 && one(c2, r2, true, p2, q2);
     return a === null || b === null ? BAD.replace(/#/g, '?') : c2 ? `${a}:${b}` : a;
-  });
+  })).join('');
   return `%<\\AcExpr ${body}${c.fmt && ` \\f "${c.fmt}"`}>%`;
 }).join('');

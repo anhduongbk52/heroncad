@@ -30,7 +30,7 @@ export class Extras {
   private entry(dict: string | undefined, key: string) { const r = dict && this.at.get(hd(dict)); if (!r) return undefined; const i = r.c.findIndex(p => p[0] === 3 && p[1].trim() === key); return i < 0 ? undefined : r.c[i + 1]?.[1]; }
   private xdict(r: Rec) { const i = r.c.findIndex(p => p[0] === 102 && p[1].startsWith('{ACAD_XDICT')); return i < 0 ? undefined : r.c[i + 1]?.[1]; }
   /** Bản ghi có trường gắn kèm không. */
-  has(r: Rec) { return this.fields && !!this.entry(this.xdict(r), 'ACAD_FIELD'); }
+  has(r: Rec) { const d = this.fields && this.entry(this.xdict(r), 'ACAD_FIELD'); return !!d && !!this.at.get(hd(d))?.c.some(p => p[0] === 3); }
   /** Trường của một đối tượng chữ; v là chữ đang hiện. mt: chữ dạng MTEXT. */
   of(r: Rec, v: string, mt = false): Fld | undefined {
     if (!this.fields) return undefined;
@@ -45,7 +45,10 @@ export class Extras {
       if (r?.type !== 'FIELD' || d > 8) return null;
       const { kids, objs } = this.links(r), b = r.c.findIndex(p => p[0] === 90), s = this.k.uni(r.c.slice(0, b < 0 ? undefined : b).filter(p => p[0] === 2 || p[0] === 3).map(p => p[1]).join('')), ks = kids.map(k => code(k, d + 1));
       if (ks.includes(null)) return null;
-      const full = s.replace(/%<\\_FldIdx (\d+)>%/g, (_, i) => ks[+i] ?? '').replace(/%<\\_ObjIdx (\d+)>%/g, (_, i) => `%<\\_ObjId #${objs[+i] ?? '0'}>%`), ev = split(full)?.ev;
+      let full = s.replace(/%<\\_FldIdx (\d+)>%/g, (_, i) => ks[+i] ?? '').replace(/%<\\_ObjIdx (\d+)>%/g, (_, i) => `%<\\_ObjId #${objs[+i] ?? '0'}>%`), ev = split(full)?.ev;
+      // Định dạng ghi trong giá trị của trường được AutoCAD dùng thay cho \f
+      const vi = r.c.findIndex(p => p[0] === 7 && p[1].trim() === 'ACFD_FIELD_VALUE'), own = vi < 0 ? '' : this.k.uni(r.c.slice(vi).find(p => p[0] === 300)?.[1] ?? '').trim(), sp = ev === 'AcExpr' && own && !own.includes('"') ? split(full)! : null;
+      if (sp && sp.fmt !== own) full = `\\AcExpr ${sp.body} \\f "${own}"`;
       if (val(r, 1)?.trim() === '_text') return full;
       const a = r.c.findIndex(p => p[0] === 93), z = r.c.map(p => p[0]).lastIndexOf(98);
       if (ev && !['AcVar', 'AcObjProp', 'AcExpr'].includes(ev) && a >= 0) raw[full] = r.c.slice(a, z < 0 ? undefined : z).filter(p => !(p[0] >= 320 && p[0] < 370));
@@ -58,9 +61,10 @@ export class Extras {
   /** Chữ đang hiện của trường, ghép từ giá trị ghi ở các trường con. */
   private shown(h: string, d = 0): string {
     const r = this.at.get(hd(h)); if (!r || d > 8) return '';
-    const own = r.c.filter(p => p[0] === 301).at(-1)?.[1] ?? ''; if (own) return this.k.uni(own);
+    const own = r.c.filter(p => (p[0] === 301 || p[0] === 302) && p[1] !== '').at(-1)?.[1]; if (own) return this.k.uni(own);
     if (val(r, 1)?.trim() !== '_text') return '';
     const { kids } = this.links(r), b = r.c.findIndex(p => p[0] === 90);
+    if (kids.some(k => !this.shown(k, d + 1))) return ''; // thiếu một phần thì coi như chưa biết, lấy ở hình bảng
     return this.k.uni(r.c.slice(0, b < 0 ? undefined : b).filter(p => p[0] === 2 || p[0] === 3).map(p => p[1]).join('')).replace(/%<\\_FldIdx (\d+)>%/g, (_, i) => this.shown(kids[+i] ?? '', d + 1));
   }
   private style(r: Rec): TabStyle {
@@ -97,7 +101,7 @@ export class Extras {
       const a = ps.findIndex(p => p[0] === 301), own = a < 0 ? ps : ps.slice(0, a), v = a < 0 ? [] : ps.slice(a), end = v.findIndex(p => p[0] === 304), vs = end < 0 ? v : v.slice(0, end), g = (k: number) => { const x = parseFloat(own.find(p => p[0] === k)?.[1] ?? ''); return Number.isFinite(x) ? x : undefined; }, f = g(91) ?? 0;
       const str = (q: Pair[]) => q.filter(p => p[0] === 1 || p[0] === 2 || p[0] === 3).map(p => p[1]).join(''), src = this.k.uni(str(own) || str(vs)), ty = parseInt(vs.find(p => p[0] === 90)?.[1] ?? '4', 10), fmt = vs.find(p => p[0] === 300)?.[1] ?? '', shown = vs.find(p => p[0] === 302)?.[1] ?? '';
       const out: Cell = { s: this.k.plain(src) };
-      if (ty === 1 || ty === 2) { const x = parseFloat(vs.find(p => p[0] === (ty === 1 ? 91 : 140))?.[1] ?? ''); if (Number.isFinite(x)) { out.s = shown ? this.k.plain(shown) : fmtNum(x, fmt) ?? String(x); out.num = { n: x, fmt, v: out.s }; } } else if (shown && !src) out.s = this.k.plain(shown);
+      if (ty === 1 || ty === 2) { const x = parseFloat(vs.find(p => p[0] === (ty === 1 ? 91 : 140))?.[1] ?? ''); if (Number.isFinite(x)) { out.s = shown ? this.k.plain(shown) : fmtNum(x, fmt) ?? String(x); out.num = { n: x, fmt, v: out.s, ...(ty === 1 && { int: true }) }; } } else if (shown && !src) out.s = this.k.plain(shown);
       if (!out.num && /[\\{}]/.test(src.replace(/\\P/g, ''))) out.mt = { t: src, v: out.s };
       const fh = own.find(p => p[0] === 344)?.[1];
       if (fh && hd(fh) !== '0') { if (!out.s) out.s = this.k.plain(this.shown(fh)); const x = this.field(fh, out.s, true); if (x) { out.fld = x; delete out.mt; } else lost++; }
@@ -197,7 +201,7 @@ export class TabOut {
       for (const [s, e] of bd) { const [kc, kl, kv] = SIDE[s]; if (e.lw !== undefined) w(kl, e.lw); w(kv, e.off ? 0 : 1); if (e.color !== undefined) w(kc, nearestAci(e.color)); }
       const num = c.num && c.num.v === c.s ? c.num : undefined, src = c.mt && c.mt.v === c.s ? c.mt.t : c.s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'), txt = blk ? '' : esc(src);
       w(92, 0, 301, 'CELL_VALUE');
-      if (num) w(93, 6, 90, 2, 140, f(num.n)); else { w(93, txt ? 6 : 1, 90, 4); if (txt) { for (let k = 0; k + 250 < txt.length; k += 250) w(2, txt.slice(k, k + 250)); w(1, txt.slice(Math.floor((txt.length - 1) / 250) * 250)); } }
+      if (num) num.int && Math.abs(num.n) < 2 ** 31 ? w(93, 6, 90, 1, 91, num.n) : w(93, 6, 90, 2, 140, f(num.n)); else { w(93, txt ? 6 : 1, 90, 4); if (txt) { for (let k = 0; k + 250 < txt.length; k += 250) w(2, txt.slice(k, k + 250)); w(1, txt.slice(Math.floor((txt.length - 1) / 250) * 250)); } }
       w(94, 0, 300, num ? esc(num.fmt) : '', 302, esc(num ? num.v : txt.length > 250 ? '' : txt), 304, 'ACVALUE_END');
     });
   }

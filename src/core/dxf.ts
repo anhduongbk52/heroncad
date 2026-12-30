@@ -20,7 +20,7 @@ import { ARC_SIGN, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { nearestAci } from './color';
 import { refsIn } from './field';
-import { TAB, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
+import { TAB, Tab, covers, dimTxt, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
 import { CLASSES, Extras, TabOut, linkRefs, plainTab } from './dxftab';
 
 type Pair = [number, string];
@@ -294,7 +294,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (ctx.m) s = O.transform(s, ctx.m);
     if (!finite(s)) { note(skipped, r.type + tr(' (tọa độ hỏng)')); return; }
     if (ex.fields && s.type !== 'insert') {
-      if (s.type === 'text' && s.fld && ctx.sink && s.fld.t.includes('_ObjId #')) { const { fld, ...t } = s; s = t; }
+      if ((s.type === 'text' || s.type === 'dim') && s.fld && ctx.sink && s.fld.t.includes('_ObjId #')) { const { fld, ...t } = s; s = t as Shape; }
       if (ex.has(r) && !fieldsOf(s as Entity).length) noField();
     }
     const p = propsOf(r, ctx);
@@ -576,11 +576,28 @@ export function readDxf(text: string, soft = false): ImportResult {
   };
   /** Bảng của AutoCAD kèm sẵn hình vẽ trong một khối ẩn danh. */
   const tables = new Map<string, BlockDef>();
+  /** Ô không ghi chữ mà hình có chữ: lấy chữ trong hình, để vẽ lại bảng không mất số. Hình có thể đã xoay sẵn hoặc lật chiều, nên chỉ lấy khi các ô đã biết chữ khớp với hình. */
+  const fromPicture = (t: Tab, pic: BlockDef, rot: number) => {
+    const cov = covers(t), empty = (c: Tab['cells'][0][0], i: number, j: number) => !c.s && !c.blk && !cov.has(`${i},${j}`);
+    if (!t.cells.some((r, i) => r.some((c, j) => empty(c, i, j)))) return;
+    const sum = (v: number[]) => { let s = 0; return [0, ...v.map(x => (s += x))]; }, X = sum(t.cols), Y = sum(t.rows), at = (v: number[], q: number) => { let k = 0; while (k < v.length - 2 && q >= v[k + 1]) k++; return q < -1e-6 || q > v.at(-1)! + 1e-6 ? -1 : k; };
+    const txt = pic.ents.filter((e): e is Entity & TextS => e.type === 'text' && !!e.s.trim()).map(e => { const b = bbox(e); return { e, x: (b.x0 + b.x1) / 2 - pic.base.x, y: (b.y0 + b.y1) / 2 - pic.base.y }; }), flat = (s: string) => s.replace(/\s+/g, '');
+    const read = (up: boolean, a: number) => {
+      const m = new Map<string, { e: TextS; x: number; y: number }[]>(), C = Math.cos(a), Z = Math.sin(a);
+      for (const o of txt) { const x = o.x * C + o.y * Z, y = o.y * C - o.x * Z, i = at(Y, up ? y : -y), j = at(X, x); if (i < 0 || j < 0) continue; const k = cov.get(`${i},${j}`)?.join() ?? `${i},${j}`; m.set(k, [...(m.get(k) ?? []), { e: o.e, x, y }]); }
+      const got = new Map([...m].map(([k, l]) => [k, l.sort((p, q) => q.y - p.y || p.x - q.x).map(o => o.e.s).join('\n')]));
+      let all = 0, ok = 0; t.cells.forEach((r, i) => r.forEach((c, j) => { if (!c.s.trim() || c.blk || cov.has(`${i},${j}`)) return; all++; if (flat(got.get(`${i},${j}`) ?? '') === flat(c.s)) ok++; })); return { got, fit: all ? ok / all : 0 };
+    };
+    const up = t.up ?? t.style.up ?? false, best = [read(up, 0), read(!up, 0), ...(rot ? [read(up, rot), read(!up, rot)] : [])].reduce((a, b) => (b.fit > a.fit ? b : a));
+    if (best.fit < 0.8) return;
+    t.cells.forEach((r, i) => r.forEach((c, j) => { const s = empty(c, i, j) && best.got.get(`${i},${j}`); if (!s) return; c.s = s; if (c.fld) c.fld = { ...c.fld, v: s }; }));
+  };
   const table = (r: Rec, ctx: Ctx) => {
     const got = ex.table(r); mute = !!got;
     const n = S(r, 2), own = defOf(n), d = P(r, 11); mute = false;
     const rot = dist(d, pt(0, 0)) > 1e-9 ? norm(ang(d)) : 0;
     if (got) {
+      if (own) fromPicture(got.t, own, rot);
       for (let i = 0; i < got.lost; i++) noField();
       if (ex.linked(r)) note(converted, tr('Bảng liên kết dữ liệu ngoài → bảng thường'));
       const ents = own?.ents.filter(e => e.layer.toLowerCase() !== 'defpoints').map(e => { if (e.type !== 'text' || !e.fld) return e; const { fld, ...o } = e; return o as Entity; }).map(e => (e.layer === '0' ? e : { ...e, layer: '0', color: e.color ?? doc.layers.find(l => l.name === e.layer)?.color ?? 0 }));
@@ -610,6 +627,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     const { txt: _t, dec: _d, adec: _a, st: _s, lfac: _l, ...rest } = ov, own = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== ds[k as keyof DimStyle])) as DimOver;
     const lf = eff.lfac || 1, k = lf < 0 ? (doc.space ? -lf : 1) : lf; // số âm: chỉ áp dụng trên giấy
     const raw = S(r, 1), base = { type: 'dim' as const, rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw) }) };
+    if (base.text) { const fld = ex.of(r, base.text, true); if (fld) Object.assign(base, { fld }); }
     // Chữ người dùng đã dời hoặc xoay; góc lấy theo hình vẽ sẵn nếu có
     if (kind === 'linear' || kind === 'aligned' || kind === 'angular') {
       if (N(r, 70) & 128 && has(r, 11)) Object.assign(base, { tp: P(r, 11) });
@@ -622,7 +640,7 @@ export function readDxf(text: string, soft = false): ImportResult {
       if (t === 5) {
         const e: DimS = { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) };
         // Chiều dài cung do DIMARC ghi: chữ đúng bằng dấu cung và chiều dài tính lại được
-        if (e.text?.startsWith(ARC_SIGN)) { const { text, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (dimGeo(a).text.s === text) return emit(r, a, ctx); }
+        if (e.text?.startsWith(ARC_SIGN)) { const { text, fld, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (dimGeo(a).text.s === text) return emit(r, a, ctx); }
         return emit(r, e, ctx);
       }
       if (t === 6) return emit(r, { ...base, kind: 'ordinate', p1: P(r, 13), p2: P(r, 14), p3: P(r, 14), p4: P(r, 10), rot: norm(-N(r, 51) / R + (N(r, 70) & 64 ? 0 : Math.PI / 2)) }, ctx);
@@ -986,7 +1004,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   };
   function dimension(e: DimS, p: Props, owner: string) {
         const g = dimGeo(e), k = e.kind;
-        w(0, 'DIMENSION'); common(p, owner); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
+        const id = hOf(p); w(0, 'DIMENSION'); common(p, owner, id, undefined, xt.attach(dimTxt(e), id)); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
         xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.at);
         const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
         w(70, (e.tp ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);
