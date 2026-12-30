@@ -46,9 +46,9 @@ function casteljau(p: BezP, s: number, halves = false) {
   return { q, d: pt((g(0) - dw * q.x) / w, (g(1) - dw * q.y) / w), left, right };
 }
 const unH = (h: H[], rational: boolean): BezP => ({ k: 'b', c: h.map(([x, y, w]) => pt(x / w, y / w)), ...(rational && { w: h.map(v => v[2]) }) });
-/** Phần của đoạn Bezier giữa hai tham số. */
+/** Phần của đoạn Bezier giữa hai tham số; ngoài 0..1 thì kéo dài theo đúng đa thức. */
 export function bezCut(p: BezP, s0: number, s1: number): BezP {
-  if (s1 < 1) p = unH(casteljau(p, s1, true).left, !!p.w);
+  if (s1 !== 1) p = unH(casteljau(p, s1, true).left, !!p.w);
   return s0 > 0 ? unH(casteljau(p, s0 / s1, true).right, !!p.w) : p;
 }
 export const bezDeriv = (p: BezP, s: number) => casteljau(p, s).d;

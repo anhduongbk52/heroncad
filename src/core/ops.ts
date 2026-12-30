@@ -3,16 +3,17 @@ import { boxed } from './ole';
 import { imgFrame, moveImgGrip } from './image';
 import { tr } from './lang';
 import {
-  Pt, Prim, ArcP, TAU, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, cross, mid, norm, sweep, same, len,
+  Pt, Prim, ArcP, BezP, TAU, bezCut, ellAt, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, cross, mid, norm, sweep, same, len,
   primAt, primParam, primTangent, onPrim, intersect, bulgePrim, circle3, Box, inBox, boxOf,
 } from './geom';
 import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
 import { mapVp, moveVpGrip, vpGrips } from './vport';
-import { cutSpline, fitSpline, mkSpline, movePoint } from './spline';
+import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
 import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS } from './entities';
 
 import { flipW, scaleW, wid, widAt } from './width';
+import { chordCut, filletEdges } from './corners';
 import { hatchSegs } from './hatch';
 import { moveTabGrip, tabGrips } from './table';
 
@@ -186,7 +187,24 @@ export function breakAt(e: Shape, a: Pt, b: Pt): Shape[] {
   return out;
 }
 
+/** Kéo dài cung elip hoặc spline ở đầu gần q; spline kéo theo đúng đa thức của đoạn cuối như AutoCAD. */
+function extendCurve(e: EllipseS | SplineS, q: Pt, bounds: Shape[]): Shape | null {
+  const ps = prims(e), n = ps.length, atEnd = nearest(e, q)!.u > n / 2, bs = bounds.flatMap(edges);
+  if (e.type === 'ellipse') {
+    const p = ps[0] as Extract<Prim, { k: 'e' }>, L = Math.abs(p.sw), g = Math.sign(p.sw), whole = { ...p, sw: g * TAU }; let best = Infinity;
+    for (const b of bs) for (const x of intersect(whole, b)) { const s = norm(primParam(whole, x) * TAU), d = atEnd ? s - L : TAU - s; if (d > 1e-7 && d < TAU - L - 1e-9 && d < best) best = d; }
+    return best === Infinity ? null : atEnd ? { ...e, a1: norm(e.a1 + best) } : { ...e, a0: norm(e.a0 - best) };
+  }
+  const b = ps[atEnd ? n - 1 : 0] as BezP, src: BezP = atEnd ? b : { k: 'b', c: [...b.c].reverse(), ...(b.w && { w: [...b.w].reverse() }) };
+  for (let t0 = 1, t1 = 1.5; t1 < 40; t0 = t1, t1 = 1 + (t1 - 1) * 2) {
+    const ext = bezCut(src, t0, t1); if (ext.c.some(p => !Number.isFinite(p.x + p.y)) || ext.w?.some(w => w <= 0)) return null;
+    const s = Math.min(...bs.flatMap(k => intersect(ext, k)).map(x => primParam(ext, x)).filter(s => t0 > 1 || s > 1e-6)); if (s === Infinity) continue;
+    const add = bezCut(src, 1, t0 + (t1 - t0) * s), all = bezOf(e); return joinBez(atEnd ? [...all, add] : [{ k: 'b', c: [...add.c].reverse(), ...(add.w && { w: [...add.w].reverse() }) }, ...all]);
+  }
+  return null;
+}
 export function extendTo(e: Shape, q: Pt, bounds: Shape[]): Shape | null {
+  if (!isClosed(e) && (e.type === 'ellipse' || e.type === 'spline')) return extendCurve(e, q, bounds);
   if (isClosed(e) || !['line', 'arc', 'poly'].includes(e.type)) return null;
   const ps = prims(e) as (Extract<Prim, { k: 's' | 'a' }>)[], hit = nearest(e, q)!, atEnd = hit.u > ps.length / 2;
   const p = ps[atEnd ? ps.length - 1 : 0];
@@ -330,11 +348,21 @@ export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner): { 
   return { l1: put(l1, f1, t1), l2: put(l2, f2, t2), join: same(t1, t2) ? null : arcFromBulge(t1, t2, b) };
 }
 
-/** Bo/vát đỉnh thứ i của đa tuyến (hai cạnh kề phải thẳng). flip: cạnh thứ nhất là cạnh sau đỉnh. */
+/** Hai cạnh nối trơn nhau sẵn, không có góc để xử lý. */
+const flat = (p: Prim, q: Prim) => dot(unit(primTangent(p, 1)), unit(primTangent(q, 0))) > 1 - 1e-9;
+/** Góc giữa hai dây cung kề đỉnh i. */
+const turnAt = (e: PolyS, i: number) => { const n = e.v.length, u = unit(sub(e.v[(i + n - 1) % n], e.v[i])), w = unit(sub(e.v[(i + 1) % n], e.v[i])); return Math.acos(Math.max(-1, Math.min(1, dot(u, w)))); };
+/** Bo/vát đỉnh thứ i của đa tuyến. flip: cạnh thứ nhất là cạnh sau đỉnh. */
 export function cornerPoly(e: PolyS, i: number, c: Corner, flip = false): PolyS {
   const n = e.v.length, h = (i - 1 + n) % n, j = (i + 1) % n;
   if (!e.closed && (i <= 0 || i >= n - 1)) throw new OpError(tr('Đầu mút không có góc để xử lý.'));
-  if (e.v[h].b || e.v[i].b) throw new OpError(tr('Chỉ xử lý được góc giữa hai cạnh thẳng.'));
+  if (e.v[h].b || e.v[i].b) {
+    const ps = prims(e) as Extract<Prim, { k: 's' | 'a' }>[], p = ps[h], q = ps[i], cd = 'r' in c ? null : flip ? [second(c, turnAt(e, i)), c.d1] : [c.d1, second(c, turnAt(e, i))];
+    const r = 'r' in c ? filletEdges(p, q, c.r) : cd![0] || cd![1] ? { p: chordCut(p, cd![0], true), q: chordCut(q, cd![1], false), b: 0 } : null;
+    if (!r) { if ('r' in c && c.r > 0 && !flat(p, q)) throw new OpError(tr('Bán kính quá lớn.')); return e; }
+    const bul = (k: typeof p) => (k.k === 'a' ? Math.tan(k.sw / 4) : 0), v = e.v.map(x => ({ ...x })); v[h] = { ...v[h], b: bul(r.p) };
+    return { ...e, v: [...v.slice(0, i), { ...primAt(r.p, 1), b: r.b, ...wid(e.v[h].w1, e.v[i].w0) }, { ...primAt(r.q, 0), b: bul(r.q), ...widAt(e.v[i]) }, ...v.slice(i + 1)] };
+  }
   const k = flip ? corner(e.v[i], e.v[j], e.v[h], c) : null, { t1, t2, b } = k ? { t1: k.t2, t2: k.t1, b: -k.b } : corner(e.v[i], e.v[h], e.v[j], c);
   if (same(t1, t2)) return e;
   return { ...e, v: [...e.v.slice(0, i), { ...t1, b, ...wid(e.v[h].w1, e.v[i].w0) }, { ...t2, b: 0, ...widAt(e.v[i]) }, ...e.v.slice(i + 1)] };
@@ -411,6 +439,12 @@ export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
     case 'image': return imgFrame(e).every(p => has(p)) ? transform(e, translate(d)) : e;
     case 'dim': if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : has(e.p1) && has(e.p2) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': { const a = polar(e.c, e.r, e.a0), z = polar(e.c, e.r, e.a1), i = has(a), k = has(z); return i && k ? transform(e, translate(d)) : i || k ? reArc(e, mv(a), mv(z)) : e; }
+    case 'ellipse': {
+      if (isClosed(e)) return has(e.c) ? { ...e, c: add(e.c, d) } : e; const a = ellAt(e, e.a0), z = ellAt(e, e.a1), i = has(a), k = has(z); if (i === k) return i ? transform(e, translate(d)) : e;
+      // Giữ chiều cao so với dây cung, dây đổi dài và xoay theo hai đầu mới
+      const A = mv(a), Z = mv(z), l = dist(a, z), L = dist(A, Z); if (l < 1e-9 || L < 1e-9) return e;
+      return transform(e, compose(compose(translate(A), compose(rotation(pt(0, 0), ang(sub(Z, A))), scaling(pt(0, 0), L / l, 1))), compose(rotation(pt(0, 0), -ang(sub(z, a))), translate(mul(a, -1)))));
+    }
     case 'text': case 'point': return { ...e, p: mv(e.p) };
     case 'viewport': return e.clip ? (has(e.c) ? transform(e, translate(d)) : e) : (() => { const g = vpGrips(e).slice(0, 4), hit = g.map(p => has(p)); if (hit.every(x => x)) return transform(e, translate(d)); const i = hit.indexOf(true); if (i < 0) return e; const two = (j: number) => hit[(i + j) % 4], side = two(1) ? i : two(3) ? (i + 3) % 4 : -1, q = g[side < 0 ? i : side], v = side < 0 ? d : side % 2 ? pt(d.x, 0) : pt(0, d.y); return moveVpGrip(e, side < 0 ? i : side, add(q, v)); })();
     case 'leader': return stretchLead(e, p => has(p), d);

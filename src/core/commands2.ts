@@ -6,6 +6,7 @@ import { cvSpline, fitSpline } from './spline';
 import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS, TYPE_NAMES, Vtx, arcShape, area, bbox, curveLen, dimArc, dimValue, isClosed, line, nearest, poly, prims, rays, styled } from './entities';
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
+import { fitArcs, lengthenPoly } from './corners';
 import { scaleText } from './scale';
 import { askDir, askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip, askDist, lenOr, nested } from './ask';
 import { mkHatch, restyle } from './hatch';
@@ -388,7 +389,8 @@ const split = (equal: boolean) => function* (h: Runner): Cmd {
 // ---------- Hiệu chỉnh ----------
 /** Đổi chiều dài về phía đầu gần q. */
 export function lengthen(e: Shape, q: Pt, f: (l: number) => number): Shape {
-  if (e.type !== 'line' && e.type !== 'arc') throw new O.OpError(tr('Chỉ đổi được chiều dài đoạn thẳng và cung tròn.'));
+  if (e.type === 'poly') return lengthenPoly(e, q, f, (s, u) => O.subCurve(s, 0, u) as PolyS);
+  if (e.type !== 'line' && e.type !== 'arc') throw new O.OpError(tr('Chỉ đổi được chiều dài đoạn thẳng, cung tròn và đa tuyến hở.'));
   const l = curveLen(e), n = f(l);
   if (!(n > 1e-9)) throw new O.OpError(tr('Chiều dài mới phải lớn hơn 0.'));
   if (e.type === 'line') return dist(q, e.a) < dist(q, e.b) ? { ...e, a: polar(e.b, n, ang(sub(e.a, e.b))) } : { ...e, b: polar(e.a, n, ang(sub(e.b, e.a))) };
@@ -412,7 +414,7 @@ function* cLengthen(h: Runner): Cmd {
         const e = s.e as ArcS, w = ang(sub(q, e.c)), start = dist(s.p, polar(e.c, e.r, e.a0)) < dist(s.p, polar(e.c, e.r, e.a1));
         return e.r * norm(start ? e.a1 - w : w - e.a0);
       });
-      try { if (s.e.type !== 'line' && s.e.type !== 'arc') mk(s.p); } catch (x) { h.log((x as Error).message, true); continue; }
+      try { if (s.e.type !== 'line' && s.e.type !== 'arc') throw new O.OpError(tr('Kéo tự do chỉ dùng cho đoạn thẳng và cung tròn.')); } catch (x) { h.log((x as Error).message, true); continue; }
       const q = yield* askPt(tr('Vị trí đầu mới'), { preview: q => { try { return [mk(q)]; } catch { return []; } } });
       if (isPt(q)) try { h.doc.replace(s.e.id, mk(q)); } catch (x) { if (!(x instanceof O.OpError)) throw x; h.log(x.message, true); }
       continue;
@@ -434,7 +436,11 @@ function* cAlign(h: Runner): Cmd {
     const to = (q: Pt, k = 1) => O.compose(O.translate(sub(d1, s1)), O.compose(O.rotation(s1, ang(sub(q, d1)) - ang(sub(s2, s1))), O.scaling(s1, k)));
     const d2 = yield* askPt(tr('Điểm đích thứ hai'), { base: d1, preview: q => (same(q, d1) ? [] : moved(es, to(q))) });
     if (!isPt(d2) || same(d1, d2)) return;
-    m = to(d2, (yield* askOpt(tr('Co giãn cho khớp hai điểm?'), { Y: tr('Có'), N: tr('Không') }, 'N')) === 'Y' ? dist(d1, d2) / dist(s1, s2) : 1);
+    const s3 = yield* askPt(tr('Điểm nguồn thứ ba, Enter để tiếp tục'));
+    if (isPt(s3)) {
+      const d3 = yield* askPt(tr('Điểm đích thứ ba'), { base: s3 }); if (!isPt(d3)) return;
+      m = to(d2); if (cross(sub(s2, s1), sub(s3, s1)) * cross(sub(d2, d1), sub(d3, d1)) < 0) m = O.compose(O.mirroring(d1, d2), m); // điểm thứ ba sang phía bên kia: hình lật qua trục
+    } else m = to(d2, (yield* askOpt(tr('Co giãn cho khớp hai điểm?'), { Y: tr('Có'), N: tr('Không') }, 'N')) === 'Y' ? dist(d1, d2) / dist(s1, s2) : 1);
   }
   es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
 }
@@ -498,14 +504,15 @@ function* cPedit(h: Runner): Cmd {
       marks.push(h.doc.mark()); if (frame) frame = setWidth(frame, w); h.doc.replace(id, setWidth(e, w)); continue;
     }
     marks.push(h.doc.mark());
-    if (k === 'F' || k === 'S') {
-      const src: PolyS = frame ?? e, s = src.v.length > 2 ? (k === 'F' ? fitSpline : cvSpline)(src.v, src.closed) : null;
+    if (k === 'F') { const src: PolyS = frame ?? e, r = fitArcs(src); if (!r) { h.log(tr('Cần ít nhất 3 đỉnh để làm trơn.'), true); marks.pop(); continue; } frame = src; h.doc.replace(id, r); continue; }
+    if (k === 'S') {
+      const src: PolyS = frame ?? e, s = src.v.length > 2 ? cvSpline(src.v, src.closed) : null;
       if (!s) { h.log(tr('Cần ít nhất 3 đỉnh để làm trơn.'), true); marks.pop(); continue; }
       const ps = prims(s), n = Math.max(12, Math.ceil(48 / ps.length)), v = ps.flatMap(p => Array.from({ length: n }, (_, i) => primAt(p, i / n)));
       if (!src.closed) v.push(primAt(ps[ps.length - 1], 1));
-      // Trơn qua đỉnh giữ bề rộng từng cạnh; trơn theo khung đổi đều từ đầu tới cuối
+      // Bề rộng đổi đều từ đầu tới cuối
       const m = src.v.length - (src.closed ? 0 : 1), ends = wid(src.v[0].w0, src.v[m - 1].w1), N = ps.length * n, wide = isWide(src), even = evenWidth(src);
-      const at = (i: number) => (even !== null ? wid(even) : k === 'F' && ps.length === m ? widAt(src.v[Math.floor(i / n)], (i % n) / n, (i % n + 1) / n) : widAt(ends, i / N, (i + 1) / N));
+      const at = (i: number) => (even !== null ? wid(even) : widAt(ends, i / N, (i + 1) / N));
       const out = poly(v, src.closed);
       frame = src; h.doc.replace(id, wide ? { ...out, v: out.v.map((q, i) => (i < N ? { ...q, ...at(i) } : q)) } : out); continue;
     }

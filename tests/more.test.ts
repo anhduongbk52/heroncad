@@ -71,7 +71,7 @@ describe('hiệu chỉnh', () => {
     r.go('A', 'C', '0,0', '10,0', '0,10', 'LEN', 'P', '200', 'p:2:0,10', ''); const a = r.of<ArcS>('arc')[0]; expect(curveLen(a as Shape)).toBeCloseTo(10 * Math.PI); expect(a.a0).toBeCloseTo(0);
   });
   it('gióng thẳng có co giãn; xoay và tỷ lệ theo tham chiếu', () => {
-    const r = run(); r.go('L', '0,0', '10,0', ''); r.sel.add(1); r.go('AL', '0,0', '100,100', '10,0', '100,120', 'Y'); let l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(100); expect(l.b.y).toBeCloseTo(120);
+    const r = run(); r.go('L', '0,0', '10,0', ''); r.sel.add(1); r.go('AL', '0,0', '100,100', '10,0', '100,120', '', 'Y'); let l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(100); expect(l.b.y).toBeCloseTo(120);
     r.go('RO', '100,100', 'R', '90', '0'); l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(120); expect(l.b.y).toBeCloseTo(100);
     r.go('SC', '100,100', 'R', '20', '50'); expect(curveLen(r.of<LineS>('line')[0] as Shape)).toBeCloseTo(50); r.go('SC', '100,100', 'C', '2'); expect(r.of('line')).toHaveLength(2); expect(r.errs).toEqual([]);
   });

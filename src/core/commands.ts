@@ -20,6 +20,7 @@ import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mi
 import { styled, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
 import { bare, wid } from './width';
 import * as O from './ops';
+import { bridge, cornerPair } from './corners';
 import { InsertS, HatchS, edges } from './entities';
 import { type Coded, coded, editOf, retyped, symbols } from './mtext';
 import { PATTERNS, hatchSegs, mkHatch } from './hatch';
@@ -594,8 +595,11 @@ function* cornerCmd(h: Runner, fillet: boolean): Cmd {
   const spec = (sharp = false): O.Corner => (sharp ? { d1: 0, d2: 0 } : fillet ? { r: m.fillet } : m.chAng ? { d1: m.chLen, a: m.chAng * deg } : { d1: m.ch1, d2: m.ch2 });
   type Side = { e: Entity; p: Pt };
   /** Tính kết quả cho hai cạnh; ném OpError kèm lý do nếu không làm được. */
-  const solve = (f: Side, s: Side, sharp: boolean): { put: [number, Shape][]; join: Shape | null } => {
-    if (f.e.type === 'line' && s.e.type === 'line' && f.e.id !== s.e.id) { const r = O.cornerLines(f.e, f.p, s.e, s.p, spec(sharp)); return { put: [[f.e.id, r.l1], [s.e.id, r.l2]], join: r.join }; }
+  const solve = (f: Side, s: Side, sharp: boolean): { put: [number, Shape][]; join: Shape | null; drop?: number } => {
+    if (f.e.id !== s.e.id) {
+      const r = cornerPair(f.e, f.p, s.e, s.p, sharp && fillet ? { r: 0 } : spec(sharp)); if (!r.poly) return { put: [[f.e.id, r.a], [s.e.id, r.b]], join: r.join };
+      const [keep, drop] = f.e.type === 'poly' ? [f.e, s.e] : [s.e, f.e]; return { put: [[keep.id, r.poly]], join: m.noTrim && !sharp ? r.join : null, drop: drop.id };
+    }
     if (s.e.type === 'poly' && f.e.id === s.e.id) {
       const e = s.e, n = e.v.length, i = Math.min(n - 1, Math.floor(nearest(e, f.p)!.u)), j = Math.min(n - 1, Math.floor(nearest(e, s.p)!.u));
       const k = (i + 1) % n === j ? j : (j + 1) % n === i ? i : -1;
@@ -603,7 +607,7 @@ function* cornerCmd(h: Runner, fillet: boolean): Cmd {
       const r = O.cornerPoly(e, k, spec(sharp), k === i);
       return { put: [[e.id, r]], join: m.noTrim && r !== e ? O.arcFromBulge(r.v[k], r.v[k + 1], r.v[k].b) : null };
     }
-    throw new O.OpError(tr('Hãy chọn hai đoạn thẳng, hoặc hai cạnh kề của cùng một đa tuyến.'));
+    throw new O.OpError(tr('Hãy chọn hai đối tượng khác nhau, hoặc hai cạnh kề của cùng một đa tuyến.'));
   };
   let first: Side | null = null, whole = false, multi = false;
   for (;;) {
@@ -635,11 +639,11 @@ function* cornerCmd(h: Runner, fillet: boolean): Cmd {
       if (!multi) return;
       whole = false; continue;
     }
-    if (e.type !== 'line' && e.type !== 'poly') { h.log(tr('Hiện chỉ hỗ trợ đoạn thẳng và cạnh thẳng của đa tuyến.'), true); continue; }
+    if (!/^(line|poly|arc|circle)$/.test(e.type)) { h.log(tr('Chỉ bo được đoạn thẳng, cung, hình tròn và đa tuyến.'), true); continue; }
     if (!f) { first = { e, p: a.p }; continue; }
     try {
       const r = solve(f, { e, p: a.p }, a.shift), at = h.doc.mark();
-      if (!m.noTrim || a.shift) r.put.forEach(([id, s]) => h.doc.replace(id, s));
+      if (!m.noTrim || a.shift) { r.put.forEach(([id, s]) => h.doc.replace(id, s)); if (r.drop) h.doc.remove([r.drop]); }
       if (r.join && (r.put.length > 1 || m.noTrim)) h.doc.add(r.join, strip(f.e));
       marks.push(at);
     } catch (x) { if (!multi || !(x instanceof O.OpError)) throw x; h.log(x.message, true); }
@@ -663,6 +667,8 @@ function* cBreak(h: Runner): Cmd {
 function* cJoin(h: Runner): Cmd {
   const es = yield* select(h, tr('Chọn các đoạn cần nối, Enter để tiếp tục'));
   if (!es.length) return;
+  const one = bridge(es);
+  if (one) { h.doc.replace(es[0].id, one); h.doc.remove(es.slice(1).map(e => e.id)); h.log(tr`Đã nối ${es.length} đối tượng thành một.`); return; }
   const r = O.join(es);
   h.doc.replace(es[0].id, r.poly);
   h.doc.remove(r.used.slice(1).map(i => es[i].id));
