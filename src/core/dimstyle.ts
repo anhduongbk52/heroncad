@@ -74,16 +74,21 @@ export const tipName = (k: string) => TIPS.find(t => t[0] === k)?.[1] ?? k;
 export const tipsOf = (s: DimStyle): [string, string] => (s.tsz > 0 ? ['_OBLIQUE', '_OBLIQUE'] : s.sah ? [s.blk1, s.blk2] : [s.blk, s.blk]);
 
 // ---------- Viết số ----------
+/** Phần bù để số đo đúng nửa đơn vị cuối luôn tròn lên như AutoCAD, dù sai số số thực làm nó hụt đi một chút: tối đa 2e-10, số nhỏ thì ít hơn. Không vượt quá một phần nghìn của step. */
+const nudge = (v: number, step: number) => Math.min(2e-10, 1e-11 * Math.abs(v), 1e-3 * step);
+/** Làm tròn tới bội của step, nửa thì ra xa số 0. */
+const snapTo = (v: number, step: number) => Math.sign(v) * Math.floor((Math.abs(v) + nudge(v, step)) / step + 0.5) * step;
+const fixed = (v: number, dec: number) => (Math.abs(v) + nudge(v, 10 ** -dec)).toFixed(dec);
 /** zin: 4 bỏ số 0 đầu, 8 bỏ số 0 cuối. */
 function decimal(v: number, dec: number, zin: number, sep: string) {
-  let s = Math.abs(v).toFixed(dec);
+  let s = fixed(v, dec);
   if (zin & 8 && s.includes('.')) s = s.replace(/\.?0+$/, '');
   if (zin & 4 && s.startsWith('0.')) s = s.slice(1);
   return (v < 0 && +s ? '-' : '') + s.replace('.', sep);
 }
 /** Số nguyên và phân số có mẫu là lũy thừa của 2. */
 function fraction(v: number, dec: number) {
-  const den = 2 ** dec; let n = Math.round(v * den), w = Math.floor(n / den), d = den; n -= w * den;
+  const den = 2 ** dec; let n = Math.round((v + nudge(v, 1 / den)) * den), w = Math.floor(n / den), d = den; n -= w * den;
   while (n && n % 2 === 0) { n /= 2; d /= 2; }
   return { w, f: n ? `${n}/${d}` : '' };
 }
@@ -92,11 +97,11 @@ function feet(v: number, z: number, inch: (x: number) => string, whole: (x: numb
   return neg + (noFt ? '' : `${ft}'`) + (noIn ? '' : `${noFt ? '' : '-'}${inch(rest)}"`);
 }
 export function length(v: number, unit: number, dec: number, zin: number, sep = '.', rnd = 0): string {
-  if (rnd > 0) v = Math.round(v / rnd) * rnd;
-  if (unit === 1) { const [m, e] = v.toExponential(dec).split('e'), n = Math.abs(+e); return `${m.replace('.', sep)}E${+e < 0 ? '-' : '+'}${n < 10 ? '0' : ''}${n}`; }
-  if (unit === 3) return feet(v, zin, x => decimal(x, dec, zin & 8, sep), x => +x.toFixed(dec));
+  if (rnd > 0) v = snapTo(v, rnd);
+  if (unit === 1) { const [m, e] = (v * (1 + nudge(1, 10 ** -dec))).toExponential(dec).split('e'), n = Math.abs(+e); return `${m.replace('.', sep)}E${+e < 0 ? '-' : '+'}${n < 10 ? '0' : ''}${n}`; }
+  if (unit === 3) return feet(v, zin, x => decimal(x, dec, zin & 8, sep), x => +fixed(x, dec));
   const fr = (x: number) => { const { w, f } = fraction(x, dec); return f ? (w ? `${w} ${f}` : f) : String(w); };
-  if (unit === 4) return feet(v, zin, fr, x => Math.round(x * 2 ** dec) / 2 ** dec);
+  if (unit === 4) return feet(v, zin, fr, x => snapTo(x, 1 / 2 ** dec));
   if (unit === 5) return (v < 0 ? '-' : '') + fr(Math.abs(v));
   return decimal(v, dec, zin, sep);
 }
@@ -104,7 +109,7 @@ export function length(v: number, unit: number, dec: number, zin: number, sep = 
 export function angle(v: number, s: Pick<DimStyle, 'aunit' | 'azin' | 'dsep'>, dec: number): string {
   const z = (s.azin & 1 ? 4 : 0) + (s.azin & 2 ? 8 : 0), sep = String.fromCharCode(s.dsep);
   if (s.aunit === 1) {
-    const parts = dec <= 0 ? 0 : dec <= 2 ? 1 : 2, more = Math.max(0, dec - 4), t = +(v * (parts === 0 ? 1 : parts === 1 ? 60 : 3600)).toFixed(more);
+    const parts = dec <= 0 ? 0 : dec <= 2 ? 1 : 2, more = Math.max(0, dec - 4), t = +fixed(v * (parts === 0 ? 1 : parts === 1 ? 60 : 3600), more);
     if (!parts) return `${t}°`;
     const d = Math.floor(t / (parts === 1 ? 60 : 3600)), r = t - d * (parts === 1 ? 60 : 3600); if (parts === 1) return `${d}°${+r.toFixed(more)}'`;
     const m = Math.floor(r / 60 + 1e-9); return `${d}°${m}'${decimal(r - m * 60, more, z, sep)}"`;
