@@ -8,7 +8,7 @@ import { hatchSegs, spacing } from './hatch';
 import { isWide } from './width';
 
 /** Những gì quyết định màu và kiểu nét của một đối tượng; gap là bước gạch, chỉ có ở mặt cắt. */
-export interface Look { layer: string; cl?: string; tl?: string; wl?: string; color?: Entity['color']; ltype?: string; lw?: number; lts?: number; gap?: number; /** Khung của vùng che, của ảnh. */ wipe?: 'wipe' | 'image' }
+export interface Look { layer: string; under?: readonly string[]; cl?: string; tl?: string; wl?: string; color?: Entity['color']; ltype?: string; lw?: number; lts?: number; gap?: number; /** Khung của vùng che, của ảnh. */ wipe?: 'wipe' | 'image' }
 /** seg: x0 y0 x1 y1 s0 kiểu; arc: x y r a0 sw s0 kiểu. Tọa độ tính từ o để giữ độ chính xác của số thực 32 bit; s0 là chiều dài nét đã đi qua. */
 export interface Mesh { o: Pt; seg: Float32Array; arc: Float32Array; box: Box; rest: Entity[] }
 export const SEG = 6, ARC = 7;
@@ -33,16 +33,17 @@ export function build(es: readonly (Entity | undefined)[], i0: number, i1: numbe
   const seg = (a: Pt, b: Pt, s: number, k: number) => { o ??= a; S.push(a.x - o.x, a.y - o.y, b.x - o.x, b.y - o.y, s, k); grow(a.x, a.y); grow(b.x, b.y); };
   const later = (e: Entity) => { rest.push(e); const b = bbox(e); if (e.type !== 'xline') { grow(b.x0, b.y0); grow(b.x1, b.y1); } };
   const take = (e: Entity) => {
+    if (e.inv) return;
     switch (e.type) {
       case 'insert': for (const k of expand(tabShown(e))) take(k); return;
       case 'leader': for (const k of leadEnts(e)) take(k); return;
       case 'line': seg(e.a, e.b, 0, style(e)); return;
-      case 'hatch': { later(e); const h = e.pattern === 'SOLID' ? null : hatchSegs(e); if (h?.length) { const k = style({ layer: e.layer, cl: e.cl, wl: e.wl, color: e.color, lw: e.lw, gap: spacing(e) }); for (const [a, b] of h) seg(a, b, 0, k); } return; }
+      case 'hatch': { later(e); const h = e.pattern === 'SOLID' ? null : hatchSegs(e); if (h?.length) { const k = style({ layer: e.layer, under: e.under, cl: e.cl, wl: e.wl, color: e.color, lw: e.lw, gap: spacing(e) }); for (const [a, b] of h) seg(a, b, 0, k); } return; }
       case 'text': case 'dim': case 'point': case 'xline': later(e); return;
     }
     if (isWide(e)) { later(e); return; }
     if (e.type === 'wipe' || e.type === 'image') rest.push(e);
-    const k = style(e.type === 'wipe' || e.type === 'image' ? { layer: e.layer, cl: e.cl, tl: e.tl, wl: e.wl, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, wipe: e.type } : e);
+    const k = style(e.type === 'wipe' || e.type === 'image' ? { layer: e.layer, under: e.under, cl: e.cl, tl: e.tl, wl: e.wl, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, wipe: e.type } : e);
     let s = 0;
     for (const p of prims(e)) {
       if (p.k === 's') { seg(p.a, p.b, s, k); s += Math.hypot(p.b.x - p.a.x, p.b.y - p.a.y); }

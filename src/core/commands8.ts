@@ -5,6 +5,7 @@ import { Pt, add, ang, cross, dist, dot, mid, mul, perp, polar, primAt, primTang
 import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly, prims, readable, textBox, textCorners, uTol } from './entities';
 import { Picked, isPick, pickAs, pickOne } from './commands2';
 import { isDep } from './refs';
+import { swapped } from './mtext';
 import { explodeInsert, makeAtts, badName as badBlock } from './blocks';
 import { VARS, textH, tipName, TIPS, DimOver, DimStyle } from './dimstyle';
 import { applyDim, badName, setDimStyles, setTextStyles } from './dimcmd';
@@ -246,7 +247,7 @@ function* cTorient(h: Runner): Cmd {
 function* cTcount(h: Runner): Cmd {
   const es = yield* texts(h), by = yield* askOpt(tr('Thứ tự đánh số'), { X: tr('Trái sang phải'), Y: tr('Trên xuống dưới'), S: tr('Theo thứ tự chọn') }, 'S'), a = yield* askNum(tr('Số đầu'), 1), d = yield* askNum(tr('Bước tăng'), 1); if (a === null || d === null) return;
   const how = yield* askOpt(tr('Đặt số'), { P: tr('Trước chữ'), S: tr('Sau chữ'), O: tr('Thay chữ') }, 'P'), order = by === 'X' ? [...es].sort((p, q) => p.p.x - q.p.x) : by === 'Y' ? [...es].sort((p, q) => q.p.y - p.p.y) : [...h.sel].flatMap(i => es.find(e => e.id === i) ?? []);
-  order.forEach((e, i) => { const n = num(a + i * d), { fld, ...t } = e; h.doc.replace(e.id, { ...t, s: how === 'O' ? n : how === 'P' ? `${n} ${e.s}` : `${e.s} ${n}` }); });
+  order.forEach((e, i) => { const n = num(a + i * d), { fld, ...t } = e; h.doc.replace(e.id, swapped(t, s => (how === 'O' ? n : how === 'P' ? `${n} ${s}` : `${s} ${n}`))); });
 }
 function* cTcircle(h: Runner): Cmd {
   const es = yield* texts(h), k = yield* askNum(tr('Khoảng hở so với chiều cao chữ'), 0.35, v => v >= 0), o = yield* askOpt(tr('Khung quanh chữ'), { C: tr('Tròn'), R: tr('Chữ nhật'), S: tr('Hai đầu tròn') }, 'C');

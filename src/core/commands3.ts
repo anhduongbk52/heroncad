@@ -48,7 +48,7 @@ function* cHatchEdit(h: Runner): Cmd {
   for (;;) {
     const e = cur(), k = yield* askOpt(tr`${PATTERNS[e.pattern]?.label ?? e.pattern}, tỷ lệ ${num(e.scale)}, góc ${num(e.angle / deg)}°. Đổi`, { P: tr('Mẫu'), C: tr('Tỷ lệ'), G: tr('Góc'), Q: tr('Xong') }, 'Q');
     if (k === 'Q') return;
-    if (k === 'P') { const ks = Object.keys(PATTERNS), i = +(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(Math.max(0, ks.indexOf(e.pattern)) + 1))) - 1; set(x => restyle(x, ks[i], x.pattern === 'SOLID' ? h.mem.hScale : x.scale, x.angle)); }
+    if (k === 'P') { const ks = Object.keys(PATTERNS), i = +(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(Math.max(0, ks.indexOf(e.pattern)) + 1))) - 1; set(({ grad, ...x }) => restyle(x, ks[i], x.pattern === 'SOLID' ? h.mem.hScale : x.scale, x.angle)); }
     else if (k === 'C') { const v = yield* askNum(tr('Tỷ lệ mẫu'), Number(num(e.scale)), v => v > 0); if (v) set(x => restyle(x, x.pattern, v, x.angle)); }
     else { const v = yield* askAng(h, tr('Góc thêm (độ)'), Number(num(e.angle / deg))); if (v !== null) set(x => restyle(x, x.pattern, x.scale, v * deg)); }
   }

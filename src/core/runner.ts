@@ -196,7 +196,7 @@ export class Runner {
       if (q) {
         this.last = q; const f = this.frame, take = (es: (Entity | null)[], box?: Box) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); this.take(l.flatMap(e => this.kin(e.id)), box); this.selected(); };
         if (!f) return take([this.hit(q, this.aper())]); if (!f.a) { f.a = q; return this.log(tr('Góc đối diện')); }
-        this.frame = null; const b = boxOf([f.a, q]); return take(this.pool.near(b).filter(e => this.pool.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
+        this.frame = null; const b = boxOf([f.a, q]); return take(this.pool.near(b).filter(e => this.pool.isEditable(e) && inWindow(this.pool.face(e), b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
       }
       if (/^R(EMOVE)?$/.test(up) || /^A(DD)?$/.test(up)) { this.dropping = up[0] === 'R'; return this.log(this.dropping ? tr('Chọn đối tượng cần bỏ ra. Gõ A để thêm lại.') : tr('Chọn đối tượng cần thêm.')); }
       if (up === 'ALL') { this.take(this.pool.list().filter(e => this.pool.isEditable(e)).map(e => e.id)); return this.selected(); }
@@ -214,6 +214,7 @@ export class Runner {
       const p = parsePoint(s, this.last);
       if (p) return this.point(p);
       if (n !== null && r.num) return this.step({ num: n });
+      if (r.turn && s.startsWith('<') && parseNum(s.slice(1)) !== null) return this.step({ num: parseNum(s.slice(1))! });
       if (r.num && /^(\d+\.?\d*|\.\d+)X$/.test(up)) return this.step({ num: parseFloat(up) }); // 2X khi thu phóng
       if (r.num && /^[\d.]+(\/[\d.]+)?XP$/.test(up)) { const k = parseScale(up.slice(0, -2)); if (k) return this.step({ num: k, xp: true }); }
       if (n !== null && r.base) {
@@ -254,7 +255,7 @@ export class Runner {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
     for (const e of d0.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
       if ((editable && !d0.isEditable(e)) || !d0.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
-      const d = hitDist(e, q);
+      const d = hitDist(d0.face(e), q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn
       if (d <= bd) { bd = d; best = e; }
@@ -267,7 +268,7 @@ export class Runner {
     const near: { e: Entity; d: number; i: number }[] = [];
     this.pool.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).forEach((e, i) => {
       if (e.id === first.id || (editable && !this.pool.isEditable(e)) || !this.pool.framed(e)) return;
-      const d = hitDist(e, q); if (d <= tol) near.push({ e, d: e.type === 'hatch' || (d === 0 && isWide(e) && nearest(e, q)!.d > tol) ? Infinity : d, i });
+      const d = hitDist(this.pool.face(e), q); if (d <= tol) near.push({ e, d: e.type === 'hatch' || (d === 0 && isWide(e) && nearest(e, q)!.d > tol) ? Infinity : d, i });
     });
     const seen = new Set(this.kin(first.id)), out = [first];
     for (const { e } of near.sort((a, b) => (a.d === b.d ? b.i - a.i : a.d - b.d))) { if (seen.has(e.id)) continue; this.kin(e.id).forEach(i => seen.add(i)); out.push(e); }

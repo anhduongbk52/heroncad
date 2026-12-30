@@ -89,7 +89,7 @@ export const EN: Record<string, string> = {
   "Bán trục thứ hai": "Specify distance to other axis",
   "Góc nghiêng": "Rotation",
   "Góc nghiêng của đường tròn quanh trục (0 đến 89.4 độ)": "Specify rotation around major axis (0 to 89.4 degrees)",
-  "Góc đầu (độ, tính từ trục thứ nhất)": "Specify start angle (degrees, from the first axis)",
+  "Góc đầu (độ, tính từ trục lớn)": "Specify start angle (degrees, from the major axis)",
   "Góc cuối (độ)": "Specify end angle (degrees)",
   "Góc quét": "Included angle",
   "Góc quét (độ)": "Specify included angle for arc (degrees)",
@@ -2926,4 +2926,6 @@ export const EN: Record<string, string> = {
   "Khối \"{0}\" đang được sửa rồi.": "Block \"{0}\" is already being edited.",
   "Trở lại khối \"{0}\".": "Back to block \"{0}\".",
   "Khối \"{0}\" chứa khối đang sửa. Đóng khối đang sửa (BC) rồi mới mở được.": "Block \"{0}\" contains the block being edited. Close the current block (BC) before opening it.",
+  "Kiểu chuyển màu {0} → tô gần đúng": "Gradient type {0} → approximate fill",
+  "Chuyển màu ({0})": "Gradient ({0})",
 };

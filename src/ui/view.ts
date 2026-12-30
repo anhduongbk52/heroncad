@@ -10,12 +10,13 @@ import { fldMarks, tabShown } from '../core/fldmark';
 import { type Fld, fldOf } from '../core/field';
 import { dimTxt } from '../core/table';
 import { leadEnts, leadParts } from '../core/leader';
-import { hatchSegs, spacing } from '../core/hatch';
+import { gradFill, hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { FONTS, Face, faceOf } from '../core/style';
 import { type Ink, setText } from '../core/glyphs';
 import { bars, layout } from '../core/mtext';
-import { isOn, type Doc, type Vp } from '../core/doc';
+import { type Vis, partOn } from '../core/blocks';
+import { type Doc, type Vp } from '../core/doc';
 import { Mat, transform } from '../core/ops';
 import { sheetOf, vpBox, vpLoop, vpSees } from '../core/vport';
 import { cssColor } from '../core/color';
@@ -227,7 +228,13 @@ export class View {
     ink(2); this.text(c, g.text, part); for (const t of g.more) this.text(c, t);
   }
   private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of e.loops) this.path(c, { type: 'poly', closed: true, v }); }
-  hatch(c: CanvasRenderingContext2D, e: HatchS) {
+  /** tone: màu của vùng chuyển màu sau khi làm mờ layer khóa. */
+  hatch(c: CanvasRenderingContext2D, e: HatchS, tone = (x: Color) => cssColor(x)) {
+    if (e.grad) {
+      const g = gradFill({ ...e, grad: e.grad }), a = this.toS(g.a), b = this.toS(g.b), own = c.fillStyle, r = Math.hypot(b.x - a.x, b.y - a.y), f = g.round ? c.createRadialGradient(a.x, a.y, 0, a.x, a.y, r) : c.createLinearGradient(a.x, a.y, b.x, b.y);
+      for (const [t, x] of g.stops) f.addColorStop(t, tone(x));
+      c.fillStyle = f; c.beginPath(); this.loops(c, e); c.fill('evenodd'); c.fillStyle = own; return;
+    }
     const solid = e.pattern === 'SOLID', segs = solid || spacing(e) * this.scale < 2.5 ? null : hatchSegs(e);
     if (!segs) { c.beginPath(); this.loops(c, e); if (!solid) c.globalAlpha = 0.3; c.fill('evenodd'); c.globalAlpha = 1; return; }
     c.beginPath(); for (const [a, b] of segs) this.trace(c, { k: 's', a, b }); c.stroke();
@@ -286,7 +293,7 @@ export class View {
     c.setLineDash([]); c.globalAlpha = 1; c.fillStyle = DESK; c.fillRect(0, 0, this.w, this.h);
     c.fillStyle = '#0004'; c.fillRect(a.x + 5, a.y + 5, z.x - a.x, z.y - a.y); c.fillStyle = '#ffffff'; c.fillRect(a.x, a.y, z.x - a.x, z.y - a.y);
     let n = 0;
-    const at = this.box, on = doc.layers.map(x => [x.name, isOn(x)] as [string, boolean]);
+    const at = this.box;
     for (const e of es) {
       if (e.off || !overlap(vpBox(e), at)) continue;
       const v = this.using(this.inside(e, this.map)), m = this.toS(e.c), sees = vpSees(e), s = v.box;
@@ -294,10 +301,10 @@ export class View {
       v.lim = e.tw ? sees : { x0: Math.max(sees.x0, s.x0), y0: Math.max(sees.y0, s.y0), x1: Math.min(sees.x1, s.x1), y1: Math.min(sees.y1, s.y1) };
       c.save(); c.beginPath(); this.path(c, { type: 'poly', closed: true, v: vpLoop(e) }); c.clip();
       if (e.tw) { c.translate(m.x, m.y); c.rotate(-e.tw); c.translate(-m.x, -m.y); }
-      n += v.space(c, doc, { ...o, bare: true }, 0, doc.ltscale * (doc.pslt ? this.scale : v.scale), new Map(on.map(([k, x]) => [k, x && !e.frz?.includes(k)])));
+      n += v.space(c, doc, { ...o, bare: true }, 0, doc.ltscale * (doc.pslt ? this.scale : v.scale), doc.vis(e.frz));
       c.restore();
     }
-    return n + this.space(c, doc, { ...o, bare: true }, l.id, doc.ltscale * this.scale, new Map(on));
+    return n + this.space(c, doc, { ...o, bare: true }, l.id, doc.ltscale * this.scale, doc.vis());
   }
   /** Vẽ nét của một cảnh bằng card đồ họa rồi chép vào c, theo đúng vùng cắt và phép xoay đang đặt trên c. */
   private strokes(g: Gpu, c: CanvasRenderingContext2D, s: Scene, pen: (l: Look) => Pen | undefined, over?: Pen, by?: Mat) {
@@ -307,11 +314,11 @@ export class View {
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.drawImage(g.canvas, 0, 0); c.restore();
   }
   /** Vẽ một không gian. bare: không tô nền, không lưới; dk: số điểm ảnh của một đơn vị mẫu nét. */
-  private space(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean; bare?: boolean }, k0: number, dk: number, on?: Map<string, boolean>): number {
+  private space(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean; bare?: boolean }, k0: number, dk: number, on: Vis = doc.vis(k0 ? undefined : doc.port?.frz)): number {
     c.setLineDash([]); c.globalAlpha = 1;
     if (!o.bare) { c.fillStyle = this.theme.bg; c.fillRect(0, 0, this.w, this.h); if (o.grid) this.drawGrid(c); }
     const vb = this.box, layers = new Map(doc.layers.map(l => [l.name, l]));
-    const seen = (n: string) => (on ? on.get(n) ?? true : isOn(layers.get(n) ?? doc.layers[0]) && !(k0 ? undefined : doc.port?.frz)?.includes(n));
+    const seen = (e: Pick<Look, 'layer' | 'under'>) => partOn(e, on);
     const g = doc.slots(k0).length > HEAVY ? theGpu(View.gpu) : null;
     const pen = (v: number) => (o.lw && v > 0 ? Math.max(1, v * 0.0378) : 1);
     let key = '', open = false;
@@ -322,10 +329,10 @@ export class View {
     const W = Math.ceil(this.w) + 12, hit = new Uint8Array(W * (Math.ceil(this.h) + 12)), dots = new Map<string, number[]>();
     const ink = (e: Look) => { const css = cssColor(e.color === 0 ? 7 : e.color ?? (layers.get(e.cl ?? e.layer) ?? layers.get(e.layer) ?? doc.layers[0]).color); return this.theme.light ? (css === '#ffffff' ? '#1d2429' : css) : css === '#000000' ? '#5b646c' : css; };
     const look = (lt: string | undefined, tl: string | undefined, l: { ltype: string }) => (lt === 'BYBLOCK' ? 'CONTINUOUS' : lt ?? (layers.get(tl ?? '') ?? l).ltype);
-    const tone = (e: Look) => { const css = ink(e); return View.fade > 0 && (layers.get(e.layer) ?? doc.layers[0]).locked ? blend(css, this.theme.bg, View.fade / 100) : css; };
+    const faded = (e: Look, css: string) => (View.fade > 0 && (layers.get(e.layer) ?? doc.layers[0]).locked ? blend(css, this.theme.bg, View.fade / 100) : css), tone = (e: Look) => faded(e, ink(e));
     const take = (e: Entity, size: number) => {
       if (e.id === View.editing && e.type === 'text') return;
-      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(this.shade ? tabShown(e) : e)) { const b = bbox(k); if (seen(k.layer) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(this.shade ? tabShown(e) : e)) { const b = bbox(k); if (seen(k) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
       const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
@@ -337,18 +344,18 @@ export class View {
       let all = scenes.get(doc); if (!all) scenes.set(doc, (all = new Map()));
       let s = all.get(k0); if (!s) all.set(k0, (s = newScene()));
       g.sync(s, doc.slots(k0), doc.version);
-      const near = s.rest.filter(e => seen(e.layer) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
+      const near = s.rest.filter(e => seen(e) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
       const flats = this.flats(doc, k0);
       for (const e of near) if (flats.has(e)) { this.image(c, e as ImageS); n0++; }
       masks = near.filter(e => (e.type === 'wipe' || (e.type === 'image' && !flats.has(e))) && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
-      for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e); } }
+      for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e, x => faded(e, cssColor(x))); } }
       this.strokes(g, c, s, l => {
-        if (!seen(l.layer) || (l.wipe && !(l.wipe === 'image' ? doc.imageFrame : doc.wipeFrame)) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
+        if (!seen(l) || (l.wipe && !(l.wipe === 'image' ? doc.imageFrame : doc.wipeFrame)) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
         const y = layers.get(l.layer) ?? doc.layers[0], lt = l.gap ? 'CONTINUOUS' : look(l.ltype, l.tl, y);
         return { rgb: rgb(tone(l)), w: pen(ownLw(l) ?? (layers.get(l.wl ?? '') ?? y).lw) * kr, dash: this.dash(doc.ltypes[lt], dk * (l.lts ?? 1)).map(v => v * kr) };
       });
       for (const e of near) if (e.type !== 'hatch' && e.type !== 'wipe' && e.type !== 'image') { const b = bbox(e); take(e, Math.max(b.x1 - b.x0, b.y1 - b.y0)); }
-    } else if (on) doc.scan(vb, 5 / this.scale, take, k0, on); else doc.scan(vb, 5 / this.scale, take, k0);
+    } else doc.scan(vb, 5 / this.scale, take, k0, on);
     for (const [t, d] of dots) { c.fillStyle = t; for (let i = 0; i < d.length; i += 2) c.fillRect(d[i], d[i + 1], 1, 1); }
     const paint = (es: Entity[]) => { for (const e of es) {
       const l = layers.get(e.layer) ?? doc.layers[0];
@@ -359,7 +366,7 @@ export class View {
         c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk * (e.lts ?? 1)));
       }
       if (e.type === 'text') { flush(); if (this.shade && !e.tag) this.back(c, e, fldOf(e)); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
-      else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
+      else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e, x => faded(e, cssColor(x))); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
       else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); if (this.shade) this.back(c, g.text, fldOf(dimTxt(e))); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
@@ -373,7 +380,7 @@ export class View {
     // Card đồ họa vẽ mọi nét cùng lúc nên chưa che được gì: với mỗi vùng che, tô nền rồi vẽ lại phần nằm trên nó
     for (const w of masks) {
       const b = bbox(w); items = [];
-      if (on) doc.scan(b, 0, take, k0, on); else doc.scan(b, 0, take, k0);
+      doc.scan(b, 0, take, k0, on);
       const i = items.indexOf(w); if (i < 0) continue;
       c.save(); c.setLineDash([]); c.beginPath(); this.path(c, w); c.closePath(); c.clip(); key = ''; paint(items.slice(i)); c.restore(); key = ''; n += items.length - i;
     }
@@ -408,6 +415,7 @@ export class View {
     c.strokeStyle = c.fillStyle = color; c.lineWidth = width;
     const g = es.length > 400 || es.some(e => e.type === 'ghost') ? theGpu(View.gpu) : null;
     if (g && es.length > 400) { this.crowd(g, c, es as Entity[], color, width, doc); return; }
+    if (doc) es = es.map(e => (e.type === 'insert' && 'id' in e ? doc.face(e) : e)); // hình ẩn trong khối thì không tô sáng
     const of = doc && this.dashFor(doc), put = (e: Entity | Shape) => {
       const d = of && e.type !== 'text' && e.type !== 'hatch' && e.type !== 'dim' ? of(e as Partial<Look>) : dash; c.setLineDash(d);
       if (e.type === 'insert' && of && !e.def.tab) for (const x of expand(e as Entity & InsertS)) { c.setLineDash(x.type === 'text' || x.type === 'hatch' || x.type === 'dim' ? [] : of(x)); this.shape(c, x); } else this.shape(c, e);
@@ -420,11 +428,12 @@ export class View {
   }
   /** Phủ màu rất nhiều đối tượng: nét do card đồ họa vẽ, chữ và mảng tô vẽ bằng canvas như thường. by: phép biến đổi của hình xem trước. */
   private crowd(g: Gpu, c: CanvasRenderingContext2D, es: Entity[], color: string, width: number, doc?: Doc, by?: Mat) {
-    const s = markScene(g, es, doc), kr = Math.hypot(c.getTransform().a, c.getTransform().b), over: Pen = { rgb: rgb(color), w: width * kr, dash: [] }, of = doc && this.dashFor(doc);
-    this.strokes(g, c, s, l => (l.gap && l.gap * this.scale < 2.5 ? undefined : of && !l.gap ? { ...over, dash: of(l).map(v => v * kr) } : over), of ? undefined : over, by);
+    const s = markScene(g, es, doc), kr = Math.hypot(c.getTransform().a, c.getTransform().b), over: Pen = { rgb: rgb(color), w: width * kr, dash: [] }, of = doc && this.dashFor(doc), v = by ? undefined : doc?.vis(doc.space ? undefined : doc.port?.frz);
+    this.strokes(g, c, s, l => ((l.gap && l.gap * this.scale < 2.5) || (v && !partOn(l, v)) ? undefined : of && !l.gap ? { ...over, dash: of(l).map(v => v * kr) } : over), of ? undefined : over, by);
     const at = this.box, m = 1 / this.scale; let n = 0;
     c.setLineDash([]);
     for (const e of s.rest) {
+      if (v && !partOn(e, v)) continue;
       const k = by ? undefined : bbox(e);
       if (k && (!overlap(k, at, 5 * m) || (k.x1 - k.x0 < m && k.y1 - k.y0 < m))) continue;
       if (by && ++n > 400) break;

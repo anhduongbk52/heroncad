@@ -2,7 +2,8 @@
 import { tr } from './lang';
 import { bare } from './width';
 import { Pt, TAU, add, dot, mul, perp, polar, primAt, pt, boxOf, Box, inBox } from './geom';
-import type { Entity, HatchS, Vtx } from './entities';
+import type { Color, Entity, Grad, HatchS, Vtx } from './entities';
+import { cssColor } from './color';
 import { bulgePrim } from './geom';
 
 /** Một họ nét song song: góc a (rad), điểm gốc p, bước dời d giữa hai nét, dash như kiểu nét (âm = trống). */
@@ -26,11 +27,12 @@ export const patternLines = (name: string, scale: number, angle: number): HatchL
 });
 /** Đổi mẫu, tỷ lệ hoặc góc; mẫu lạ từ file ngoài được co giãn từ nét đang có. */
 export function restyle(e: HatchS, pattern: string, scale: number, angle: number): HatchS {
+  if (e.grad) { const { grad, ...r } = e; return pattern === 'SOLID' ? { ...r, grad: angle === e.angle ? grad : { ...grad, ang: angle } } : restyle(r, pattern, scale, angle); }
   if (PATTERNS[pattern]) return { ...e, pattern, scale, angle, lines: patternLines(pattern, scale, angle) };
   const k = scale / e.scale, t = angle - e.angle;
   return { ...e, pattern, scale, angle, lines: e.lines.map(l => ({ a: l.a + t, p: spin(mul(l.p, k), t), d: spin(mul(l.d, k), t), dash: l.dash.map(v => v * k) })) };
 }
-const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'sp']);
+const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'inv', 'sp', 'under']);
 /** Hai đối tượng có cùng hình, bỏ qua layer, màu, nét. */
 export const sameForm = (a: Entity, b: Entity) => { if (a === b) return true; const k = (e: Entity) => JSON.stringify(Object.entries(e).filter(([n, v]) => !LOOK.has(n) && v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1))); return a.type === b.type && a.type !== 'insert' && k(a) === k(b); };
 /** Đường bao của từng vòng; null khi không có liên kết, vùng gạch đã sửa riêng hoặc thiếu đường bao. */
@@ -55,6 +57,31 @@ export function inside(loops: Pt[][], q: Pt): boolean {
   let c = false;
   for (const l of loops) for (let i = 0, j = l.length - 1; i < l.length; j = i++) if (l[i].y > q.y !== l[j].y > q.y && q.x < ((l[j].x - l[i].x) * (q.y - l[i].y)) / (l[j].y - l[i].y) + l[i].x) c = !c;
   return c;
+}
+/** Cách tô của vùng chuyển màu: dải thẳng từ a tới b, hoặc vòng tròn tâm a đi qua b. Kiểu LINEAR và CYLINDER đúng theo số đo AutoCAD; các kiểu khác là gần đúng. */
+export interface GradFill { round: boolean; a: Pt; b: Pt; stops: [number, Color][] }
+/** Kiểu vẽ được đúng, không cần báo khi mở file. */
+export const gradExact = (g: Grad) => /^(LINEAR|(INV)?CYLINDER)$/.test(g.name) && (!g.shift || ((g.shift === 1 || g.shift === 0.5) && g.cols.length < 3));
+/** Có độ lệch: vị trí t = 0, 0.05... 1 trên dải lấy màu ở đâu; đo từ bản in của AutoCAD. AutoCAD tô độ lệch 0.5 giống hệt 1; các giá trị khác chưa đo, coi như vậy. */
+const SHIFT = [0, 0.09, 0.17, 0.25, 0.33, 0.408, 0.478, 0.533, 0.569, 0.602, 0.637, 0.672, 0.708, 0.743, 0.778, 0.814, 0.85, 0.885, 0.921, 0.955, 0.99];
+const hex = (v: number[]) => '#' + v.map(x => Math.round(x).toString(16).padStart(2, '0')).join(''), chan = (c: Color) => { const s = cssColor(c); return [1, 3, 5].map(i => parseInt(s.slice(i, i + 2), 16)); };
+const tint = (a: Color, b: Color, k: number): Color => { if (k < 1e-9) return a; if (k > 1 - 1e-9) return b; const p = chan(a), q = chan(b); return hex(p.map((v, i) => v + (q[i] - v) * k)); };
+export function gradFill(e: HatchS & { grad: Grad }): GradFill {
+  const g = e.grad, ps = flatLoops(e).flat(), u = polar(pt(0, 0), 1, g.ang), n = perp(u), cs = [...g.cols].sort((p, q) => p.v - q.v).map((c): Color => (c.rgb !== undefined ? '#' + c.rgb.toString(16).padStart(6, '0') : c.aci ?? 7));
+  if (cs.length < 2) { const c = chan(cs[0] ?? 7), t = Math.min(1, Math.max(0, g.tint)), to = t < 0.5 ? 0 : 255, k = Math.abs(t - 0.5) * 2; cs.splice(0, 1, hex(c), hex(c.map(v => v + (to - v) * k))); }
+  // Dải màu trải theo hình chiếu của khung bao lên hướng tô, không theo chính vùng
+  const box = boxOf(ps), cn = [pt(box.x0, box.y0), pt(box.x1, box.y0), pt(box.x1, box.y1), pt(box.x0, box.y1)], xs = cn.map(p => dot(p, u)), ys = cn.map(p => dot(p, n));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), at = (x: number, y: number) => pt(u.x * x + n.x * y, u.y * x + n.y * y), xm = (x0 + x1) / 2, ym = (y0 + y1) / 2;
+  const kind = g.name.replace(/^INV/, ''), last = cs[cs.length - 1], [p, q] = g.name.startsWith('INV') ? [last, cs[0]] : [cs[0], last];
+  /** 20 khoảng đều; f: phần của màu q tại t. */
+  const ramp = (f: (t: number) => number) => Array.from({ length: 21 }, (_, i): [number, Color] => [i / 20, tint(p, q, f(i / 20))]), bend = (t: number) => (g.shift ? SHIFT[Math.round(t * 20)] : t);
+  if (kind === 'CYLINDER') return { round: false, a: at(x0, ym), b: at(x1, ym), stops: ramp(t => Math.sin(Math.PI * bend(t))) };
+  // Hình vuông cùng tâm khung bao, cạnh bằng cạnh dài: SPHERICAL lấy tâm, HEMISPHERICAL lấy giữa cạnh dưới
+  const side = Math.max(box.x1 - box.x0, box.y1 - box.y0), fall = (t: number) => Math.cos((Math.PI / 2) * t);
+  if (kind === 'SPHERICAL') return { round: true, a: at(xm, ym), b: at(xm + side / 2, ym), stops: ramp(fall) };
+  if (kind === 'HEMISPHERICAL') return { round: true, a: at(xm, ym - side / 2), b: at(xm, ym + side / 2), stops: ramp(fall) };
+  if (kind === 'CURVED') return { round: false, a: at(xm, y0), b: at(xm, y1), stops: ramp(fall) };
+  return { round: false, a: at(x0, ym), b: at(x1, ym), stops: g.shift && cs.length < 3 ? ramp(bend) : cs.map((c, i): [number, Color] => [i / (cs.length - 1), c]) };
 }
 const flats = new WeakMap<HatchS, Pt[][]>(), segs = new WeakMap<HatchS, [Pt, Pt][] | null>();
 export const flatLoops = (e: HatchS) => { let f = flats.get(e); if (!f) flats.set(e, (f = e.loops.map(flatten))); return f; };

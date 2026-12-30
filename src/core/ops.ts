@@ -100,6 +100,7 @@ export function transform(e: Shape, m: Mat): Shape {
     case 'hatch': {
       const w = (d: Pt) => len(applyV(m, d));
       return { ...e, loops: e.loops.map(v => (transform({ type: 'poly', closed: true, v } as PolyS, m)).v), scale: e.scale * k, angle: norm(ang(applyV(m, polar(pt(0, 0), 1, e.angle)))),
+        ...(e.grad && { grad: { ...e.grad, ang: turnGrad(m, e.grad.ang) } }),
         lines: e.lines.map(l => { const u = polar(pt(0, 0), 1, l.a); return { a: ang(applyV(m, u)), p: M(l.p), d: applyV(m, l.d), dash: l.dash.map(v => v * w(u)) }; }) };
     }
     case 'insert': {
@@ -225,8 +226,23 @@ export function sideOf(e: Shape, q: Pt): number {
   return cross(t, sub(q, h.p)) >= 0 ? 1 : -1;
 }
 
+/**
+ * Chỗ hai đoạn song song p rồi q gặp nhau ở một góc.
+ * Ưu tiên chỗ chúng cắt nhau thật, rồi tới chỗ kéo dài ngắn nhất về phía trước. Không gặp thì undefined. lap: góc lõm, hai đoạn chồng lên nhau nên không được kéo dài.
+ */
+export function meet(p: Extract<Prim, { k: 's' | 'a' }>, q: Extract<Prim, { k: 's' | 'a' }>, lap = false): Pt | undefined {
+  const m = mid(primAt(p, 1), primAt(q, 0)), near = (l: Pt[]) => l.sort((a, b) => dist(a, m) - dist(b, m))[0], on = near(intersect(p, q)); if (on || lap) return on;
+  /** Phải kéo e dài thêm bao nhiêu mới tới x; back: kéo từ đầu mút đầu. Vô cực nếu x nằm phía sau. */
+  const grow = (e: typeof p, x: Pt, back: boolean) => {
+    if (e.k === 's') { const l = dist(e.a, e.b), s = primParam(e, x), g = (back ? -s : s - 1) * l; return g > -1e-6 ? Math.max(0, g) : Infinity; }
+    const g = Math.sign(e.sw), t = ang(sub(x, e.c)), w = norm(back ? (e.a0 - t) * g : (t - e.a0 - e.sw) * g); return w > TAU - 1e-7 ? 0 : w < Math.PI && w + Math.abs(e.sw) < TAU ? w * e.r : Infinity;
+  };
+  const xs = intersect(p, q, true, true), best = xs.map(x => ({ x, g: grow(p, x, false) + grow(q, x, true) })).sort((a, b) => a.g - b.g)[0];
+  return best && best.g < Infinity ? best.x : undefined;
+}
 /** Tạo hình song song, d > 0 về bên trái chiều đi. */
-export function offset(e: Shape, d: number): Shape {
+/** loose: góc lõm mà hai đoạn không cắt nhau thì vẫn kéo dài tới chỗ gần nhất; chỉ dùng cho đa tuyến tự cắt. */
+export function offset(e: Shape, d: number, loose = false): Shape {
   if (e.type === 'line') { const n = mul(perp(unit(sub(e.b, e.a))), d); return line(add(e.a, n), add(e.b, n)); }
   if (e.type === 'circle' || e.type === 'arc') {
     if (e.r - d <= 1e-9) throw new OpError(tr('Khoảng cách lớn hơn bán kính.'));
@@ -260,8 +276,7 @@ export function offset(e: Shape, d: number): Shape {
   for (let i = 0; i < (e.closed ? n : n - 1); i++) {
     const j = (i + 1) % n, a = ends[i].e, b = ends[j].s;
     if (same(a, b)) continue;
-    const m = mid(a, b), xs = intersect(off[i], off[j], true, true).sort((p, q) => dist(p, m) - dist(q, m));
-    if (xs.length) { ends[i].e = xs[0]; ends[j].s = xs[0]; }
+    const lap = cross(primTangent(src[i], 1), primTangent(src[j], 0)) * d > 1e-6 * Math.abs(d), x = meet(off[i], off[j], lap) ?? (loose ? intersect(off[i], off[j], true, true).sort((p, q) => dist(p, mid(a, b)) - dist(q, mid(a, b)))[0] : undefined); if (x) { ends[i].e = x; ends[j].s = x; } else if (lap && !loose) throw tooFar(); // góc lõm mà không cắt nhau: có đoạn đã bị nuốt hết
   }
   const v: Vtx[] = [];
   off.forEach((p, i) => {
@@ -275,7 +290,10 @@ export function offset(e: Shape, d: number): Shape {
     }
     v.push({ ...s, b, ...keep[i].w });
     const next = i < n - 1 ? ends[i + 1].s : e.closed ? ends[0].s : null;
-    if (!next || !same(next, t)) v.push({ ...t, b: 0, ...(next && wid(keep[i].w.w1)) });
+    if (next && !same(next, t)) { // hai đoạn không gặp nhau dù kéo dài: nối bằng cung quanh đỉnh gốc, như AutoCAD
+      const o = primAt(src[i], 1), a0 = ang(sub(t, o)), a1 = ang(sub(next, o));
+      v.push({ ...t, b: d > 0 ? -Math.tan(norm(a0 - a1) / 4) : Math.tan(norm(a1 - a0) / 4), ...wid(keep[i].w.w1) });
+    } else if (!next) v.push({ ...t, b: 0 });
   });
   return { type: 'poly', closed: e.closed, v };
 }
@@ -429,6 +447,8 @@ function moveEdge<T extends Pt & { b?: number }>(v: T[], k: number, p: Pt): T[] 
   const b = Math.tan((Math.PI - t) / 2) * (cross(sub(z, a), sub(p, a)) < 0 ? 1 : -1); return v.map((q, i) => (i === k ? { ...q, b } : q));
 }
 /** Điểm nắm của hatch: các đỉnh, rồi giữa các cạnh, rồi tâm. Hatch còn liên kết hoặc quá nhiều đỉnh chỉ có tâm. */
+/** Vạch cùng màu biến đổi theo hình, nên hướng chuyển màu đi theo pháp tuyến của chúng. */
+const turnGrad = (m: Mat, a: number) => { const x = Math.cos(a), y = Math.sin(a), s = m.a * m.d - m.b * m.c < 0 ? -1 : 1; return norm(Math.atan2(s * (m.a * y - m.c * x), s * (m.d * x - m.b * y))); };
 const plainHatch = (e: HatchS) => (e.bond && e.bond.loops === e.loops) || e.loops.reduce((n, l) => n + l.length, 0) > MANY;
 /** Điểm nắm (grip) của đối tượng. */
 export function grips(e: Shape): Grip[] {

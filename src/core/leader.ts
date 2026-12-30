@@ -49,7 +49,7 @@ export function leadParts(e: LeadS): Shape[] {
   return out;
 }
 /** Như leadParts, kèm layer, màu và kiểu nét của đường dẫn. */
-export const leadEnts = (e: LeadS & Partial<Props> & { id?: number }): Entity[] => leadParts(e).map(s => ({ ...s, layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, ...(e.cl !== undefined && { cl: e.cl }), ...(e.tl !== undefined && { tl: e.tl }), ...(e.wl !== undefined && { wl: e.wl }), ...(e.lts !== undefined && { lts: e.lts }), id: e.id ?? 0 }) as Entity);
+export const leadEnts = (e: LeadS & Partial<Props> & { id?: number }): Entity[] => leadParts(e).map(s => ({ ...s, layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, ...(e.under && { under: e.under }), ...(e.cl !== undefined && { cl: e.cl }), ...(e.tl !== undefined && { tl: e.tl }), ...(e.wl !== undefined && { wl: e.wl }), ...(e.lts !== undefined && { lts: e.lts }), id: e.id ?? 0 }) as Entity);
 
 const textBounds = (t: TextS) => boxOf(textCorners(t));
 /** Nhánh duy nhất nằm ngang thì đổi được bên khi kéo chữ sang phía kia của mũi tên. */

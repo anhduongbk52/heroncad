@@ -1,7 +1,7 @@
 /** Dựng hình của kích thước theo kiểu kích thước, cách xếp chỗ theo AutoCAD. */
 import { Pt, ArcP, TAU, add, ang, cross, dist, dot, mid, mul, norm, perp, polar, pt, sub, unit } from './geom';
 import { DimS, TextS, dimArc, dimValue, readable, styled, textBox } from './entities';
-import { layout, readRich } from './mtext';
+import { layout, readRich, symbols } from './mtext';
 import { DimOver, DimStyle, METRIC, dimText, textH, tipsOf } from './dimstyle';
 
 /** ne: số đoạn đầu của segs là đường gióng. deco: nét của đầu mũi tên và khung chữ. more: hai dòng sai lệch. clr: màu đường kích thước, đường gióng, chữ. */
@@ -44,7 +44,7 @@ export function dimGeo(d: DimS): DimGeo {
   const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? 2 * s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
-  const raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, raw ?? d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : T.s, ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
+  const raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, raw ?? d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : symbols(T.s), ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
   const box = textBox(base), W0 = lim ? 0 : box.x1 - box.x0, ht = h * s.tfac, tail = (lim ?? (T.up !== undefined ? [T.up, T.low!] : [])).map((t): TextS => ({ ...bare, h: ht, s: t, ha: 0, va: 0 })), sep = lim ? 0 : h * 0.2, W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + sep : 0;
   const W = W0 + W1, H0 = lim ? 0 : box.y1 - box.y0, sag = Math.max(0, ...tail.map(t => layout(t)[0].low)), pitch = (ht * 4) / 3 + sag, HT = tail.length ? ht + pitch + sag : 0, H = Math.max(H0, HT);
   const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {

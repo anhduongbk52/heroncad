@@ -66,10 +66,11 @@ export function collect(doc: Doc, s: Pick<Spec, 'space' | 'nested' | 'xref' | 'h
   const walk = (list: readonly Entity[], where: string, m: Mat | null, up: string, by: string, depth: number) => {
     for (const e of list) {
       if (e.type === 'viewport' || (e.type === 'text' && e.tag && depth)) continue;
-      const layer = depth && e.layer === '0' ? up : e.layer; if (!s.hidden && (!shown(layer) || (!depth && !doc.isVisible(e)))) continue;
+      if (e.inv && !s.hidden) continue;
+      const layer = depth && e.layer === '0' ? up : e.layer; if (!s.hidden && (depth ? !shown(layer) && (e.type !== 'insert' || doc.layer(layer).frozen) : !doc.isVisible(e))) continue;
       if (e.type !== 'insert') { add(e, where, m, layer, by); continue; }
       if (generated(e.def) || shut.test(e.def.name)) continue; // bảng và khung dung sai không phải khối của người dùng
-      if (!e.def.xref) add(e, where, m, layer, by);
+      if (!e.def.xref && (s.hidden || shown(layer) || !depth)) add(e, where, m, layer, by);
       if (depth < 20 && (e.def.xref ? s.xref : s.nested)) walk(e.def.ents, where, m ? compose(m, insertMat(e)) : insertMat(e), layer, e.color === undefined || e.color === 256 || e.color === 0 ? byLayer : String(e.color), depth + 1);
     }
   };

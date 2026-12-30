@@ -6,7 +6,7 @@ import type { Cmd, Runner } from './runner';
 import type { Ink } from './ctb';
 import { printable } from './doc';
 import { bbox } from './entities';
-import { expand, insertMat } from './blocks';
+import { expand, insertMat, partOn } from './blocks';
 import { valuesOf } from './frame';
 import { Pt, add, ang, dist, dot, mul, norm, polar, pt, sub } from './geom';
 import { apply as applyP, boundsOf, rotation, transform } from './ops';
@@ -66,7 +66,7 @@ function ofInsert(d: Doc, e: Entity & InsertS): Omit<Sheet, 'id' | 'sp' | 'label
     const paper = own[1].toUpperCase(), [a, b] = PAPERS[paper], [w, h] = own[2].toUpperCase() === 'NGANG' ? [b, a] : [a, b], m = insertMat(e), r = rectOf([pt(0, 0), pt(w, 0), pt(w, h), pt(0, h)].map(p => applyP(m, p)));
     if (r) return { ...aim(r, facing(expand(e), e, r)), frame: { paper, k } };
   }
-  const es = expand(e).filter(x => d.isVisible(x)), ink = es.filter(x => !['wipe', 'point', 'xline'].includes(x.type) && printable(d.layer(x.layer)));
+  const es = expand(e).filter(x => partOn(x, d.vis())), ink = es.filter(x => !['wipe', 'point', 'xline'].includes(x.type) && printable(d.layer(x.layer)));
   // Nét khung có khi nằm ở layer không in, nên khung tìm trong mọi nét thấy được
   let r: Rect | null = null; for (const x of es) { const q = polyRect(x); if (q && (!r || q.w * q.h > r.w * r.h)) r = q; }
   const l = lineRect(es, e.rot); if (l && (!r || l.w * l.h > r.w * r.h * 1.0001)) r = l;
@@ -84,7 +84,7 @@ export function sheetsOf(d: Doc, es: Entity[]): Found {
   let skipped = 0, nested = 0, texts: Entity[] | null = null; const all: (Sheet & { plain: boolean })[] = [];
   for (const e of es) {
     let r: Omit<Sheet, 'id' | 'sp' | 'label'> | null = null; if (e.type === 'insert') r = ofInsert(d, e);
-    else { const p = polyRect(e); if (p) { texts ??= d.list(e.sp ?? 0).filter(x => d.isVisible(x)).flatMap((x): Entity[] => (x.type === 'insert' ? expand(x) : [x])).filter(x => x.type === 'text'); r = aim(p, reading(texts, p) ?? 0); } }
+    else { const p = polyRect(e); if (p) { texts ??= d.list(e.sp ?? 0).filter(x => d.isVisible(x)).flatMap((x): Entity[] => (x.type === 'insert' ? expand(d.face(x) as typeof x) : [x])).filter(x => x.type === 'text'); r = aim(p, reading(texts, p) ?? 0); } }
     if (!r) { skipped++; continue; }
     const v = e.type === 'insert' ? valuesOf(e) : {}; all.push({ ...r, id: e.id, sp: e.sp ?? 0, plain: e.type !== 'insert', label: v.SO_BAN_VE || v.TEN_BAN_VE || (e.type === 'insert' && !e.def.name.startsWith('*') ? e.def.name : '') });
   }

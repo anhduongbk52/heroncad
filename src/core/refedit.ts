@@ -40,7 +40,7 @@ export function chainAt(top: Ins, q?: Pt): Ins[] {
 
 /** Phần hình học riêng của từng đối tượng: bản sao đã đổi thuộc tính vẫn giữ nguyên nó, nên nhận ra được bản gốc. */
 const core = (e: Entity): object => { const x = e as unknown as Record<string, object | undefined>; return x.v ?? x.loops ?? x.a ?? x.c ?? x.o ?? x.p ?? x.p1 ?? e; };
-const LOOK = ['layer', 'color', 'ltype', 'lw', 'lts', 'tra'], WORDS = ['s', 'fld', 'rich', 'prompt', 'tag', 'hid'];
+const LOOK = ['layer', 'color', 'ltype', 'lw', 'lts', 'tra', 'inv'], WORDS = ['s', 'fld', 'rich', 'prompt', 'tag', 'hid'];
 const bare = (e: Entity): Entity => { if (!('sp' in e)) return e; const { sp: _, ...r } = e; return r as Entity; };
 
 export class RefEdit {
@@ -135,7 +135,7 @@ export class RefEdit {
         for (const b of t.blocks) if (d.block(b.name) !== b) d.defineBlock(b);
         d.styles = t.styles; d.dimStyles = t.dimStyles; if (t.ltscale !== d.ltscale) d.setLtscale(t.ltscale); if (t.current !== d.current) d.setCurrent(t.current);
         d.remove(w?.out.filter(i => !put.has(i)) ?? []);
-        const to = (w?.put ?? []).map(e => { if (d.get(e.id)) { d.swapIn(e.id, e); return e.id; } const { id: _, layer, color, ltype, lw, lts, tra, ...g } = bare(e); return d.add(g as Shape, { layer, color, ltype, lw, lts, tra }); });
+        const to = (w?.put ?? []).map(e => { if (d.get(e.id)) { d.swapIn(e.id, e); return e.id; } const { id: _, layer, color, ltype, lw, lts, tra, inv, ...g } = bare(e); return d.add(g as Shape, { layer, color, ltype, lw, lts, tra, inv }); });
         d.retie(w?.put ?? [], to);
         if (ents.length !== cur.ents.length || ents.some((e, i) => e !== cur.ents[i])) d.defineBlock({ ...cur, ents });
       });

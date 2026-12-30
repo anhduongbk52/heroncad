@@ -21,7 +21,7 @@ import type { DimOver, DimStyle } from './dimstyle';
 export type Color = number | string; // số ACI hoặc '#rrggbb'
 /** Bề dày nét riêng của đối tượng, undefined là theo layer; ByBlock ngoài khối là mặc định. */
 export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? -3 : e.lw);
-export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
+export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Layer của các khối chứa nó, chỉ có ở hình mở ra từ khối: một layer trong đó đóng băng thì hình ẩn. */ under?: readonly string[]; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Đối tượng ẩn (mã DXF 60): không vẽ, không chọn được, chỉ giữ để ghi lại. */ inv?: true; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
 export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }
@@ -33,10 +33,12 @@ export interface PolyS { type: 'poly'; v: Vtx[]; closed: boolean }
 export interface XlineS { type: 'xline'; p: Pt; u: Pt; ray: boolean }
 export interface PointS { type: 'point'; p: Pt }
 /** ha: 0 trái, 1 giữa, 2 phải. va: 0 đường chân, 1 đáy, 2 giữa, 3 đỉnh. */
-export interface TextS extends Styled { /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
+export interface TextS extends Styled { /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Mã gốc của chữ một dòng có mã %%; chỉ còn dùng khi chữ chưa bị sửa. */ pc?: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
 export type AttS = TextS & Props & { tag: string };
+/** Dữ liệu chuyển màu của HATCH (mã 450 đến 470). ang: hướng, radian; shift: độ lệch; tint: độ nhạt khi chỉ có một màu; cols: vị trí 0..1, màu ACI, màu RGB. */
+export interface Grad { name: string; ang: number; shift: number; one?: true; tint: number; cols: { v: number; aci?: number; rgb?: number }[] }
 /** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
-export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Liên kết với đường bao. */ bond?: Bond }
+export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Chuyển màu; pattern khi đó là SOLID. */ grad?: Grad; /** Liên kết với đường bao. */ bond?: Bond }
 /** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
 /** Đường bao của vùng gạch, theo từng vòng. loops: chính là loops của vùng gạch lúc nó khớp với đường bao; es: các đối tượng ids lúc đó. */
 export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; /** Mã 92; có bit 4 là vòng dò từ điểm bấm. */ flags: number[]; /** Mã 47 chia cho bề hẹp của vùng, đọc từ file. */ px?: number }

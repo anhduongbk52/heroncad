@@ -1,6 +1,6 @@
 /** Các câu hỏi và tiện ích dùng chung cho lệnh. */
 import { tr } from './lang';
-import { Pt, ang, len, norm, overlap, pt, sub } from './geom';
+import { Pt, ang, len, norm, overlap, polar, pt, sub, unit } from './geom';
 import { CircleS, Entity, Shape, bbox, hitDist, poly } from './entities';
 import { expand } from './blocks';
 import * as O from './ops';
@@ -13,6 +13,11 @@ export const deg = Math.PI / 180;
 export function* askPt(msg: string, o: R<'point'> = {}): G<Pt | { opt: string } | { num: number; xp?: boolean } | null> {
   const a = yield { kind: 'point', msg, ...o };
   return a && 'pt' in a ? a.pt : a && ('opt' in a || 'num' in a) ? a : null;
+}
+/** Hỏi hướng đi từ gốc o: gõ góc theo độ hoặc chỉ một điểm. Trả về véc tơ đơn vị; null nếu bỏ qua. */
+export function* askDir(msg: string, o: Pt, preview?: (q: Pt) => (Shape | Ghost)[]): G<Pt | null> {
+  const a = yield* askPt(msg, { base: o, num: true, turn: true, preview: preview ?? (q => [{ type: 'line', a: o, b: q }]) }); if (!a) return null;
+  const d = 'num' in a ? polar(pt(0, 0), 1, a.num * deg) : isPt(a) ? sub(a, o) : pt(0, 0); return len(d) > 1e-9 ? unit(d) : null;
 }
 export const isPt = (a: unknown): a is Pt => !!a && typeof a === 'object' && 'x' in a;
 /** Hỏi số; Enter lấy mặc định. */
@@ -66,7 +71,7 @@ export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
 export const rect = (a: Pt, b: Pt) => poly([a, pt(b.x, a.y), b, pt(a.x, b.y)], true);
 export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length > 400 ? [{ type: 'ghost', es, m }] : es.map(e => O.transform(e as Shape, m)));
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
-export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra });
+export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */
 export function swap(h: Runner, e: Entity, parts: Shape[]) {
   if (!parts.length) return h.doc.remove(e.id);
@@ -88,7 +93,7 @@ export function* askText(msg: string, def?: string): G<string | null> { const a 
 export function nested(h: Runner, e: Entity, q: Pt): Entity {
   if (e.type !== 'insert') return e;
   let best: Entity | null = null, bd = Infinity;
-  for (const c of expand(e)) { const d = hitDist(c, q) + (c.type === 'hatch' ? 1e-6 : 0); if (d < bd) { bd = d; best = c; } }
+  for (const c of expand(h.doc.face(e) as typeof e)) { const d = hitDist(c, q) + (c.type === 'hatch' ? 1e-6 : 0); if (d < bd) { bd = d; best = c; } }
   if (!best) return e;
   return h.doc.fixed(best);
 }

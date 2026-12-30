@@ -3,6 +3,7 @@ import { tr } from './lang';
 import { Box, Pt, add, mid, mul, pt, sub } from './geom';
 import { AttS, Entity, InsertS, Shape, TextS, line, metrics, poly } from './entities';
 import { BlockDef, makeAtts } from './blocks';
+import { coded } from './mtext';
 import { Doc, Layer, mkLayer } from './doc';
 import { PAPERS, SCALES, scaleText } from './plot';
 import { boundsOf } from './ops';
@@ -81,7 +82,7 @@ export const valuesOf = (e: InsertS): Record<string, string> => Object.fromEntri
 /** Lần chèn khung với nội dung các ô; chữ dài được bóp hẹp cho vừa ô. */
 export function frameInsert(def: BlockDef, p: Pt, k: number, vals: Record<string, string>): InsertS {
   const ins: InsertS = { type: 'insert', def, p, sx: k, sy: k, rot: 0 }, one = !vals.TEN_BAN_VE_2?.trim();
-  const att = makeAtts(ins, t => (vals[t] ?? '').replace(/\s+/g, ' ').trim())?.map((a): AttS => {
+  const att = makeAtts(ins, t => coded((vals[t] ?? '').replace(/\s+/g, ' ').trim()))?.map((a): AttS => {
     const f = FIELDS.find(f => f.tag === a.tag);
     if (!f) return a;
     const w = metrics.width(a.s, a.h, a), wf = w > f.w * k ? (f.w * k) / w : 1;

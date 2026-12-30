@@ -1,7 +1,8 @@
 /** Danh mục lệnh vẽ và hiệu chỉnh. */
 import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
-import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back } from './ask';
+import { offsets } from './offset';
+import { G, askDir, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back } from './ask';
 import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
@@ -20,6 +21,7 @@ import { styled, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vt
 import { bare, wid } from './width';
 import * as O from './ops';
 import { InsertS, HatchS, edges } from './entities';
+import { type Coded, coded, editOf, retyped, symbols } from './mtext';
 import { PATTERNS, hatchSegs, mkHatch } from './hatch';
 import { Regions, buildRegions, loopsAt, regionAt } from './region';
 import { Rim, inBlock, mkBond, rimsOf } from './bond';
@@ -87,7 +89,7 @@ function* cPline(h: Runner): Cmd {
     for (;;) {
       const base = v[v.length - 1];
       const a = yield* askPt(arc ? tr('Điểm cuối cung') : tr('Điểm tiếp theo'), {
-        base, opts: { ...(arc ? { L: tr('Đoạn thẳng'), CE: tr('Tâm'), S: tr('Điểm thứ hai'), R: tr('Bán kính'), D: tr('Hướng'), A: tr('Góc ở tâm') } : { A: tr('Cung'), L: tr('Độ dài') }), H: tr('Nửa bề rộng'), W: tr('Bề rộng'), ...(v.length > 2 && { C: tr('Đóng') }), ...(v.length > 1 && { U: tr('Lùi') }) },
+        base, opts: { ...(arc ? { L: tr('Đoạn thẳng'), CE: tr('Tâm'), S: tr('Điểm thứ hai'), R: tr('Bán kính'), D: tr('Hướng'), A: tr('Góc ở tâm') } : { A: tr('Cung'), L: tr('Độ dài') }), H: tr('Nửa bề rộng'), W: tr('Bề rộng'), ...(arc ? v.length > 1 && { CL: tr('Đóng') } : v.length > 2 && { C: tr('Đóng') }), ...(v.length > 1 && { U: tr('Lùi') }) },
         preview: q => [{ type: 'poly', closed: false, v: withNext(q) }],
       });
       if (!a) return;
@@ -105,8 +107,8 @@ function* cPline(h: Runner): Cmd {
           const r = yield* askDist(h, tr('Bán kính'), h.mem.polyR, x => x > 0), t = heading();
           if (r) { h.mem.polyR = r; yield* arcTo(base, q => { const s = dist(base, q) / 2 / r; return s > 1 + 1e-9 ? null : Math.tan(Math.asin(Math.min(1, s)) / 2) * (cross(t, sub(q, base)) < 0 ? -1 : 1); }); }
         } else if (a.opt === 'D') {
-          const t = yield* askPt(tr('Hướng tiếp tuyến tại điểm đầu'), { base, preview: q => [line(base, q)] });
-          if (isPt(t) && !same(t, base)) { h.last = base; yield* arcTo(base, q => tangentBulge(base, sub(t, base), q)); }
+          const t = yield* askDir(tr('Hướng tiếp tuyến tại điểm đầu'), base);
+          if (t) { h.last = base; yield* arcTo(base, q => tangentBulge(base, t, q)); }
         } else if (a.opt === 'S') {
           const s = yield* askPt(tr('Điểm thứ hai trên cung'), { base, preview: q => [line(base, q)] });
           if (isPt(s) && !same(s, base)) yield* arcTo(base, q => bulge3(base, s, q));
@@ -119,7 +121,7 @@ function* cPline(h: Runner): Cmd {
             if (isPt(q) && !same(q, c) && !same(end(q), base)) { accept(put(q)); h.last = end(q); }
           }
         }
-        else if (a.opt === 'C') { accept(grow(bulge(p0), p0).slice(0, -1)); closed = true; return; }
+        else if (a.opt === 'C' || a.opt === 'CL') { accept(grow(bulge(p0), p0).slice(0, -1)); closed = true; return; }
         else { const { x, y, w0 = 0, w1 = 0 } = v[v.length - 2]; v = [...v.slice(0, -2), { x, y, b: 0 }]; cur = { a: w0, z: w1 }; h.last = v[v.length - 1]; }
       }
     }
@@ -202,7 +204,7 @@ function* cArc(h: Runner): Cmd {
   if (isPt(c)) { if (!same(c, a) && !same(c, e)) h.doc.add(arcEnd(c, a, e)); return; }
   if (!c || !('opt' in c)) return;
   if (c.opt === 'A') { const g = yield* askNum(tr('Góc ở tâm (độ, âm là cùng chiều kim đồng hồ)'), undefined, v => v !== 0 && Math.abs(v) < 360); if (g) bow(a, e, Math.tan((g * deg) / 4)).forEach(s => h.doc.add(s)); }
-  else if (c.opt === 'D') { const t = yield* askPt(tr('Hướng tiếp tuyến tại điểm đầu'), { base: a, preview: q => (same(q, a) ? [] : bow(a, e, tangentBulge(a, sub(q, a), e))) }); if (isPt(t) && !same(t, a)) bow(a, e, tangentBulge(a, sub(t, a), e)).forEach(s => h.doc.add(s)); }
+  else if (c.opt === 'D') { const t = yield* askDir(tr('Hướng tiếp tuyến tại điểm đầu'), a, q => (same(q, a) ? [] : bow(a, e, tangentBulge(a, sub(q, a), e)))); if (t) bow(a, e, tangentBulge(a, t, e)).forEach(s => h.doc.add(s)); }
   else {
     const half = dist(a, e) / 2, r = yield* askDist(h, tr`Bán kính (tối thiểu ${num(half)}, âm để lấy cung lớn)`, undefined, v => Math.abs(v) >= half - 1e-9 && v !== 0);
     if (r) { const w = 2 * Math.asin(Math.min(1, half / Math.abs(r))); bow(a, e, Math.tan((r > 0 ? w : TAU - w) / 4)).forEach(s => h.doc.add(s)); }
@@ -303,7 +305,7 @@ function* cEllipse(h: Runner): Cmd {
   if (isPt(a)) {
     const p = a, b = yield* askPt(tr('Đầu kia của trục'), { base: p, preview: q => [line(p, q)] });
     if (!isPt(b) || same(p, b)) return;
-    c = mid(p, b); u = sub(b, c);
+    c = mid(p, b); u = sub(p, c); // trục lớn hướng về điểm chỉ trước, như AutoCAD
   } else {
     const o = yield* askPt(tr('Tâm elip'));
     if (!isPt(o)) return;
@@ -319,9 +321,9 @@ function* cEllipse(h: Runner): Cmd {
   if (!(r > 0)) return;
   const e = mk(r);
   if (!arc) { h.doc.add(e); return; }
-  // Góc đo từ trục thứ nhất; tham số elip khác góc thật nên phải đổi
-  const par = (dir: number) => { const w = dir - ang(e.mj); return norm(Math.atan2(Math.sin(w) / e.ratio, Math.cos(w))); }, a0 = ang(u);
-  const s = yield* askPt(tr('Góc đầu (độ, tính từ trục thứ nhất)'), { base: c, num: true, preview: q => [e, line(c, q)] });
+  // Góc gõ vào đo từ trục lớn; tham số elip khác góc thật nên phải đổi
+  const par = (dir: number) => { const w = dir - ang(e.mj); return norm(Math.atan2(Math.sin(w) / e.ratio, Math.cos(w))); }, a0 = ang(e.mj);
+  const s = yield* askPt(tr('Góc đầu (độ, tính từ trục lớn)'), { base: c, num: true, preview: q => [e, line(c, q)] });
   if (!s || 'opt' in s) return;
   const d0 = isPt(s) ? ang(sub(s, c)) : a0 + s.num * deg, t0 = par(d0), cut = (d: number): EllipseS => ({ ...e, a0: t0, a1: par(d) });
   const t = yield* askPt(tr('Góc cuối (độ)'), { base: c, num: true, opts: { I: tr('Góc quét') }, preview: q => (same(q, c) ? [] : [cut(ang(sub(q, c)))]) });
@@ -355,7 +357,7 @@ function* cText(h: Runner): Cmd {
   h.mem.textRot = rot;
   const t: TextS = { type: 'text', p, h: height, rot: rot * deg, s: '', ha: JUST[h.mem.just][1], va: JUST[h.mem.just][2] };
   const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)'), at: { ...t, ...styled(h.doc.textStyle) } };
-  if (a && 'text' in a && a.text.trim()) h.doc.add({ ...t, s: a.text.replace(/\\P/g, '\n') });
+  if (a && 'text' in a && a.text.trim()) h.doc.add(retyped(t, a.text.replace(/\\P/g, '\n')));
 }
 function* cEditText(h: Runner): Cmd {
   let e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined;
@@ -365,18 +367,18 @@ function* cEditText(h: Runner): Cmd {
     e = h.doc.get(a.id);
   }
   if (e?.type === 'text') {
-    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: e.s.replace(/\n/g, '\\P'), at: e, once: !e.s.includes('\n') && !e.ff };
-    if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, { ...e, s: a.text.replace(/\\P/g, '\n') });
+    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: editOf(e).replace(/\n/g, '\\P'), at: e, once: !e.s.includes('\n') && !e.ff };
+    if (a && 'text' in a && a.text.trim()) { const n = retyped(e, a.text.replace(/\\P/g, '\n')); if (n !== e) h.doc.replace(e.id, n); }
   } else if (e?.type === 'leader') {
     const p = e.arms[0].p, t: TextS = e.text ?? { type: 'text', p: add(p, pt(((e.arms[0].u.x < 0 ? -1 : 1) * e.z) / 2, e.z / 2)), h: e.z, rot: 0, s: '', ha: e.arms[0].u.x < 0 ? 2 : 0, va: 3 };
     const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: t.s.replace(/\n/g, '\\P'), at: t };
-    if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, retext(e, { ...t, s: a.text.replace(/\\P/g, '\n') }));
+    if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, retext(e, { ...t, s: symbols(a.text.replace(/\\P/g, '\n')) }));
   } else if (e?.type === 'dim') {
     const a = yield { kind: 'text', free: true, msg: tr('Chữ kích thước (<> là giá trị đo)'), def: e.text ?? '<>' };
     if (a && 'text' in a) h.doc.replace(e.id, { ...e, text: a.text.trim() === '<>' || !a.text.trim() ? undefined : a.text });
   } else if (e?.type === 'insert' && e.att?.length) {
     const att = [...e.att];
-    for (let i = 0; i < att.length; i++) { const t = tagsOf(e.def).find(x => x.tag === att[i].tag), a = yield { kind: 'text', free: true, msg: t?.prompt || att[i].tag, def: att[i].s }; if (a && 'text' in a) att[i] = { ...att[i], s: a.text }; }
+    for (let i = 0; i < att.length; i++) { const t = tagsOf(e.def).find(x => x.tag === att[i].tag), a = yield { kind: 'text', free: true, msg: t?.prompt || att[i].tag, def: editOf(att[i]) }; if (a && 'text' in a) att[i] = retyped(att[i], a.text); }
     h.doc.replace(e.id, { ...e, att });
   } else throw new O.OpError(tr('Đối tượng không có chữ để sửa.'));
 }
@@ -512,15 +514,15 @@ function* cOffset(h: Runner): Cmd {
     if (!('id' in s)) continue;
     const src = h.doc.get(s.id)!;
     let e: Shape = src, multi = false;
-    const mk = (q: Pt) => O.offset(e, O.sideOf(e, q) * (d ?? nearest(e, q)?.d ?? 0));
+    const mk = (q: Pt) => offsets(e, O.sideOf(e, q) * (d ?? nearest(e, q)?.d ?? 0));
     for (;;) {
-      const q = yield* askPt((d === null ? tr('Điểm đi qua') : tr('Chọn phía')) + (multi ? tr(', Enter để chọn đối tượng khác') : ''), { noSnap: d !== null, opts: multi ? { ...(marks.length && { U: tr('Lùi') }) } : { M: tr('Tạo nhiều lần') }, preview: q => { try { return [mk(q)]; } catch { return []; } } });
+      const q = yield* askPt((d === null ? tr('Điểm đi qua') : tr('Chọn phía')) + (multi ? tr(', Enter để chọn đối tượng khác') : ''), { noSnap: d !== null, opts: multi ? { ...(marks.length && { U: tr('Lùi') }) } : { M: tr('Tạo nhiều lần') }, preview: q => { try { return mk(q); } catch { return []; } } });
       if (!q) break;
       if (!isPt(q)) { if ('opt' in q && q.opt === 'M') multi = true; else if (marks.length) { h.doc.back(marks.pop()!); e = src; if (!marks.length) break; } continue; }
       try {
         const n = mk(q), at = h.doc.mark(), p = strip(src);
-        h.doc.add(n, m.offCur ? { ...p, layer: h.doc.current } : p);
-        marks.push(at); e = n;
+        for (const s of n) h.doc.add(s, m.offCur ? { ...p, layer: h.doc.current } : p);
+        marks.push(at); e = n[0];
       } catch (x) { if (!(x instanceof O.OpError)) throw x; h.log(x.message, true); }
       if (!multi) break;
     }
@@ -843,8 +845,8 @@ export function* insertCmd(h: Runner, name?: string, o?: InsertFrom): Cmd {
     if (!a) return;
     if (isPt(a)) {
       if (fresh) { def = o!.use(); fresh = false; h.mem.block = def.name; }
-      const vals = new Map<string, string>();
-      for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: t.s }; vals.set(t.tag, r && 'text' in r ? r.text : t.s); }
+      const vals = new Map<string, Coded>();
+      for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
       h.doc.add({ ...mk(a), att: makeAtts(mk(a), (t, v) => vals.get(t) ?? v) });
       if (o?.at) return;
     } else if ('opt' in a) { if (a.opt === 'S') k = ky = (yield* askNum(tr('Tỷ lệ'), Math.abs(k), v => v > 0))!; else if (a.opt === 'X') k = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), k, v => v !== 0))!; else if (a.opt === 'Y') ky = (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), ky, v => v !== 0))!; else rot = (yield* askAng(h, tr('Góc xoay (độ)'), rot / deg))! * deg; }
@@ -861,7 +863,7 @@ function* cAttdef(h: Runner): Cmd {
   const height = yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0);
   if (!height) return;
   h.mem.textH = height;
-  h.doc.add({ type: 'text', p, h: height, rot: 0, s, ha: 0, va: 0, tag, prompt });
+  h.doc.add({ type: 'text', p, h: height, rot: 0, ...coded(s), ha: 0, va: 0, tag, prompt });
   h.log(tr`Đã đặt thuộc tính ${tag}. Chọn nó cùng các nét khi tạo khối (B).`);
 }
 

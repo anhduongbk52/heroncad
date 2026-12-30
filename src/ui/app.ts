@@ -4,7 +4,8 @@ import { propsDialog } from './dwgprops';
 import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
 import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
 import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
-import { Doc, isOn } from '../core/doc';
+import { Doc } from '../core/doc';
+import { faceIn } from '../core/blocks';
 import { NEW } from '../core/dimstyle';
 import { Command, Runner, parseNum, rubber } from '../core/runner';
 import { frameCmd, frameOf } from '../core/frame';
@@ -247,14 +248,14 @@ function snapModes() {
   return h.snapOnce ? new Set([h.snapOnce]) : set.osnap ? modes : null;
 }
 /** Đối tượng quanh b để bắt điểm, kể cả phần nền mờ lúc sửa khối tại chỗ. */
-function around(b: Box, tol: number): Entity[] { const o = behind(), es = h.doc.near(b, tol).filter(e => h.doc.framed(e)); return o ? [...es, ...o.near(b, tol).filter(e => o.framed(e))] : es; }
+function around(b: Box, tol: number): Entity[] { const o = behind(), es = h.doc.near(b, tol).filter(e => h.doc.framed(e)).map(h.doc.face); return o ? [...es, ...o.near(b, tol).filter(e => o.framed(e)).map(o.face)] : es; }
 function track() {
   const q = view.toW(mouse), r = h.req;
   snap = null; polarHit = null; onGrid = null;
   let p = q;
   if (r !== dynReq) tracker.clear();
   const ms = snapModes();
-  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? [...h.doc.visible(), ...(behind()?.visible() ?? [])] : around({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
+  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? [...h.doc.visible().map(h.doc.face), ...(behind()?.visible() ?? [])] : around({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
   if (snap) p = snap.p;
   else if (r?.kind === 'point') {
     const b = r.base, g = cfg.snapStep || view.grid;
@@ -282,7 +283,7 @@ function aligned(q: Pt, tol: number, ms: ReadonlySet<SnapMode>, base: Pt | undef
 function through(q: Pt, ms: ReadonlySet<Parameters<typeof glyph>[1]>, base?: Pt): Snap | null {
   const e = h.doc.space ? h.doc.portAt(q) : undefined;
   if (!e) return null;
-  const m = toModel(e, q), tol = osnap.aper / view.scale / e.k, on = new Map(h.doc.layers.map(l => [l.name, isOn(l) && !e.frz?.includes(l.name)])), s = findSnap(h.doc.near({ x0: m.x, y0: m.y, x1: m.x, y1: m.y }, tol, 0, on), m, tol, ms, base && toModel(e, base));
+  const m = toModel(e, q), tol = osnap.aper / view.scale / e.k, on = h.doc.vis(e.frz), s = findSnap(h.doc.near({ x0: m.x, y0: m.y, x1: m.x, y1: m.y }, tol, 0, on).map(e => faceIn(e, on)), m, tol, ms, base && toModel(e, base));
   return s && { p: toPaper(e, s.p), mode: s.mode };
 }
 /** Kéo, cuộn, thu phóng: trong khung nhìn thì đổi khung nhìn. */
@@ -366,8 +367,8 @@ function endBox(withShift: boolean) {
   if (!cfg.pickAdd && !withShift && !remove) { h.sel.clear(); h.far = new Set(); }
   const crossing = mouse.x < view.toS(boxFrom).x, b = boxOf([boxFrom, view.toW(mouse)]);
   boxFrom = downAt = press = null;
-  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.pool.near(b).filter(e => h.pool.isEditable(e) && inWindow(e, b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
-  const o = h.active ? undefined : behind(); if (o && b.x1 > b.x0 && b.y1 > b.y0) h.takeFar(o.near(b).filter(e => o.isEditable(e) && inWindow(e, b, crossing)).flatMap(e => h.kin(e.id, o)), remove);
+  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.pool.near(b).filter(e => h.pool.isEditable(e) && inWindow(h.pool.face(e), b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
+  const o = h.active ? undefined : behind(); if (o && b.x1 > b.x0 && b.y1 > b.y0) h.takeFar(o.near(b).filter(e => o.isEditable(e) && inWindow(o.face(e), b, crossing)).flatMap(e => h.kin(e.id, o)), remove);
   h.selected();
 }
 over.addEventListener('contextmenu', e => {

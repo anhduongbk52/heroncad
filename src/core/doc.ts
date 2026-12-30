@@ -7,6 +7,7 @@ import type { Box, Pt } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
 import { dressed, redress } from './dimgeo';
+import { type Vis, faceIn, topOn } from './blocks';
 import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
@@ -241,12 +242,22 @@ export class Doc {
   renameBlock(old: string, name: string) { this.mapDefs(d => (same(d.name, old) ? { ...d, name } : null)); }
   layer(name: string) { return this.st.layers.find(l => l.name === name) ?? this.st.layers[0]; }
   /** Layer có hiện ở không gian đang làm việc không, kể cả bị ẩn riêng trong khung nhìn. */
-  private shown(k = this.space) { const f = k ? undefined : this.port?.frz; return new Map(this.st.layers.map(l => [l.name, isOn(l) && !f?.includes(l.name)])); }
-  isVisible = (e: Entity) => isOn(this.layer(e.layer)) && !this.hidden.has(e.id);
-  isEditable = (e: Entity) => { const l = this.layer(e.layer); return isOn(l) && !l.locked && !this.hidden.has(e.id) && !(this.vp && this.port?.frz?.includes(l.name)); };
+  private shown(k = this.space) { return this.vis(k ? undefined : this.port?.frz); }
+  private vised: { of?: readonly Layer[]; by: Map<string, Vis> } = { by: new Map() };
+  /** Trạng thái các layer; frz: layer đóng băng riêng trong khung nhìn. Layer chưa đổi thì trả lại đúng Map cũ. */
+  vis(frz?: readonly string[]): Vis {
+    if (this.vised.of !== this.st.layers) this.vised = { of: this.st.layers, by: new Map() };
+    const k = frz?.join('\n') ?? ''; let v = this.vised.by.get(k);
+    if (!v) this.vised.by.set(k, (v = new Map(this.st.layers.map(l => [l.name, l.frozen || frz?.includes(l.name) ? 0 : l.visible ? 2 : 1]))));
+    return v;
+  }
+  isVisible = (e: Entity) => topOn(e, this.vis()) && !this.hidden.has(e.id);
+  isEditable = (e: Entity) => !this.hidden.has(e.id) && !this.layer(e.layer).locked && topOn(e, this.vis(this.vp ? this.port?.frz : undefined));
+  /** Phần đang hiện của e ở không gian đang làm việc. */
+  face = (e: Entity) => faceIn(e, this.shown());
   visible(k = this.space) {
     const m = this.shown(k);
-    return this.list(k).filter(e => (m.get(e.layer) ?? true) && !this.hidden.has(e.id));
+    return this.list(k).filter(e => topOn(e, m) && !this.hidden.has(e.id));
   }
   private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
   private index(k: number): Index {
@@ -263,11 +274,11 @@ export class Doc {
   /** Duyệt theo thứ tự vẽ các đối tượng đang hiện có khung bao chạm b (nới thêm tol); size là cạnh dài của khung bao. */
   scan(b: Box, tol: number, f: (e: Entity, size: number) => void, k0 = this.space, on = this.shown(k0)) {
     const { es, b: v } = this.index(k0), x0 = b.x0 - tol, y0 = b.y0 - tol, x1 = b.x1 + tol, y1 = b.y1 + tol;
-    for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if ((on.get(e.layer) ?? true) && !this.hidden.has(e.id)) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
+    for (let i = 0, k = 0; i < es.length; i++, k += 4) if (v[k] <= x1 && v[k + 2] >= x0 && v[k + 1] <= y1 && v[k + 3] >= y0) { const e = es[i]!; if (topOn(e, on) && !this.hidden.has(e.id)) f(e, Math.max(v[k + 2] - v[k], v[k + 3] - v[k + 1])); }
   }
-  near(b: Box, tol = 0, k = this.space, on?: Map<string, boolean>): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
+  near(b: Box, tol = 0, k = this.space, on?: Vis): Entity[] { const out: Entity[] = []; this.scan(b, tol, e => { out.push(e); }, k, on); return out; }
   /** Đối tượng lấy ra khỏi khối: màu và nét đang theo layer của lần chèn thành giá trị riêng. */
-  fixed(e: Entity): Entity { const { cl, tl, wl, ...r } = e; return { ...r, ...(cl && cl !== r.layer && { color: this.layer(cl).color }), ...(tl && { ltype: this.layer(tl).ltype }), ...(wl && { lw: this.layer(wl).lw }) } as Entity; }
+  fixed(e: Entity): Entity { const { cl, tl, wl, under, ...r } = e; return { ...r, ...(cl && cl !== r.layer && { color: this.layer(cl).color }), ...(tl && { ltype: this.layer(tl).ltype }), ...(wl && { lw: this.layer(wl).lw }) } as Entity; }
   /** ByBlock ngoài khối: màu 7, nét liền, bề dày mặc định, như AutoCAD. */
   colorOf(e: Props): Color { return e.color === 0 ? 7 : e.color ?? this.layer(e.cl ?? e.layer).color; }
   ltypeOf(e: Props): string { return e.ltype === 'BYBLOCK' ? 'CONTINUOUS' : e.ltype ?? this.layer(e.tl ?? e.layer).ltype; }
@@ -439,6 +450,7 @@ export class Doc {
       if (lw !== undefined) props.lw = lw;
       if (lts !== undefined && lts !== 1) props.lts = lts;
       if (p?.tra !== undefined) props.tra = p.tra;
+      if (p?.inv) props.inv = true;
       const e = { ...this.lens(s), ...props, id } as Entity, k = this.space;
       if (k) e.sp = k; else if ('sp' in e) delete e.sp;
       this.put(id, e);
@@ -456,6 +468,7 @@ export class Doc {
     if (o.lw !== undefined) e.lw = o.lw; else delete e.lw;
     if (o.lts !== undefined) e.lts = o.lts; else delete e.lts;
     if (o.tra !== undefined) e.tra = o.tra; else delete e.tra;
+    if (o.inv) e.inv = true; else delete e.inv;
     this.run(() => this.put(id, e));
   }
   setProps(ids: Iterable<number>, p: Partial<Props>) {

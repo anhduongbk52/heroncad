@@ -7,12 +7,13 @@ import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
 import { scaleText } from './scale';
-import { askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip, askDist, lenOr, nested } from './ask';
+import { askDir, askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip, askDist, lenOr, nested } from './ask';
 import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
 import { TextStyle } from './style';
 import { makeAtts } from './blocks';
+import { swapped } from './mtext';
 import { retext, sizeLead } from './leader';
 import type { Doc } from './doc';
 import { parentName } from './dimstyle';
@@ -120,9 +121,8 @@ function* cDimAngular(h: Runner): Cmd {
       h.doc.add({ ...d, ...(text && { text }) }); return;
     }
   };
-  const a = yield* pickAs(h, tr('Chọn cung, đường tròn hoặc đường thẳng'), a => round(a.e, a.p) ?? straight(a), '', { opts: { V: tr('Đỉnh và hai điểm') } });
-  if (!a) return;
-  if (!isPick(a)) {
+  const a = yield* pickAs(h, tr('Chọn cung, đường tròn hoặc đường thẳng'), a => round(a.e, a.p) ?? straight(a), '', { opts: { V: tr('Đỉnh và hai điểm') } }); // Enter là chỉ đỉnh, như AutoCAD
+  if (!a || !isPick(a)) {
     const c = yield* askPt(tr('Đỉnh góc'));
     if (!isPt(c)) return;
     const p1 = yield* askPt(tr('Điểm trên cạnh thứ nhất'), { base: c, preview: q => [line(c, q)] });
@@ -189,8 +189,7 @@ function* cSpline(h: Runner): Cmd {
       });
       if (!a) {
         if (h.scripted && n > 1 && !h.mem.splineCv) { // file lệnh của AutoCAD còn trả lời hai câu hỏi về hướng đầu và cuối
-          const u = yield* askPt(tr('Hướng tiếp tuyến ở đầu, Enter để bỏ qua'), { base: ps[0] }), v = yield* askPt(tr('Hướng tiếp tuyến ở cuối, Enter để bỏ qua'), { base: ps[n - 1] });
-          const dir = (q: typeof u, o: Pt) => (isPt(q) && !same(q, o) ? unit(sub(q, o)) : null); tan = [dir(u, ps[0]), dir(v, ps[n - 1])];
+          tan = [yield* askDir(tr('Hướng tiếp tuyến ở đầu, Enter để bỏ qua'), ps[0]), yield* askDir(tr('Hướng tiếp tuyến ở cuối, Enter để bỏ qua'), ps[n - 1])];
         }
         return;
       }
@@ -451,7 +450,7 @@ function matchTo(h: Runner, s: Entity, es: Entity[]) {
     else if (e.type === 'dim' && s.type === 'dim' && matchOn.has('D')) { const { st, ov, ds, ...g } = e; h.doc.replace(id, { ...g, h: s.h, dec: s.dec, ...(s.st && { st: s.st }), ...(s.ds && { ds: s.ds }), ...(s.ov && { ov: s.ov }) } as DimS); }
     else if (e.type === 'leader' && s.type === 'leader' && matchOn.has('D')) { const n = sizeLead(e, s.text?.h ?? s.z), { tip, curved, ...g } = n; h.doc.replace(id, { ...g, ...(s.tip && { tip: s.tip }), ...(s.curved && { curved: true }), ...(n.text && s.text && { text: { ...n.text, st: s.text.st, wf: s.text.wf, ob: s.text.ob } }) }); }
     else if (e.type === 'poly' && s.type === 'poly' && matchOn.has('P')) { const w = evenWidth(s); if (w !== null && w !== evenWidth(e)) h.doc.replace(id, setWidth(e, w)); }
-    else if (e.type === 'hatch' && s.type === 'hatch' && matchOn.has('H')) h.doc.replace(id, { ...restyle(e, s.pattern, s.scale, s.angle), lines: s.lines });
+    else if (e.type === 'hatch' && s.type === 'hatch' && matchOn.has('H')) h.doc.replace(id, { ...restyle(e, s.pattern, s.scale, s.angle), lines: s.lines, grad: s.grad });
   }
 }
 function* cMatch(h: Runner): Cmd {
@@ -541,8 +540,8 @@ function* cFind(h: Runner): Cmd {
   const hit = (s?: string) => !!s && s.toLowerCase().includes(a.toLowerCase()), re = new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), put = (s: string) => s.replace(re, () => b!);
   const es = h.doc.list().filter(e => h.doc.isEditable(e) && ((e.type === 'text' && hit(e.s)) || (e.type === 'dim' && hit(e.text)) || (e.type === 'leader' && hit(e.text?.s)) || (e.type === 'insert' && e.att?.some(t => hit(t.s)))));
   if (b) for (const e of es) {
-    if (e.type === 'text') h.doc.replace(e.id, { ...e, s: put(e.s) }); else if (e.type === 'dim') h.doc.replace(e.id, { ...e, text: put(e.text!) }); else if (e.type === 'leader') h.doc.replace(e.id, retext(e, { ...e.text!, s: put(e.text!.s) }));
-    else if (e.type === 'insert') h.doc.replace(e.id, { ...e, att: e.att!.map(t => ({ ...t, s: put(t.s) })) });
+    if (e.type === 'text') h.doc.replace(e.id, swapped(e, put)); else if (e.type === 'dim') h.doc.replace(e.id, { ...e, text: put(e.text!) }); else if (e.type === 'leader') h.doc.replace(e.id, retext(e, { ...e.text!, s: put(e.text!.s) }));
+    else if (e.type === 'insert') h.doc.replace(e.id, { ...e, att: e.att!.map(t => swapped(t, put)) });
   }
   h.sel = new Set(es.map(e => e.id));
   h.log(es.length ? tr`${b ? tr('Đã thay trong') : tr('Tìm thấy')} ${es.length} đối tượng, đang được chọn.` : tr`Không tìm thấy "${a}".`, !es.length);

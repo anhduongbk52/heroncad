@@ -82,6 +82,12 @@ export function primTangent(p: Prim, s: number): Pt {
   return unit(mul(add(mul(p.mj, -Math.sin(t)), mul(mn, Math.cos(t))), g));
 }
 
+/** Chiều dài elip có bán trục lớn 1 từ đầu trục lớn đến góc tham số x ≤ 90°. Chia khoảng dày dần về đầu trục lớn, nơi elip dẹt cong gắt. */
+function ellLen(k: number, x: number): number {
+  let l = 0; const n = 24;
+  for (let i = 0; i < n; i++) for (const [g, w] of [[-0.7745966692414834, 5], [0, 8], [0.7745966692414834, 5]]) { const s = (i + 0.5 + g / 2) / n, t = x * s * s; l += w * s * Math.hypot(Math.sin(t), k * Math.cos(t)); }
+  return (l * x) / (9 * n);
+}
 export function primLen(p: Prim): number {
   if (p.k === 's') return dist(p.a, p.b);
   if (p.k === 'a') return p.r * Math.abs(p.sw);
@@ -90,9 +96,8 @@ export function primLen(p: Prim): number {
     for (let i = 0; i < 16; i++) for (const [x, w] of [[-0.7745966692414834, 5], [0, 8], [0.7745966692414834, 5]]) l += w * len(bezDeriv(p, (i + 0.5 + x / 2) / 16));
     return l / 288;
   }
-  let l = 0, q = primAt(p, 0);
-  for (let i = 1; i <= 256; i++) { const n = primAt(p, i / 256); l += dist(q, n); q = n; }
-  return l;
+  const H = Math.PI / 2, Q = ellLen(p.ratio, H), at = (t: number) => { const n = Math.floor(t / H), u = t - n * H; return n * Q + (n % 2 ? Q - ellLen(p.ratio, H - u) : ellLen(p.ratio, u)); };
+  return len(p.mj) * Math.abs(at(p.a0 + p.sw) - at(p.a0));
 }
 
 /** Tham số s (có thể ngoài [0,1]) của điểm q nằm trên đường mang của p. */

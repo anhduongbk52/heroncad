@@ -39,8 +39,8 @@ describe('vẽ', () => {
   });
   it('ELLIPSE: hai đầu trục, góc nghiêng, cung', () => {
     let e = run('EL', '-20,0', '20,0', '10').of<EllipseS>('ellipse')[0]; at(e.c, 0, 0); expect(e.ratio).toBeCloseTo(0.5); e = run('EL', '-20,0', '20,0', 'R', '60').of<EllipseS>('ellipse')[0]; expect(e.ratio).toBeCloseTo(0.5);
-    e = run('EL', 'A', '-20,0', '20,0', '10', '0', '90').of<EllipseS>('ellipse')[0]; at(ends(e)[0], 20, 0); at(ends(e)[1], 0, 10); e = run('EL', 'A', 'C', '0,0', '20,0', '10', '45', 'I', '180').of<EllipseS>('ellipse')[0]; const [a, b] = ends(e); expect(a.x).toBeCloseTo(a.y); at(b, -a.x, -a.y);
-    e = run('EL', 'A', '-10,0', '10,0', '20', '0', '90').of<EllipseS>('ellipse')[0]; at(ends(e)[0], 10, 0); at(ends(e)[1], 0, 20);
+    e = run('EL', 'A', '-20,0', '20,0', '10', '0', '90').of<EllipseS>('ellipse')[0]; at(ends(e)[0], -20, 0); at(ends(e)[1], 0, -10); e = run('EL', 'A', 'C', '0,0', '20,0', '10', '45', 'I', '180').of<EllipseS>('ellipse')[0]; const [a, b] = ends(e); expect(a.x).toBeCloseTo(a.y); at(b, -a.x, -a.y);
+    e = run('EL', 'A', '-10,0', '10,0', '20', '0', '90').of<EllipseS>('ellipse')[0]; at(ends(e)[0], 0, -20); at(ends(e)[1], 10, 0);
   });
   it('TEXT căn lề, XLINE, REVCLOUD, DIVIDE bằng khối', () => {
     const t = run('T', 'J', 'TC', '5,5', '3', '0', 'abc'); expect(t.of<TextS>('text')[0]).toMatchObject({ ha: 1, va: 3 });

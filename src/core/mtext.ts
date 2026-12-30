@@ -5,7 +5,42 @@ import { setText } from './glyphs';
 import type { Fld } from './field';
 
 export const uchar = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-export const pct = (s: string) => uchar(s).replace(/\t/g, '    ').replace(/%%c/gi, 'Ø').replace(/%%d/gi, '°').replace(/%%p/gi, '±').replace(/%%[uo]/gi, '').replace(/%%%/g, '%');
+const SYM: Record<string, string> = { c: 'Ø', d: '°', p: '±' };
+/** Ba mã ký hiệu dùng được cả trong MTEXT; mã %% khác ở đó là chữ thường. */
+export const symbols = (s: string) => s.replace(/%%([cdp])/gi, (_, c: string) => SYM[c.toLowerCase()]);
+export const pct = (s: string) => symbols(uchar(s).replace(/\t/g, '    '));
+
+// ---------- Mã %% của chữ một dòng (TEXT, thuộc tính) ----------
+/** Chữ một dòng đã đọc mã: s để xem, pc là mã gốc, chỉ có khi trong chữ có mã. */
+export interface Coded { s: string; pc?: string }
+interface Bit { s: string; u?: boolean; o?: boolean; k?: boolean }
+const charOf = (n: number) => (n < 32 ? '' : n < 128 || (n > 159 && n < 256) ? String.fromCharCode(n) : n < 160 ? new TextDecoder('windows-1252').decode(new Uint8Array([n])) : '?');
+/** Đọc một lượt từ trái sang như AutoCAD; %%u %%o %%k bật tắt gạch dưới, gạch trên, gạch ngang. */
+function bits(raw: string): Bit[] {
+  const out: Bit[] = [], on = { u: false, o: false, k: false }; let buf = '';
+  const cut = () => { if (buf) out.push({ s: buf, ...(on.u && { u: true }), ...(on.o && { o: true }), ...(on.k && { k: true }) }); buf = ''; };
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] !== '%' || raw[i + 1] !== '%') { buf += raw[i] === '\t' ? '    ' : raw[i]; continue; }
+    const n = /^\d{1,3}/.exec(raw.slice(i + 2, i + 5))?.[0], c = (raw[i + 2] ?? '').toLowerCase();
+    if (n) { buf += charOf(+n); i += 1 + n.length; continue; }
+    i += 2;
+    if (c === 'u' || c === 'o' || c === 'k') { cut(); on[c] = !on[c]; } else buf += SYM[c] ?? raw[i] ?? '';
+  }
+  cut(); return out;
+}
+const said = (raw: string) => bits(raw).map(b => b.s).join('');
+export const coded = (raw: string): Coded => (raw.includes('%%') ? { s: said(raw), pc: raw } : { s: raw.replace(/\t/g, '    ') });
+/** Mã gốc còn đúng với chữ hiện tại không. */
+const pcOf = (t: Coded) => (t.pc !== undefined && !t.s.includes('\n') && said(t.pc) === t.s ? t.pc : undefined);
+/** Chữ để ghi ra TEXT: mã gốc nếu chữ chưa sửa; dấu %% có thật trong chữ thì viết sao cho đọc lại vẫn ra nó. */
+export const codeOf = (t: Coded) => pcOf(t) ?? t.s.replace(/%{2,}/g, m => '%%%'.repeat(m.length));
+const isMtext = (t: TextS) => !!(t.rich || t.ff || t.mt || t.s.includes('\n'));
+/** Chữ đưa vào ô sửa: có gạch dưới, gạch trên, gạch ngang thì hiện cả mã để không mất khi sửa. */
+export const editOf = (t: TextS) => { if (isMtext(t)) return t.s; const p = pcOf(t); return p !== undefined && !bits(p).some(b => b.u || b.o || b.k) ? codeOf({ s: t.s }) : codeOf(t); };
+/** Chữ vừa gõ thay cho chữ của t (hoặc chữ mới, khi t.s rỗng). */
+export function retyped<T extends TextS>(t: T, v: string): T { if (v === editOf(t)) return t; const { pc: _, ...r } = t; return { ...r, ...(isMtext(t) || v.includes('\n') ? { s: symbols(v) } : coded(v)) } as T; }
+/** Đổi chữ bằng f; mã gốc được giữ khi đổi thẳng trên nó cũng ra đúng chữ đó. */
+export function swapped<T extends Coded>(t: T, f: (s: string) => string): T { const s = f(t.s), p = pcOf(t), n = p === undefined ? undefined : f(p), { pc: _, ...r } = t; return { ...r, s, ...(n !== undefined && said(n) === s && { pc: n }) } as T; }
 
 /** Mã gốc của MTEXT và những gì HeronCAD hiểu được từ nó; chỉ còn dùng khi chữ và kiểu chưa bị sửa. */
 export interface Rich {
@@ -101,7 +136,8 @@ function fold(rs: Run[], W: number, size: (r: Run, s: string) => number, edge: (
 export function layout(t: TextS): Line[] {
   let l = laid.get(t); if (l) return l;
   const r = live(t), f = t.rich && !t.tag ? t.rich : undefined, { kh, kw } = r ? ratio(t, r) : { kh: 1, kw: 1 }, W0 = f?.w ? (f.w * t.h) / f.h : 0;
-  const src: Run[][] = r ? runsOf(r.raw, r.h0, t.st) : t.s.split('\n').map(s => [{ s, h: t.h, wf: t.wf ?? 1, ob: t.ob ?? 0, ...(t.ff && { ff: t.ff }) }]);
+  const pc = r || t.tag ? undefined : pcOf(t), own = { h: t.h, wf: t.wf ?? 1, ob: t.ob ?? 0 };
+  const src: Run[][] = r ? runsOf(r.raw, r.h0, t.st) : pc ? [bits(pc).length ? bits(pc).map(b => ({ ...own, ...b })) : [{ ...own, s: '' }]] : t.s.split('\n').map(s => [{ s, h: t.h, wf: t.wf ?? 1, ob: t.ob ?? 0, ...(t.ff && { ff: t.ff }) }]);
   const looks = new Map<string, Styled>(), lookOf = (q: Run) => { const k = `${q.wf}|${q.ob}|${q.ff ?? ''}`; let v = looks.get(k); if (!v) looks.set(k, (v = { ...(t.st && { st: t.st }), wf: q.wf * kw, ob: q.ob, ...(q.ff && { ff: q.ff }) })); return v; };
   const size = (q: Run, s: string) => (s ? metrics.width(s, q.h * kh, lookOf(q)) * q.wf * kw : 0), slack = f?.w && faceOf(t).lost ? 1.08 : 1.002;
   const edge = (q: Run, s: string) => { const w = setText(s, lookOf(q)), k = q.h * kh * q.wf * kw; return { lead: w.lead * k, trail: w.trail * k }; };

@@ -25,7 +25,7 @@ export function extract(d: Doc, es: Entity[]): Doc {
 }
 /** Thêm es vào d, trường trỏ tới đối tượng cùng đi được nối theo id mới. */
 function copyAll(d: Doc, es: Entity[], f: (e: Shape) => Shape = e => e): number[] {
-  const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }); ids.set(e.id, id); return id; });
+  const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }); ids.set(e.id, id); return id; });
   for (const id of out) { const e = d.get(id)!, n = fieldsOf(e).length ? moveRefs(e, ids) : e; if (n !== e) d.replace(id, n); }
   d.retie(es, out); return out;
 }
@@ -57,7 +57,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }) ) : copyAll(h.doc, es, T); if (c.from === h.doc) h.doc.retie(es, to); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T); if (c.from === h.doc) h.doc.retie(es, to); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
@@ -78,7 +78,7 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
   for (const l of d.layers) if (l.name === '0') t.updateLayer('0', l); else t.addLayer(l);
   for (const b of d.blocks) if (b !== def && !uses(b, def.name)) t.defineBlock(b);
   const m = def.base.x || def.base.y ? O.translate(pt(-def.base.x, -def.base.y)) : null;
-  t.retie(def.ents, def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra })));
+  t.retie(def.ents, def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv })));
   t.textStyle = d.textStyle; t.settle();
   return t;
 }

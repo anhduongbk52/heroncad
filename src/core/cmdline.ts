@@ -8,6 +8,7 @@ import { mkHatch } from './hatch';
 import { updateFields, wrap } from './table';
 import { STD, sameKey } from './dwgprops';
 import { badName, makeAtts, tagsOf } from './blocks';
+import { type Coded, editOf, retyped, symbols } from './mtext';
 import { generated } from './clip';
 import { G, askNum, askOpt, askPt, askText, deg, isPt, select, askAng, askDist, askTurn } from './ask';
 import { askColor, askLtype, askLw, props } from './commands8';
@@ -60,8 +61,8 @@ function* cInsert(h: Runner): Cmd {
   }
   if (k === null) { sx = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), 1, v => v !== 0))!; sy ??= (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), sx, v => v !== 0))!; }
   rot ??= ((yield* askTurn(h, tr('Góc xoay (độ)'), p, 0)) ?? 0) * deg;
-  const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, string>();
-  for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: t.s }; vals.set(t.tag, r && 'text' in r ? r.text : t.s); }
+  const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, Coded>();
+  for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
   h.doc.add({ ...e, att: makeAtts(e, (t, v) => vals.get(t) ?? v) });
 }
 function* cBlock(h: Runner): Cmd {
@@ -112,7 +113,7 @@ function* cMtext(h: Runner): Cmd {
     else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askDist(h, tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }
     else { const n = yield* askText(tr('Tên kiểu chữ'), st.name), s = h.doc.styles.find(s => s.name.toLowerCase() === (n ?? '').toLowerCase()); if (s) { st = h.doc.textStyle = s; z = s.h || z; } else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true); }
   }
-  const ls: string[] = []; for (;;) { const r = yield { kind: 'text', free: true, msg: tr('Dòng chữ, để trống để kết thúc') }; if (!r || !('text' in r) || !r.text.trim()) break; ls.push(...r.text.trimEnd().split('\\P')); }
+  const ls: string[] = []; for (;;) { const r = yield { kind: 'text', free: true, msg: tr('Dòng chữ, để trống để kết thúc') }; if (!r || !('text' in r) || !r.text.trim()) break; ls.push(...symbols(r.text.trimEnd()).split('\\P')); }
   if (!ls.length) return;
   const i = J.indexOf(j), t: TextS = { type: 'text', p, h: z, rot: rot * deg, s: '', ha: (i % 3) as 0 | 1 | 2, va: (3 - Math.floor(i / 3)) as 1 | 2 | 3 };
   h.doc.add({ ...t, s: ls.flatMap(l => (w > 0 ? wrap(l, z, { ...t, ...styled(st) }, w) : [l])).join('\n') });

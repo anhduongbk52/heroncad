@@ -2,12 +2,13 @@
 import { Box, Pt, Prim, add, ang, len, clipSeg, overlap, primAt, pt } from './geom';
 import { PolyS, Entity, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
 import { bands, evenWidth, isWide, thin } from './width';
-import { Doc, isOn, printable } from './doc';
+import { Doc, printable } from './doc';
+import { faceIn, partOn, topOn } from './blocks';
 import { FONTS, type Face } from './style';
 import { setText } from './glyphs';
 import { bars, layout } from './mtext';
 import { imgFilter, imgFrame, pictures } from './image';
-import { hatchSegs } from './hatch';
+import { gradFill, hatchSegs } from './hatch';
 import { boundsOf } from './ops';
 import { Ink, inkOf, penDash } from './ctb';
 import { SCALES, scaleText } from './scale';
@@ -67,7 +68,7 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
   };
   const layers = new Map(doc.layers.map(l => [l.name, l]));
   const draw = (e: Entity): string => {
-    const l = layers.get(e.layer) ?? doc.layers[0], at = inkOf(ink, doc.colorOf(e), light), col = at.col, wt = doc.lwOf(e), wide = (p = at.pen) => (p?.lw !== undefined ? Math.max(p.lw, 0.05) : wt > 0 ? wt / 100 : table && wt === 0 ? 0.05 : LW), lw = wide();
+    const l = layers.get(e.layer) ?? doc.layers[0], at = inkOf(ink, doc.colorOf(e), light), col = at.col, wt = doc.lwOf(e), wide = (p = at.pen) => (p?.lw !== undefined ? Math.max(p.lw, 0.05) : wt > 0 ? wt / 100 : wt === 0 ? 0.05 /* nét mảnh nhất */ : LW), lw = wide();
     const ends = (p = at.pen) => (p?.cap ? ` stroke-linecap="${p.cap === 1 ? 'square' : 'round'}"` : '') + (p?.join === undefined ? '' : ` stroke-linejoin="${['miter', 'bevel', 'round', 'round'][p.join]}"`);
     const pat = penDash(at.pen, lw) ?? (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk * (e.lts ?? 1) * (table ? ink.lts ?? 1 : 1)));
     const dash = pat.reduce((x, y) => x + y, 0) >= 0.8 ? ` stroke-dasharray="${pat.map(n).join(' ')}"` : '';
@@ -77,6 +78,11 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
       const segs = e.pattern === 'SOLID' ? null : hatchSegs(e);
       if (segs) return path(segs.map(([x, y]) => `M${P(x)}L${P(y)}`).join(''));
       const d = e.loops.map(v => prims({ type: 'poly', closed: true, v }).map((p, i) => curve(p, !i)).join('') + 'Z').join('');
+      if (e.grad) {
+        const g = gradFill({ ...e, grad: e.grad }), id = `g${++clips}`, a = T(g.a), b = T(g.b), tag = g.round ? 'radialGradient' : 'linearGradient';
+        const at = g.round ? `cx="${n(a.x)}" cy="${n(a.y)}" r="${n(Math.hypot(b.x - a.x, b.y - a.y))}"` : `x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}"`;
+        return `<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${at}>${g.stops.map(([t, c]) => `<stop offset="${n(t)}" stop-color="${inkOf(ink, c, false).col}"/>`).join('')}</${tag}><path d="${d}" fill="url(#${id})" fill-rule="evenodd"/>`;
+      }
       return `<path d="${d}" fill="${col}" fill-rule="evenodd"${e.pattern === 'SOLID' ? '' : ' fill-opacity="0.25"'}/>`;
     }
     if (e.type === 'wipe') { const d = `M${e.v.map(P).join('L')}Z`; return `<path d="${d}" fill="${bg}"/>` + (doc.wipeFrame === 1 ? path(d, dash) : ''); }
@@ -99,7 +105,8 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
     }
     return path(prims(e as Shape).map((p, i) => curve(p, !i)).join('') + (((e as Shape).type === 'poly' || e.type === 'spline') && (e as unknown as PolyS).closed ? 'Z' : ''), dash);
   };
-  return (es: Entity[]) => flat(es).filter(e => doc.isVisible(e) && !frz?.includes(e.layer) && printable(doc.layer(e.layer)) && overlap(bbox(e), seen, 1 / k)).map(draw).join('\n');
+  const vis = doc.vis(frz);
+  return (es: Entity[]) => flat(es.filter(e => topOn(e, vis) && !doc.hidden.has(e.id)).map(e => faceIn(e, vis))).filter(e => partOn(e, vis) && printable(doc.layer(e.layer)) && overlap(bbox(e), seen, 1 / k)).map(draw).join('\n');
 }
 /** Phông nạp thêm phải đi kèm trang in vì máy không cài. */
 const fontCss = (body: string) => { if (!FONTS.embed.size) return ''; const low = body.toLowerCase(), l = [...FONTS.embed].filter(([k]) => low.includes(`font-family="'${k}'`)).flatMap(([, v]) => v); return l.length ? `<style>${l.join('')}</style>` : ''; };
@@ -111,7 +118,7 @@ function layoutBody(doc: Doc, sp: number, at: Fit, area: Box, ink: Ink, bg: stri
   const parts: string[] = [], es = doc.list(sp);
   for (const e of es) {
     if (e.type !== 'viewport' || e.off) continue;
-    const k = e.k * u, cx = at.ox + e.c.x * u, cy = at.oy - e.c.y * u, sees = vpSees(e), on = new Map(doc.layers.map(x => [x.name, isOn(x) && !e.frz?.includes(x.name)])), kids: Entity[] = [], id = `v${sp}_${e.id}`;
+    const k = e.k * u, cx = at.ox + e.c.x * u, cy = at.oy - e.c.y * u, sees = vpSees(e), on = doc.vis(e.frz), kids: Entity[] = [], id = `v${sp}_${e.id}`;
     doc.scan(sees, 1 / k, x => { kids.push(x); }, 0, on);
     const loop = prims({ type: 'poly', closed: true, v: vpLoop(e) }).flatMap(p => (p.k === 's' ? [p.a] : Array.from({ length: 64 }, (_, i) => primAt(p, i / 64)))).map(p => `${n(at.ox + p.x * u)},${n(at.oy - p.y * u)}`).join(' ');
     const g = pen(doc, ink, { ox: cx - e.vc.x * k, oy: cy + e.vc.y * k, k }, sees, doc.pslt ? doc.ltscale * u : doc.ltscale * k, e.frz, bg)(kids);
