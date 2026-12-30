@@ -97,6 +97,10 @@ export class Runner {
   get req() { return this.active?.req ?? null; }
   /** Đang sửa khối tại chỗ. */
   ref: RefEdit | null = null;
+  /** Đang sửa khối tại chỗ: đối tượng bên ngoài khối đã chọn sẵn để đưa vào khối (REFSET). Không lệnh nào khác dùng tới. */
+  far: ReadonlySet<number> = new Set();
+  /** Chọn thêm hoặc bỏ chọn đối tượng bên ngoài khối. */
+  takeFar(ids: Iterable<number>, remove = false) { const b = this.ref?.back, s = new Set(this.far); if (b) for (const i of ids) if (remove) s.delete(i); else { const e = b.get(i); if (e && b.isEditable(e) && e.type !== 'viewport') s.add(i); } this.far = s; }
   /** Bản vẽ mà việc chọn đang nhắm tới. */
   get pool(): Doc { const r = this.req; return r?.kind === 'select' && r.from ? r.from : this.doc; }
 
@@ -110,6 +114,7 @@ export class Runner {
   }
   exec(cmd: Command, gen: Cmd) {
     if (this.sel.size) this.prevSel = new Set(this.sel);
+    if (this.far.size && cmd.name !== 'REFSET') this.far = new Set();
     this.doc.begin();
     this.active = { cmd, gen, req: null as unknown as Req };
     this.step(null, true);
@@ -146,12 +151,12 @@ export class Runner {
   private finish() { this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune(); }
   /** Báo các vùng gạch vừa mất liên kết. */
   told() { const n = this.doc.loosened; this.doc.loosened = 0; if (n) this.log(n === 1 ? tr('Đã bỏ liên kết của vùng gạch với đường bao.') : tr`Đã bỏ liên kết của ${n} vùng gạch với đường bao.`); }
-  prune() { for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
+  prune() { if (this.far.size) { const b = this.ref?.back; if (![...this.far].every(i => b?.get(i))) this.far = new Set([...this.far].filter(i => b?.get(i))); } for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
   cancel(keepSel = false) {
     if (this.active) { const g = this.active.gen; g.return(); this.finish(); this.log(tr('*Hủy*')); }
-    else if (!keepSel) this.sel.clear();
+    else if (!keepSel) { this.sel.clear(); this.far = new Set(); }
     this.snapOnce = null;
     this.onChange();
   }
@@ -239,16 +244,16 @@ export class Runner {
   static groupPick = true;
   solo = false;
   /** id cùng những đối tượng phải được chọn chung với nó. */
-  kin(id: number): number[] {
+  kin(id: number, d: Doc = this.pool): number[] {
     if (!Runner.groupPick || this.solo) return [id];
-    return [id, ...this.pool.groupsOf(id).filter(g => !g.off).flatMap(g => g.ids).filter(i => { const e = this.pool.get(i)!; return this.pool.isEditable(e) && (e.sp ?? 0) === this.pool.space; })];
+    return [id, ...d.groupsOf(id).filter(g => !g.off).flatMap(g => g.ids).filter(i => { const e = d.get(i); return !!e && d.isEditable(e) && (e.sp ?? 0) === d.space; })];
   }
 
   /** Đối tượng gần q nhất trong dung sai. */
-  hit(q: Pt, tol: number, editable = true): Entity | null {
+  hit(q: Pt, tol: number, editable = true, d0: Doc = this.pool): Entity | null {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
-    for (const e of this.pool.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
-      if ((editable && !this.pool.isEditable(e)) || !this.pool.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
+    for (const e of d0.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
+      if ((editable && !d0.isEditable(e)) || !d0.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
       const d = hitDist(e, q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn

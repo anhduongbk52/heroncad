@@ -24,6 +24,8 @@ export function whyNot(d: BlockDef): string | null {
 }
 /** Hình tròn vẫn là hình tròn sau phép biến đổi. */
 const similar = (m: Mat) => { const k = Math.hypot(m.a, m.b); return k > 0 && Math.abs(k - Math.hypot(m.c, m.d)) < 1e-9 * k && Math.abs(m.a * m.c + m.b * m.d) < 1e-9 * k * k; };
+/** Lần chèn này sửa tại chỗ được. */
+export const inPlace = (d: Doc, e?: Entity): e is Ins => e?.type === 'insert' && !whyNot(e.def) && d.isEditable(e) && similar(insertMat(e));
 /** Từ lần chèn top đi dần vào khối con nằm ngay dưới điểm q, ngoài trước trong sau. */
 export function chainAt(top: Ins, q?: Pt): Ins[] {
   const out = [top]; let m = insertMat(top);
@@ -182,7 +184,8 @@ export function* refsetCmd(h: Runner, way?: 'A' | 'R'): Cmd {
   const s = h.ref; if (!s) { h.log(tr('Không có khối nào đang sửa tại chỗ.'), true); return; }
   const o = way ?? (yield* askOpt(tr('Đưa đối tượng vào khối hay bớt ra'), { A: tr('Thêm vào khối'), R: tr('Bớt ra bản vẽ') }, 'A'));
   if (o === 'R') { const es = yield* select(h, tr('Chọn đối tượng của khối cần trả ra bản vẽ, Enter để xong')); h.sel = new Set(); if (es.length) h.log(tr`Đã trả ${s.give(es.map(e => e.id))} đối tượng ra bản vẽ.`); return; }
-  const ids = yield* outside(h, s); if (ids.length) h.log(tr`Đã đưa ${s.take(ids).length} đối tượng vào khối.`);
+  const pre = [...h.far]; h.takeFar(pre, true);
+  const ids = pre.length ? pre : yield* outside(h, s); if (ids.length) h.log(tr`Đã đưa ${s.take(ids).length} đối tượng vào khối.`);
 }
 function* outside(h: Runner, s: RefEdit): G<number[]> {
   h.sel = new Set();

@@ -2870,7 +2870,6 @@ export const EN: Record<string, string> = {
   "Đang sửa khối tại chỗ": "Block being edited in place",
   "Khối \"{0}\" đã sửa nhưng chưa lưu lại. Lưu file thì làm gì với phần đang sửa?": "Block \"{0}\" has unsaved changes. What should happen to them when the file is saved?",
   "Lưu khối": "Save Block",
-  "Đang sửa khối \"{0}\" tại chỗ. REFSET thêm hoặc bớt đối tượng, REFCLOSE để lưu hoặc bỏ.": "Editing block \"{0}\" in place. REFSET adds or removes objects, REFCLOSE saves or discards.",
   "Bỏ thay đổi của khối?": "Discard block changes?",
   "Mọi thay đổi vừa làm trong khối \"{0}\" sẽ mất.": "All changes made in block \"{0}\" will be lost.",
   "Sửa tại chỗ khối ": "Editing in place: block ",
@@ -2920,4 +2919,8 @@ export const EN: Record<string, string> = {
   "Đã đổi {0} kích thước sang kiểu {1}.": "Changed {0} dimensions to style {1}.",
   "Nét {0} quá nhỏ so với đối tượng nên trông như nét liền. Gõ LTSCALE (đang là {1}) và thử {2}.": "Linetype {0} is too small for these objects, so it looks continuous. Type LTSCALE (now {1}) and try {2}.",
   "Nét {0} dài hơn cả đối tượng nên trông như nét liền. Gõ LTSCALE (đang là {1}) và thử {2}.": "Linetype {0} is longer than these objects, so they look continuous. Type LTSCALE (now {1}) and try {2}.",
+  "Thêm {0} đối tượng vào khối": "Add selection ({0})",
+  "Đang sửa khối \"{0}\" tại chỗ. Muốn đưa đối tượng bên ngoài vào khối: bấm chọn nó rồi bấm Thêm vào khối (REFSET). REFCLOSE để lưu hoặc bỏ.": "Editing block \"{0}\" in place. To add outside objects to the block, select them and click Add (REFSET). REFCLOSE saves or discards.",
+  "Sửa ngay trên bản vẽ, thấy và thêm được đối tượng bên ngoài khối (REFEDIT)": "Edit on the drawing itself, where outside objects are visible and can be added to the block (REFEDIT)",
+  "Sửa tại chỗ": "Edit in place",
 };

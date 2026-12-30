@@ -10,7 +10,7 @@ import { boundOf, mkHatch } from '../src/core/hatch';
 import { apply, compose, transform, translate } from '../src/core/ops';
 import type { ImageS } from '../src/core/image';
 import type { Ole } from '../src/core/ole';
-import { RefEdit, refeditCmd, refsetCmd } from '../src/core/refedit';
+import { RefEdit, inPlace, refeditCmd, refsetCmd } from '../src/core/refedit';
 import { readDxf, writeDxf } from '../src/core/dxf';
 
 type Ins = Entity & InsertS;
@@ -74,6 +74,20 @@ describe('sửa khối tại chỗ', () => {
     expect(s.save()).toBeNull(); expect(d.depth).toBe(n + 1); expect(d.list().map(e => e.type)).toEqual(['insert', 'line', 'circle']); expect(d.get(z)).toBeTruthy();
     const c = d.block('K')!.ents.at(-1) as CircleS & Entity; expect(c).toMatchObject({ type: 'circle', layer: 'A', color: 3 }); expect(c.r).toBeCloseTo(2); near(apply(insertMat(i), c.c), pt(0, 0)); const u = d.list()[2] as CircleS; expect(u.r).toBeCloseTo(3); near(u.c, apply(insertMat(i), pt(5, 3)));
     d.undo(); expect(shot(d)).toBe(was); expect(d.block('K')!.ents).toHaveLength(7);
+  });
+  it('chọn trước đối tượng ngoài rồi thêm; lệnh khác không đụng tới; hoàn tác một lần trả lại đủ', () => {
+    const d = new Doc(); d.addLayer({ ...mkLayer('KHOA'), locked: true }); d.defineBlock(K()); const i = put(d, 'K', pt(50, 0)), a = d.add(circle(pt(0, 0), 4), { layer: '0' }), b = d.add(line(pt(0, 20), pt(9, 20)), { layer: '0' }), x = d.add(circle(pt(0, 40), 4), { layer: 'KHOA' }), was = shot(d);
+    const h = new Runner(d); h.register(COMMANDS); const s = new RefEdit(d, [i]), t = s.doc; h.doc = t; h.ref = s; const add = () => h.exec({ name: 'REFSET', aliases: [], label: '', group: '' }, refsetCmd(h, 'A')), inside = t.list()[1].id;
+    h.takeFar([a, b, x, inside, 999]); expect([...h.far]).toEqual([a, b]); h.takeFar([b], true); expect([...h.far]).toEqual([a]);
+    h.sel = new Set([inside]); h.start('ERASE'); expect(h.far.size).toBe(0); expect(t.list()).toHaveLength(6); expect(s.back.get(a)).toBeTruthy(); h.undo(); expect(t.list()).toHaveLength(7);
+    h.takeFar([a]); h.cancel(true); expect(h.far.size).toBe(1); h.cancel(); expect(h.far.size).toBe(0);
+    h.sel = new Set([inside]); h.takeFar([a, b]); add(); expect(h.active).toBeNull(); expect(h.far.size).toBe(0); expect(t.list()).toHaveLength(9); expect(s.back.get(a)).toBeUndefined();
+    add(); expect(h.req?.kind).toBe('select'); h.cancel();
+    expect(s.save()).toBeNull(); expect(d.block('K')!.ents).toHaveLength(9); expect(d.list().map(e => e.id)).toEqual([i.id, x]); d.undo(); expect(shot(d)).toBe(was); expect(d.block('K')!.ents).toHaveLength(7);
+  });
+  it('lần chèn nào chuyển sang sửa tại chỗ được', () => {
+    const d = new Doc(); d.addLayer({ ...mkLayer('KHOA'), locked: true }); d.defineBlock(K());
+    expect([put(d, 'K', pt(0, 0), -2, 2, 1), put(d, 'K', pt(0, 0), 2, 1), put(d, 'K', pt(0, 0), 1, 1, 0, 'KHOA'), d.get(d.add(circle(pt(0, 0), 1), { layer: '0' })), undefined].map(e => inPlace(d, e))).toEqual([true, false, false, false, false]);
   });
   it('đưa vào rồi trả lại ngay: đối tượng giữ id cũ; khối chứa chính nó thì từ chối', () => {
     const d = new Doc(); d.defineBlock(K()); const i = put(d, 'K', pt(0, 0)), j = put(d, 'K', pt(90, 0)), o = d.add(circle(pt(0, 60), 4), { layer: '0' }), s = new RefEdit(d, [i]);
