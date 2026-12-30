@@ -2911,4 +2911,6 @@ export const EN: Record<string, string> = {
   "Bấm một ô của bảng này hoặc bảng khác để chèn địa chỉ vào công thức": "Click a cell of this or another table to insert its address into the formula",
   "Kéo chuột hoặc Shift+bấm để chọn nhiều ô. Gõ = để viết công thức, ví dụ =Sum(C3:C5)*2, rồi bấm ô khác để chèn địa chỉ. Alt+Enter xuống dòng. Dán được vùng ô chép từ Excel.": "Drag or Shift+click to select cells. Type = for a formula, such as =Sum(C3:C5)*2, then click another cell to insert its address. Alt+Enter starts a new line. Ranges copied from Excel can be pasted.",
   "{0} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.": "{0} groups made while editing cannot be kept inside the block; their objects are still there.",
+  "Đang sửa khối \"{0}\". Vẫn đóng bản vẽ?": "Block \"{0}\" is being edited. Close the drawing anyway?",
+  "Đang sửa khối": "Editing a Block",
 };

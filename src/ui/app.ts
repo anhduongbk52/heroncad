@@ -556,6 +556,7 @@ function load(doc: Doc, f: FileRef, reuse = true) {
 }
 async function closeTab(t: Tab): Promise<boolean> {
   showTab(t); h.cancel(true);
+  if (host && !h.doc.dirty && !host.doc.dirty && (await ask(tr('Đang sửa khối'), tr`Đang sửa khối "${host.name}". Vẫn đóng bản vẽ?`, [['', tr('Quay lại')], ['yes', tr('Đóng')]])) !== 'yes') return false;
   if (host) { await closeBlock(); if (host) return false; }
   if (!(await discard())) return false;
   if (cur !== t) return false;
@@ -734,7 +735,7 @@ const REOPEN = 'vicad.reopen';
 async function relaunch() {
   stash();
   const files = tabs.map(t => t.file.src ?? t.file.target?.path), blank = (t: Tab, i: number) => !files[i] && !t.doc.list().length;
-  if (tabs.some((t, i) => tabDirty(t) || t.active || (!files[i] && !blank(t, i)))) { await ask('Language / Ngôn ngữ', tr('Còn bản vẽ chưa lưu hoặc lệnh đang dở. Ngôn ngữ mới sẽ dùng từ lần mở HeronCAD sau.'), [['ok', tr('Đã hiểu')]]); return; }
+  if (tabs.some((t, i) => tabDirty(t) || t.active || t.host || (!files[i] && !blank(t, i)))) { await ask('Language / Ngôn ngữ', tr('Còn bản vẽ chưa lưu hoặc lệnh đang dở. Ngôn ngữ mới sẽ dùng từ lần mở HeronCAD sau.'), [['ok', tr('Đã hiểu')]]); return; }
   if ((await ask('Language / Ngôn ngữ', tr('Nạp lại cửa sổ để đổi ngôn ngữ? Các bản vẽ đang mở sẽ được mở lại.'), [['', tr('Để sau')], ['yes', tr('Nạp lại')]])) !== 'yes') return;
   sessionStorage.setItem(REOPEN, JSON.stringify(files.filter(Boolean)));
   if (autosave) autosave.reload(); else location.reload();
@@ -817,10 +818,12 @@ onSaveAll(async () => {
       if (host) { if (h.doc.dirty && !storeBlock()) return; leaveBlock(); }
       if (h.doc.dirty && !(await save())) return;
     }
+    for (const t of tabs.filter(t => t.host)) { showTab(t); if (host) leaveBlock(); } // khối đang mở mà chưa sửa gì: đã hỏi rồi, không hỏi lần nữa
     window.close();
   } finally { closing = false; }
 });
-window.addEventListener('beforeunload', e => { stash(); if (tabs.some(tabDirty)) e.preventDefault(); });
+/** Chặn đóng khi còn thay đổi hoặc đang sửa khối ở bất kỳ thẻ nào. Tiến trình chính nhận trạng thái trước rồi mới hỏi. */
+window.addEventListener('beforeunload', e => { stash(); const dirty = tabs.some(tabDirty), blocks = [...new Set(tabs.flatMap(t => (t.host ? [t.host.name] : [])))]; if (!dirty && !blocks.length) return; autosave?.closeState({ dirty, blocks }); e.preventDefault(); });
 
 /** Đưa đối tượng vào bộ nhớ tạm của cửa sổ này và của Windows. */
 function toClip(es: Entity[], base: Pt) {

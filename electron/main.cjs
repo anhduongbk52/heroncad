@@ -15,6 +15,9 @@ const allowed = new Set(), picked = new Set();
 /** Các cửa sổ bản vẽ, dùng gần nhất đứng đầu. */
 let drawWins = [];
 const isDwg = f => /\.dwg$/i.test(f);
+/** Vì sao cửa sổ chưa đóng được, trang báo ngay trước khi chặn. */
+const closeStates = new Map();
+ipcMain.on('close-state', (e, s) => { closeStates.set(e.sender.id, { dirty: s?.dirty !== false, blocks: Array.isArray(s?.blocks) ? s.blocks.slice(0, 5).map(b => String(b).slice(0, 80)) : [] }); e.returnValue = true; });
 ipcMain.on('reload', e => e.sender.reload()); // trang tự nạp lại bị will-navigate chặn
 ipcMain.on('lang', (_, l) => setLang(l, app.getPath('userData')));
 const winOf = e => BrowserWindow.fromWebContents(e.sender);
@@ -195,8 +198,14 @@ async function htmlToPdf(html, out) {
 
 function openWindow() {
   const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs') } });
+  const wc = win.webContents.id; win.on('closed', () => closeStates.delete(wc));
   win.webContents.on('will-prevent-unload', ev => {
-    const k = dialog.showMessageBoxSync(win, { type: 'warning', buttons: [tr('Lưu'), tr('Không lưu'), tr('Hủy')], defaultId: 0, cancelId: 2, noLink: true, message: tr('Lưu các thay đổi trước khi đóng?'), detail: tr('Nếu không lưu, các thay đổi trong bản vẽ chưa lưu sẽ mất.') });
+    const { dirty, blocks } = closeStates.get(wc) ?? { dirty: true, blocks: [] }, names = blocks.map(b => `"${b}"`).join(', '); closeStates.delete(wc);
+    if (!dirty && names) { // mới mở khối ra, chưa đổi gì: không có gì để lưu
+      if (dialog.showMessageBoxSync(win, { type: 'warning', buttons: [tr('Quay lại'), tr('Thoát')], defaultId: 0, cancelId: 0, noLink: true, message: tr`Đang sửa khối ${names}. Vẫn thoát?`, detail: tr('Khối chưa có thay đổi nào.') }) === 1) ev.preventDefault();
+      return;
+    }
+    const k = dialog.showMessageBoxSync(win, { type: 'warning', buttons: [tr('Lưu'), tr('Không lưu'), tr('Hủy')], defaultId: 0, cancelId: 2, noLink: true, message: tr('Lưu các thay đổi trước khi đóng?'), detail: (names ? tr`Đang sửa khối ${names}. ` : '') + tr('Nếu không lưu, các thay đổi trong bản vẽ chưa lưu sẽ mất.') });
     if (k === 1) ev.preventDefault();
     if (k === 0) win.webContents.send('save-all'); // giao diện lưu xong sẽ tự đóng cửa sổ
   });

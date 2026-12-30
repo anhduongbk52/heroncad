@@ -147,5 +147,10 @@
   "{0} đã có sẵn.": "{0} already exists.",
   "Thư mục chưa được chọn qua hộp thoại.": "The folder was not chosen through the dialog.",
   "File nằm ngoài thư mục thư viện.": "The file is outside the library folder.",
-  "Phông chữ": "Fonts"
+  "Phông chữ": "Fonts",
+  "Quay lại": "Go back",
+  "Thoát": "Exit",
+  "Đang sửa khối {0}. Vẫn thoát?": "Block {0} is being edited. Exit anyway?",
+  "Khối chưa có thay đổi nào.": "The block has no changes.",
+  "Đang sửa khối {0}. ": "Block {0} is being edited. "
 }
