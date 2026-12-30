@@ -52,6 +52,12 @@ export function optOf(opts: Opts | undefined, s: string): string | null {
 }
 /** Nơi đọc được file: gắn, nạp lại, đổi đường dẫn bản vẽ tham chiếu. */
 export interface RefHost { attachImage(path?: string): void; reloadImages(defs: ImgDef[]): void; attach(o: { overlay?: boolean; path?: string }): void; reload(names: string[]): void; relink(name: string, path: string): void }
+/** Điểm đầu của đường dóng tới con trỏ, như AutoCAD kéo từ điểm gốc; null khi không cần hoặc hình xem trước đã có nét đó. */
+export function rubber(q: Req | null, ps: readonly (Shape | Ghost)[] = []): Pt | null {
+  if (q?.kind !== 'point' || !q.base || q.rect || q.box || q.noSnap) return null;
+  const b = q.base, at = (p: Pt) => Math.abs(p.x - b.x) + Math.abs(p.y - b.y) < 1e-9 * (1 + Math.abs(b.x) + Math.abs(b.y));
+  return ps.slice(0, 3).some(s => (s.type === 'line' && (at(s.a) || at(s.b)) && !('id' in s)) || (s.type === 'poly' && !('id' in s) && s.v.some(at))) ? null : b;
+}
 export class Runner {
   refs: RefHost | null = null;
   sel = new Set<number>();

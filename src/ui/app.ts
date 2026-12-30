@@ -6,7 +6,7 @@ import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '
 import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
 import { Doc, isOn } from '../core/doc';
 import { NEW } from '../core/dimstyle';
-import { Command, Runner, parseNum } from '../core/runner';
+import { Command, Runner, parseNum, rubber } from '../core/runner';
 import { frameCmd, frameOf } from '../core/frame';
 import { frameDialog } from './frame';
 import { COMMANDS, GRIP, gripCmd, insertCmd } from '../core/commands';
@@ -167,13 +167,15 @@ function paint() {
       const b = view.toS(req.base);
       if (polarHit !== null) { const f = add(b, mul(pt(Math.cos(polarHit), -Math.sin(polarHit)), 9999)); oc.strokeStyle = view.theme.guide; oc.setLineDash([2, 5]); oc.lineWidth = 1; oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(f.x, f.y); oc.stroke(); oc.setLineDash([]); }
     }
-    if (req.preview) { const ps = req.preview(h.cursor).map(s => (s.type === 'ghost' ? s : h.doc.lens(s))); view.highlight(oc, ps, view.theme.acc, 1, [], h.doc); if (ps.length === 1 && ps[0].type === 'hatch') view.hatch(oc, ps[0]); }
+    const raw = req.preview?.(h.cursor) ?? [], tie = rubber(req, raw);
+    if (tie) { const b = view.toS(tie); oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.setLineDash([6, 4]); oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(cur.x, cur.y); oc.stroke(); oc.setLineDash([]); }
+    if (req.preview) { const ps = raw.map(s => (s.type === 'ghost' ? s : h.doc.lens(s))); view.highlight(oc, ps, view.theme.acc, 1, [], h.doc); if (ps.length === 1 && ps[0].type === 'hatch') view.hatch(oc, ps[0]); }
     if (req.box) selBox(view.toS(req.box), cur, false);
   } else if (req?.kind === 'pick') {
     const e = under();
     if (e) { if (req.preview) view.highlight(oc, req.preview(e.id, view.toW(m), shift), view.theme.cut, 3); else view.highlight(oc, [req.deep ? nested(h, e, view.toW(m)) : e], view.theme.sel, 2); }
-  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.hover, 2); }
-  if (peek !== null) { const e = h.pool.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.acc, 3); }
+  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.hover, 2, [], h.pool); }
+  if (peek !== null) { const e = h.pool.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.acc, 3, [], h.pool); }
   if (boxFrom) { const a = view.toS(boxFrom); selBox(a, m, m.x < a.x); }
   if (req?.kind === 'point' && (tracker.ends.length || tracker.points.length)) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of [...tracker.ends, ...tracker.points.map(p => ({ p }))]) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
   if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); oc.beginPath(); for (const g of snap.guides) view.trace(oc, g); oc.stroke(); oc.setLineDash([]); }

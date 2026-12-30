@@ -4,7 +4,7 @@ import { tr } from '../core/lang';
 import { add, mul, polar, pt } from '../core/geom';
 import { DimS, Entity, TextS, dimGeo, styled } from '../core/entities';
 import { CHILD, DimKey, DimKind, DimOver, DimStyle, TIPS, VARS, childOf, diff, parentName, textH } from '../core/dimstyle';
-import { badName, setCurDim, setDimStyles, setTextStyles, showVar } from '../core/dimcmd';
+import { badName, setCurDim, setDimStyles, setTextStyles, showVar, useDim, useText } from '../core/dimcmd';
 import { dressed } from '../core/dimgeo';
 import { FAMILIES, STANDARD, TextStyle, faceOf } from '../core/style';
 import { isTab } from '../core/table';
@@ -222,8 +222,11 @@ export function dimStyleDialog(h: Runner, changed: () => void) {
 }
 /** Ô chọn kiểu chữ và kiểu kích thước hiện hành trên dải lệnh. */
 export function styleBar(h: Runner, box: HTMLElement, changed: () => void) {
-  const d = h.doc, cur = d.dimCur(), o = Object.keys(d.dimOver).length;
-  box.replaceChildren(el('label', {}, el('span', {}, tr('Chữ')), pickOne(tr('Kiểu chữ hiện hành'), d.styles.map(s => [s.name, s.name]), d.textStyle.name, v => { d.textStyle = d.styles.find(s => s.name === v) ?? STANDARD; changed(); })),
-    el('label', {}, el('span', {}, tr('K.thước')), pickOne(tr('Kiểu kích thước hiện hành'), d.dimStyles.filter(s => childOf(s.name) === null).map(s => [s.name, s === cur && o ? `${s.name} *` : s.name]), cur.name, v => { setCurDim(d, v); changed(); })),
+  const d = h.doc, cur = d.dimCur(), o = Object.keys(d.dimOver).length, es = h.active ? [] : [...h.sel].map(i => d.get(i));
+  // Như AutoCAD: đang chọn chữ hay kích thước thì ô này nói về chúng, chọn kiểu khác là đổi chúng
+  const texts = es.filter(e => e?.type === 'text') as (Entity & TextS)[], dims = es.filter(e => e?.type === 'dim') as (Entity & DimS)[], ids = (l: Entity[]) => l.map(e => e.id), one = (l: string[]) => (l.every(x => x === l[0]) ? l[0] : ''), many: [string, string][] = [['', tr('Nhiều giá trị')]];
+  const ts = texts.length ? one(texts.map(e => e.st?.name ?? 'Standard')) : d.textStyle.name, ds = dims.length ? one(dims.map(e => parentName(e.ds?.name ?? 'Standard'))) : cur.name;
+  box.replaceChildren(el('label', {}, el('span', {}, tr('Chữ')), pickOne(tr('Kiểu chữ hiện hành'), [...(ts ? [] : many), ...d.styles.map((s): [string, string] => [s.name, s.name])], ts, v => { const s = d.styles.find(s => s.name === v); if (texts.length) { if (s) h.log(tr`Đã đổi kiểu chữ của ${useText(d, ids(texts), s)} đối tượng sang ${s.name}.`); } else d.textStyle = s ?? STANDARD; changed(); })),
+    el('label', {}, el('span', {}, tr('K.thước')), pickOne(tr('Kiểu kích thước hiện hành'), [...(ds ? [] : many), ...d.dimStyles.filter(s => childOf(s.name) === null).map((s): [string, string] => [s.name, s === cur && o ? `${s.name} *` : s.name])], ds, v => { if (dims.length) { if (v) h.log(tr`Đã đổi ${useDim(d, ids(dims), v)} kích thước sang kiểu ${v}.`); } else setCurDim(d, v); changed(); })),
     el('label', {}, el('span', {}, tr('Layer KT')), pickOne(tr('Layer mặc định của kích thước (DIMLAYER)'), [['', tr('Theo layer hiện hành')], ...d.layers.map((l): [string, string] => [l.name, l.name])], d.layerFor.dim, v => { d.setLayerFor('dim', v); changed(); })));
 }

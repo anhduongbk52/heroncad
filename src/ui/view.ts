@@ -4,7 +4,7 @@ import { baseOf } from '../core/refs';
 import { picture } from './images';
 import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, add, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
-import { PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
+import { InsertS, PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
 import { fldMarks, tabShown } from '../core/fldmark';
 import { type Fld, fldOf } from '../core/field';
@@ -398,21 +398,30 @@ export class View {
     c.strokeStyle = this.theme.ax; c.beginPath(); c.moveTo(0, o.y); c.lineTo(this.w, o.y); c.stroke();
     c.strokeStyle = this.theme.ay; c.beginPath(); c.moveTo(o.x, 0); c.lineTo(o.x, this.h); c.stroke();
   }
-  /** Phủ màu các đối tượng (đang chọn, xem trước...). */
+  /** Nét đứt của một đối tượng trên màn hình, để phần phủ màu không biến nét đứt thành nét liền. */
+  private dashFor(doc: Doc): (e: Partial<Look>) => number[] {
+    const layers = new Map(doc.layers.map(l => [l.name, l])), k = doc.ltscale * (doc.port && doc.pslt ? this.sheet.scale : this.scale);
+    return e => { const n = e.ltype === 'BYBLOCK' ? '' : e.ltype ?? layers.get(e.tl ?? e.layer ?? '')?.ltype ?? ''; return this.dash(doc.ltypes[n], k * (e.lts ?? 1)); };
+  }
+  /** Phủ màu các đối tượng (đang chọn, xem trước...). doc: bản vẽ chứa chúng, để giữ kiểu nét. */
   highlight(c: CanvasRenderingContext2D, es: readonly (Entity | Shape | Ghost)[], color: string, width: number, dash: number[] = [], doc?: Doc) {
     c.strokeStyle = c.fillStyle = color; c.lineWidth = width;
     const g = es.length > 400 || es.some(e => e.type === 'ghost') ? theGpu(View.gpu) : null;
     if (g && es.length > 400) { this.crowd(g, c, es as Entity[], color, width, doc); return; }
+    const of = doc && this.dashFor(doc), put = (e: Entity | Shape) => {
+      const d = of && e.type !== 'text' && e.type !== 'hatch' && e.type !== 'dim' ? of(e as Partial<Look>) : dash; c.setLineDash(d);
+      if (e.type === 'insert' && of && !e.def.tab) for (const x of expand(e as Entity & InsertS)) { c.setLineDash(x.type === 'text' || x.type === 'hatch' || x.type === 'dim' ? [] : of(x)); this.shape(c, x); } else this.shape(c, e);
+    };
     for (const e of es) {
       if (e.type === 'ghost') { if (g) this.crowd(g, c, e.es, color, width, doc, e.m); else for (const k of e.es.slice(0, 400)) this.shape(c, transform(k as Shape, e.m)); continue; }
-      if (!overlap(bbox(e), this.box, 5 / this.scale)) continue; c.setLineDash(dash); this.shape(c, e);
+      if (!overlap(bbox(e), this.box, 5 / this.scale)) continue; put(e);
     }
     c.setLineDash([]);
   }
   /** Phủ màu rất nhiều đối tượng: nét do card đồ họa vẽ, chữ và mảng tô vẽ bằng canvas như thường. by: phép biến đổi của hình xem trước. */
   private crowd(g: Gpu, c: CanvasRenderingContext2D, es: Entity[], color: string, width: number, doc?: Doc, by?: Mat) {
-    const s = markScene(g, es, doc), kr = Math.hypot(c.getTransform().a, c.getTransform().b), over: Pen = { rgb: rgb(color), w: width * kr, dash: [] };
-    this.strokes(g, c, s, l => (l.gap && l.gap * this.scale < 2.5 ? undefined : over), over, by);
+    const s = markScene(g, es, doc), kr = Math.hypot(c.getTransform().a, c.getTransform().b), over: Pen = { rgb: rgb(color), w: width * kr, dash: [] }, of = doc && this.dashFor(doc);
+    this.strokes(g, c, s, l => (l.gap && l.gap * this.scale < 2.5 ? undefined : of && !l.gap ? { ...over, dash: of(l).map(v => v * kr) } : over), of ? undefined : over, by);
     const at = this.box, m = 1 / this.scale; let n = 0;
     c.setLineDash([]);
     for (const e of s.rest) {

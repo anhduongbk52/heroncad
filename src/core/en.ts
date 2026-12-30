@@ -2916,4 +2916,8 @@ export const EN: Record<string, string> = {
   "Đã bỏ liên kết của vùng gạch với đường bao.": "Hatch boundary associativity removed.",
   "Đã bỏ liên kết của {0} vùng gạch với đường bao.": "Boundary associativity removed from {0} hatches.",
   "Gạch mới liên kết với đường bao (0, 1)": "New hatches follow their boundary (0, 1)",
+  "Đã đổi kiểu chữ của {0} đối tượng sang {1}.": "Changed the text style of {0} objects to {1}.",
+  "Đã đổi {0} kích thước sang kiểu {1}.": "Changed {0} dimensions to style {1}.",
+  "Nét {0} quá nhỏ so với đối tượng nên trông như nét liền. Gõ LTSCALE (đang là {1}) và thử {2}.": "Linetype {0} is too small for these objects, so it looks continuous. Type LTSCALE (now {1}) and try {2}.",
+  "Nét {0} dài hơn cả đối tượng nên trông như nét liền. Gõ LTSCALE (đang là {1}) và thử {2}.": "Linetype {0} is longer than these objects, so they look continuous. Type LTSCALE (now {1}) and try {2}.",
 };

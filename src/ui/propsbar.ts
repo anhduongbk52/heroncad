@@ -1,4 +1,5 @@
 /** Ô layer, màu, bề dày và kiểu nét trên Ribbon và trong menu chuột phải. Đang chọn đối tượng thì cho thấy và đổi thuộc tính của chúng; không chọn gì thì là giá trị cho nét vẽ sắp tới. */
+import { ltHint } from '../core/ltfit';
 import { cssColor } from '../core/color';
 import { LWEIGHTS, Layer, isOn } from '../core/doc';
 import type { Color, Entity, Props } from '../core/entities';
@@ -29,7 +30,7 @@ function combos(h: Runner, changed: () => void) {
   /** Giá trị chung của phần chọn; mixed là mỗi đối tượng một khác. */
   const common = <K extends 'layer' | 'color' | 'ltype' | 'lw'>(k: K, now: Props[K]) => (many ? { v: es[0][k] as Props[K], mixed: es.some(e => e[k] !== es[0][k]) } : { v: now, mixed: false });
   const put = (p: Partial<Props>) => {
-    if (many) { doc.setProps(ids, p); h.prune(); } else for (const [k, v] of Object.entries(p)) (doc as unknown as Record<string, unknown>)[k] = v;
+    if (many) { doc.setProps(ids, p); h.prune(); const tip = p.ltype && ltHint(doc, ids.map(i => doc.get(i)!).filter(Boolean)); if (tip) h.log(tip); } else for (const [k, v] of Object.entries(p)) (doc as unknown as Record<string, unknown>)[k] = v;
     changed();
   };
   const VARY = tr('Nhiều giá trị'), who = many ? tr`của ${es.length} đối tượng đang chọn` : tr('cho nét vẽ sắp tới');

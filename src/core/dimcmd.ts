@@ -1,8 +1,8 @@
 /** Lệnh dòng chữ cho kiểu kích thước: biến DIM, -DIMSTYLE, và các thao tác sửa kiểu dùng chung với hộp thoại. */
 import { tr } from './lang';
 import { askNum, askOpt, askText, num } from './ask';
-import { DimS, Entity } from './entities';
-import { CHILD, DimStyle, TIPS, VARS, parentName, tipName } from './dimstyle';
+import { DimS, Entity, styled } from './entities';
+import { CHILD, DimStyle, TIPS, VARS, parentName, textH, tipName } from './dimstyle';
 import { dressed, redress } from './dimgeo';
 import type { Doc } from './doc';
 import type { TextStyle } from './style';
@@ -41,7 +41,10 @@ export function setTextStyles(d: Doc, list: TextStyle[], from: Map<TextStyle, Te
     const ds = new Map(d.dimStyles.map(s => [s, fill(s)])); d.dimStyles = [...ds.values()]; d.tabStyles = d.tabStyles.map(tab);
     d.mapEnts(e => {
       if (e.type === 'text') return fill(e);
-      if (e.type === 'dim') { const s = e.ds && ds.get(e.ds), ov = e.ov && st(e.ov), n = fill(e); return n === e && (!s || s === e.ds) && ov === e.ov ? e : { ...n, ...(s && { ds: s }), ...(ov && { ov }) }; }
+      if (e.type === 'dim') { const s = e.ds && ds.get(e.ds), ov = e.ov && st(e.ov), n = fill(e); if (n === e && (!s || s === e.ds) && ov === e.ov) return e;
+        // Kiểu chữ có chiều cao cố định thì cỡ chữ của kích thước lấy từ đó
+        const size = (x: DimS, y?: DimStyle) => y && textH({ ...y, ...x.ov, st: x.st ?? y.st }), r = { ...n, ...(s && { ds: s }), ...(ov && { ov }) }, a = size(e, e.ds), b = size(r, r.ds);
+        return a && b && a !== b && Math.abs(e.h - a) < 1e-9 * a ? { ...r, h: b } : r; }
       if (e.type === 'leader') { const t = e.text && fill(e.text); return t === e.text ? e : { ...e, text: t }; }
       if (e.type !== 'insert') return e;
       if (isTab(e)) { const t = e.def.tab, s = tab(t.style), cells = t.cells.map(all); return s === t.style && cells.every((r, i) => r === t.cells[i]) ? e : ({ ...e, ...withTab(e, { ...t, style: s, cells }) } as Entity); }
@@ -59,6 +62,18 @@ export function showVar(s: DimStyle, k: (typeof VARS)[number]): string {
 export function applyDim(d: Doc, ids: Iterable<number>): number {
   let n = 0;
   d.run(() => { for (const id of ids) { const e = d.get(id); if (e?.type !== 'dim') continue; const ds = d.dimCur(e.kind), r = redress(e, ds, false), { h, dec, st, ov, ds: s } = dressed(ds, e.kind, d.dimOver); const { st: _, ov: __, ...g } = r; d.replace(id, { ...g, ds: s, h, dec, ...(st && { st }), ...(ov && { ov }) } as DimS); n++; } });
+  return n;
+}
+/** Đổi các kích thước sang kiểu name, bỏ giá trị đặt riêng của chúng. Kiểu hiện hành giữ nguyên. */
+export function useDim(d: Doc, ids: Iterable<number>, name: string): number {
+  let n = 0;
+  d.run(() => { for (const id of ids) { const e = d.get(id), top = d.findDim(name); if (e?.type !== 'dim' || !top) continue; d.replace(id, redress(e, d.findDim(`${top.name}$${CHILD[e.kind]}`) ?? top, false)); n++; } });
+  return n;
+}
+/** Đổi chữ đang chọn sang kiểu chữ; như AutoCAD, kiểu có chiều cao cố định thì chữ theo chiều cao đó. */
+export function useText(d: Doc, ids: Iterable<number>, st: TextStyle): number {
+  let n = 0;
+  d.run(() => { for (const id of ids) { const e = d.get(id); if (e?.type !== 'text') continue; const { st: _, wf, ob, ...g } = e; d.replace(id, { ...g, ...styled(st), ...(st.h && { h: st.h }) }); n++; } });
   return n;
 }
 export const setCurDim = (d: Doc, name: string) => { d.dimStyle = name; d.dimOver = {}; };
