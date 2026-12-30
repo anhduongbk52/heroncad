@@ -1,5 +1,5 @@
 import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
-import { Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
+import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
 import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
 import { Doc, isOn } from '../core/doc';
 import { NEW } from '../core/dimstyle';
@@ -29,6 +29,9 @@ import { RefIO, RefReport, STATE, findImages, loadRefs, readRef, refName, refsOf
 import { recoverDxf } from '../core/recover';
 import { PackList, gather as gatherPack, packDoc, packNote, repath } from '../core/transmit';
 import { transmitDialog } from './transmit';
+import { Source, publishDialog } from './publish';
+import { cSheets } from '../core/multiplot';
+import { ImgKind, imageDialog, setImageWindow } from './imgout';
 import { dxfNote, imgWidth, placeImage, placeRef, tellAudit } from '../core/commands10';
 import { ImgDef, imgKey } from '../core/image';
 import { forget, measure as sizeUp, onPicture } from './images';
@@ -641,14 +644,18 @@ async function open() {
   if (notes.length) await ask(tr('Một số nội dung không giữ nguyên'), [...notes, ...(file.target ? [] : [tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')])].join('\n\n'), [['ok', tr('Đã hiểu')]]);
   input.focus();
 }
+/** Đọc một file cùng bản vẽ tham chiếu và ảnh của nó, chưa đưa vào thẻ nào. */
+async function readFile(f: Picked) {
+  const { data, by } = await f.read(); await wait(tr`Đang dựng bản vẽ ${f.name}...`);
+  const r = readDxf(decodeDxf(data)); let refs: RefReport | null = null, lost: ImgDef[] = [];
+  if (refsOf(r.doc).length || r.doc.images().length) { r.doc.loading = true; try { refs = await loadRefs(r.doc, f.path ?? '', refIO()); lost = await findImages(r.doc, f.path ?? '', refIO()); } finally { r.doc.settle(); } }
+  return { ...r, data, by, refs, lost };
+}
 /** Đọc file vào một thẻ; trả về phần nội dung không giữ nguyên được. */
 async function openFile(f: Picked): Promise<string> {
     try {
       await wait(f.dwg ? tr`Đang đọc ${f.name}. Bản vẽ lớn có thể mất hơn 10 giây...` : tr`Đang mở ${f.name}...`);
-      const { data, by } = await f.read();
-      await wait(tr`Đang dựng bản vẽ ${f.name}...`);
-      const r = readDxf(decodeDxf(data)); let refs: RefReport | null = null, lost: ImgDef[] = [];
-      if (refsOf(r.doc).length || r.doc.images().length) { r.doc.loading = true; try { refs = await loadRefs(r.doc, f.path ?? '', refIO()); lost = await findImages(r.doc, f.path ?? '', refIO()); } finally { r.doc.settle(); } }
+      const r = await readFile(f), { data, by, refs, lost } = r;
       const bin = isBinary(data), lossy = Object.keys(r.skipped).length > 0 || Object.keys(r.converted).length > 0;
       // DWG, hoặc file có phần không giữ được: lần lưu đầu phải chọn nơi lưu để không ghi đè bản gốc
       load(r.doc, { name: f.name, src: f.path, ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
@@ -796,19 +803,36 @@ async function closeBlock() {
   }
   if (host) leaveBlock();
 }
-function plotCmd() { updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
-function pickPlotWindow() {
+/** Chọn khung chữ nhật trên bản vẽ cho một lệnh rồi mở lại hộp thoại của nó. */
+function pickArea(cmd: string, set: (b: Box) => void, again: () => void) {
   h.cancel(true);
-  const cmd = h.find('PLOT')!;
-  h.exec(cmd, (function* () {
+  h.exec(h.find(cmd)!, (function* () {
     try {
-      const a = yield { kind: 'point' as const, msg: tr('Góc thứ nhất của vùng in') };
-      if (!a || !('pt' in a)) return;
-      const b = yield { kind: 'point' as const, msg: tr('Góc đối diện'), box: a.pt };
-      if (b && 'pt' in b && a.pt.x !== b.pt.x && a.pt.y !== b.pt.y) setPlotWindow(boxOf([a.pt, b.pt]));
-    } finally { setTimeout(plotCmd); }
+      const a = yield { kind: 'point' as const, msg: tr('Góc thứ nhất của vùng in') }; if (!a || !('pt' in a)) return;
+      const b = yield { kind: 'point' as const, msg: tr('Góc đối diện'), box: a.pt }; if (b && 'pt' in b && a.pt.x !== b.pt.x && a.pt.y !== b.pt.y) set(boxOf([a.pt, b.pt]));
+    } finally { setTimeout(again); }
   })());
 }
+function imageCmd(kind: ImgKind) { updateFields(h.doc, true); imageDialog(h.doc, kind, view.box, view.theme.bg, file.name, () => pickArea(kind === 'png' ? 'PNGOUT' : 'JPGOUT', setImageWindow, () => imageCmd(kind)), h.log); }
+/** Bản vẽ đang mở và file thêm vào đều in từ bản chụp riêng, không đổi gì trong cửa sổ đang vẽ. */
+function publishCmd(multi = false) {
+  if (busy()) return; if (!hasDesktop) { log(tr('In hàng loạt chỉ có ở bản cài trên máy.'), true); return; } const keep = multi && !h.active ? [...h.sel] : []; h.cancel(true); for (const i of keep) h.sel.add(i); stash();
+  const lackOf = (d: Doc) => [...refsOf(d).filter(b => b.xref!.state === 'missing' || b.xref!.state === 'bad').map(b => b.xref!.path), ...d.images(true).filter(i => i.state === 'missing' || i.state === 'bad').map(i => i.path)];
+  const snap = (doc: Doc, name: string, path?: string): Source => { const d = doc.fork(); updateFields(d, true); return { name, doc: d, path, lack: lackOf(d) }; };
+  if (multi) {
+    h.exec(h.find('MULTIPLOT')!, cSheets(h, f => { const s = snap(h.doc, file.name, file.target?.path ?? file.src); s.sheets = f.sheets; setTimeout(() => publishDialog([s], null, log, () => input.focus())); })); return;
+  }
+  publishDialog([cur, ...tabs.filter(t => t !== cur)].filter(t => t.doc.every().length).map(t => snap(t.doc, t.file.name, t.file.target?.path ?? t.file.src)), async have => {
+    let l: Picked[] = []; try { l = await pickFiles(); } catch (e) { log(errText(e), true); } const out: Source[] = [], bad: string[] = [];
+    for (const f of l) {
+      if (f.path && have.includes(f.path.toLowerCase())) continue;
+      try { await wait(tr`Đang đọc ${f.name}...`); const r = await readFile(f); r.doc.path = f.path ?? f.name; const s = snap(r.doc, f.name, f.path); s.lack.push(...Object.keys(r.skipped).map(k => tr`bỏ qua ${k}`)); out.push(s); } catch (e) { bad.push(`${f.name}: ${errText(e)}`); }
+    }
+    wait(null); if (bad.length) await ask(tr('Có file không đọc được'), bad.join('\n'), [['ok', tr('Đã hiểu')]]); return out;
+  }, log, () => input.focus());
+}
+function plotCmd() { updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
+function pickPlotWindow() { pickArea('PLOT', setPlotWindow, plotCmd); }
 const act = (name: string, label: string, key: string, fn: () => void, aliases: string[] = [], group = tr('Tệp')): Command => ({ name, label, key, aliases, group, act: fn });
 h.register(COMMANDS);
 HOST.user = (window as { desktop?: { user?: string } }).desktop?.user ?? '';
@@ -817,6 +841,7 @@ h.register([
   act('CLOSE', tr('Đóng bản vẽ'), 'Ctrl+F4', () => { closeTab(cur); }), act('CLOSEALL', tr('Đóng mọi bản vẽ'), '', () => { closeAll(); }),
   act('OPEN', tr('Mở DWG, DXF...'), 'Ctrl+O', open), act('SAVE', tr('Lưu'), 'Ctrl+S', () => save(), ['QSAVE']), act('SAVEAS', tr('Lưu thành...'), 'Ctrl+Shift+S', () => save(true)),
   act('PLOT', tr('In / xuất PDF...'), 'Ctrl+P', plotCmd, ['PRINT', 'PDF', 'EXPORTPDF']),
+  act('PUBLISH', tr('In hàng loạt...'), '', () => publishCmd()), act('MULTIPLOT', tr('In nhiều khung...'), '', () => publishCmd(true), ['MPLOT']), act('PNGOUT', tr('Xuất PNG...'), '', () => imageCmd('png')), act('JPGOUT', tr('Xuất JPG...'), '', () => imageCmd('jpg')),
   act('PAGESETUP', tr('Thiết lập trang...'), '', () => { const l = h.doc.layout; if (l) pageSetup(h, l, () => { refresh(); extents(); }); else h.log(tr('Lệnh này dùng trong layout. Hãy bấm tab Layout1 ở dưới màn hình trước.'), true); }, ['PSETUP']),
   act('KHUNGTEN', tr('Khung tên...'), '', () => frameDialog(h, o => { h.sel.clear(); h.exec(h.find('KHUNGTEN')!, frameCmd(h, o)); refresh(); }), ['KT', 'TITLEBLOCK'], tr('Vẽ')),
   act('UNDO', tr('Hoàn tác'), 'Ctrl+Z', () => h.undo(), ['U'], tr('Sửa')), act('REDO', tr('Làm lại'), 'Ctrl+Y', () => h.redo(), [], tr('Sửa')),

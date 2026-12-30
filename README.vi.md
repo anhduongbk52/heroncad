@@ -64,7 +64,7 @@ npm test       # kiểm thử
 | Khung tên | KT: khung bản vẽ và khung tên A4 đến A0; chọn khung rồi gõ KT, hoặc bấm đúp vào khung, để sửa. Lệnh in tự lấy khổ giấy và tỷ lệ theo khung |
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
 | Biến | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE và các biến DIM khác, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
-| In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector |
+| In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector, kiểu nét in CTB; MULTIPLOT: mỗi khung, khối hoặc hình chữ nhật được chọn ra một trang, tự xoay cho hợp khổ giấy; PUBLISH: in layout của nhiều bản vẽ ra một hoặc nhiều PDF; PNGOUT, JPGOUT |
 | Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (máy tính), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS |
 
 ## Khung AI
@@ -111,6 +111,9 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 ## Giới hạn hiện tại
 
+- Kiểu nét in: chỉ có bảng theo màu (CTB). Bản vẽ dùng kiểu nét in theo tên (STB) được báo khi mở và in theo màu đối tượng. Kiểu tô có hoa văn trong CTB in thành tô đặc, kiểu đường của CTB chỉ gần đúng. Chưa sửa được file CTB.
+- MULTIPLOT nhận hình chữ nhật vẽ bằng một đa tuyến kín; khung ghép từ các đoạn thẳng chỉ nhận khi nằm trong khối. Khung khớp với nhiều khổ chuẩn thì dùng khổ dự phòng bạn chọn. Layout tính bằng inch chưa tự nhận khổ. PUBLISH và MULTIPLOT chỉ có ở bản cài trên máy.
+- Ảnh xuất ra tối đa 16384 điểm mỗi cạnh và 150 triệu điểm ảnh.
 - Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref và ảnh được nạp theo đường dẫn đã lưu hoặc cạnh bản vẽ, thiếu file nào thì liệt kê; bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.
 - Xref và ảnh: xref bị cắt (XCLIP) và ảnh có biên cắt đảo được hiện nguyên và có báo. File nằm ngoài thư mục bản vẽ hoặc trên mạng chỉ được đọc sau khi bạn đồng ý. Ảnh có cạnh trên 4.096 điểm được hiện ở độ phân giải thấp hơn. AutoCAD chỉ nạp xref là DWG: xref DXF vẫn dùng được trong HeronCAD, nhưng khi gắn hoặc đóng gói bằng ETRANSMIT sẽ có cảnh báo. Chỉ có ở bản desktop.
 - RECOVER dựng lại DXF dạng chữ bị hỏng theo từng bản ghi. DWG hỏng chỉ cứu được tới mức ODA File Converter còn đọc được, và nó không báo đã vá chỗ nào. ETRANSMIT không sửa được đường dẫn bên trong DWG hay DXF nhị phân được tham chiếu, và sẽ cảnh báo khi điều đó có ảnh hưởng.

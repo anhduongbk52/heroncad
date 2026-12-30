@@ -6,6 +6,7 @@ import { isVp, lockVp, scaleVp } from '../core/commands7';
 import { SCALES, parseScale, scaleText } from '../core/scale';
 import { Layout, PAPERS, paperName } from '../core/vport';
 import { ask, el } from './dom';
+import { MONO, NONE, inkOptions } from './ctb';
 
 /** Hỏi một dòng chữ; check trả về lý do nếu chưa dùng được. */
 function askName(title: string, def: string, check: (s: string) => string | null): Promise<string | null> {
@@ -26,6 +27,7 @@ export function pageSetup(h: Runner, l: Layout, done: () => void) {
   const num = (v: number, name: string) => el('input', { type: 'number', min: '50', max: '5000', step: '1', value: String(Number(v.toFixed(2))), ariaLabel: name });
   const land = el('select', {}, el('option', { value: '1' }, tr('Ngang', 'giấy')), el('option', { value: '' }, tr('Đứng', 'giấy'))); land.value = l.w >= l.h ? '1' : '';
   const w = num(l.w, tr('Bề rộng (mm)')), H = num(l.h, tr('Chiều cao (mm)')), own = el('label', {}, el('span', {}, tr('Cỡ (mm)')), el('span', { className: 'pair' }, w, H)), dir = el('label', {}, el('span', {}, tr('Hướng giấy')), land);
+  const ink = el('select', {}, ...inkOptions([l.ctb ?? '*']).filter(([k]) => k !== MONO).map(([k, t]) => el('option', { value: k }, t))), inkRow = el('label', {}, el('span', {}, tr('Kiểu nét in')), ink); ink.value = inkOptions([l.ctb ?? '*']).find(([k]) => k.toLowerCase() === (l.ctb ?? NONE).toLowerCase())![0];
   const show = () => { own.hidden = !!sel.value; dir.hidden = !sel.value; };
   sel.onchange = show; show();
   const d = el('dialog', { className: 'plot page' });
@@ -33,9 +35,10 @@ export function pageSetup(h: Runner, l: Layout, done: () => void) {
     const p = PAPERS[sel.value], [a, b] = p ? (land.value ? [p[1], p[0]] : p) : [w.valueAsNumber, H.valueAsNumber];
     if (!(a >= 50 && b >= 50 && a <= 5000 && b <= 5000)) return;
     if (Math.abs(a - l.w) > 1e-6 || Math.abs(b - l.h) > 1e-6) h.doc.updateLayout(l.id, { w: a, h: b, o: pt(0, 0), raw: undefined });
+    const c = ink.value === NONE ? undefined : ink.value; if (c !== l.ctb) h.doc.updateLayout(l.id, { ctb: c });
     d.close(); done();
   };
-  d.append(el('h2', {}, tr`Thiết lập trang: ${l.name}`), el('div', { className: 'plot-form' }, el('label', {}, el('span', {}, tr('Khổ giấy')), sel), dir, own),
+  d.append(el('h2', {}, tr`Thiết lập trang: ${l.name}`), el('div', { className: 'plot-form' }, el('label', {}, el('span', {}, tr('Khổ giấy')), sel), dir, own, inkRow),
     el('div', { className: 'acts' }, el('button', { type: 'button', onclick: () => d.close() }, tr('Hủy')), el('button', { type: 'button', className: 'main', onclick: apply }, tr('Đồng ý'))));
   d.onclose = () => d.remove(); document.body.append(d); d.showModal();
 }

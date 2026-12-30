@@ -64,7 +64,7 @@ npm test       # tests
 | Title block | TITLEBLOCK: border and title block, A4 to A0; select the frame and run it again, or double-click the frame, to edit. Plotting takes paper size and scale from the frame |
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |
 | Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
-| Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF |
+| Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF, CTB plot styles; MULTIPLOT: one page per selected frame, block or rectangle, turned to fit the paper; PUBLISH: layouts of several drawings into one or many PDFs; PNGOUT, JPGOUT |
 | Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (calculator), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS |
 
 ## AI panel
@@ -111,6 +111,9 @@ To add a command, write a generator in `src/core/commands3.ts` and add it to `MO
 
 ## Current limitations
 
+- Plot styles: color tables (CTB) only. Drawings that use named plot styles (STB) are reported on open and plot with object colors. Patterned fill styles in a CTB plot solid, and CTB linetypes are approximate. CTB files cannot be edited here.
+- MULTIPLOT recognizes rectangles drawn as one closed polyline, and frames made of lines only inside a block. A frame that matches several standard sizes uses the fallback paper you choose. On inch layouts the paper size is not recognized. PUBLISH and MULTIPLOT need the desktop app.
+- Image export is limited to 16384 pixels per side and 150 megapixels.
 - Opening DXF: blocks, hatches, splines, construction lines and leaders (LEADER, MULTILEADER) are preserved; AutoCAD tables and fields are preserved and editable; tables linked to Excel become plain tables (you are told); xrefs and images are loaded from their saved path or next to the drawing, and missing ones are listed; embedded OLE tables are skipped. The app reports this and asks you to save to a new file.
 - Xrefs and images: clipped xrefs (XCLIP) and images with an inverted boundary are shown whole, and you are told. Files outside the drawing's folder, or on a network, are read only after you agree. Images over 4,096 pixels on a side are displayed at reduced resolution. AutoCAD loads only DWG files as xrefs: DXF xrefs work in HeronCAD, but attaching one or packing it with ETRANSMIT shows a warning. References work in the desktop app only.
 - RECOVER rebuilds damaged text DXF record by record. A damaged DWG can be recovered only as far as ODA File Converter can still read it, and it does not report what it repaired. ETRANSMIT cannot change paths inside a referenced DWG or binary DXF, and warns when that matters.

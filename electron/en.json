@@ -143,5 +143,6 @@
   "Có thư mục trên mạng: Windows sẽ gửi thông tin đăng nhập của bạn tới máy đó. Chỉ cho phép nếu bạn biết máy này.": "Some folders are on the network: Windows will send your sign-in details to that computer. Allow only if you know it.",
   "Chỉ cho phép nếu bạn tin bản vẽ này.": "Allow only if you trust this drawing.",
   "File tham chiếu chưa được phép đọc.": "The referenced file may not be read yet.",
-  "Ảnh": "Images"
+  "Ảnh": "Images",
+  "{0} đã có sẵn.": "{0} already exists."
 }

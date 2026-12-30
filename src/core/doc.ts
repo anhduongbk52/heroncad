@@ -33,7 +33,7 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt }
+interface State { /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -110,6 +110,8 @@ export class Doc {
     const layers = this.layers.map(l => { const o = of.get(l.name.toLowerCase()); if (!o) return l; n++; const r: Layer = Object.assign({ ...l }, ...MASK.filter(([b]) => mask & b).map(([, f]) => f(o))); for (const k of ['frozen', 'noPlot'] as const) if (!r[k]) delete r[k]; if (r.name === cur && r.frozen) delete r.frozen; return r; });
     this.setState({ layers, current: cur }); return { n, gone: s.layers.filter(l => !names.has(l.name.toLowerCase())).map(l => l.name) };
   }
+  get modelCtb() { return this.st.modelCtb; }
+  setModelCtb(modelCtb?: string) { this.setState({ modelCtb }); }
   get imageFrame() { return this.st.imageFrame; }
   setImageFrame(imageFrame: 0 | 1 | 2) { this.setState({ imageFrame }); }
   /** Đối tượng có khung ẩn (vùng che, ảnh) thì không chọn hay bắt điểm được. */

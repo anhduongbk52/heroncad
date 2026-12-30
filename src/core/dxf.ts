@@ -7,8 +7,9 @@ import { AttS, Color, DimS, Entity, HatchS, InsertS, Props, Shape, TextS, Vtx, a
 import { bezOf, fitSpline, mkSpline } from './spline';
 import { STANDARD, Styled, TextStyle } from './style';
 import { BlockDef, Xref, blank, inner } from './blocks';
+import { isStb } from './ctb';
 import { Ref, depOf, isDep, refPath, stem } from './refs';
-import { Layout, ViewportS, mkLayout, paperName } from './vport';
+import { Layout, ViewportS, mkLayout, paperName, rawCtb, withCtb } from './vport';
 import { Arm, LeadS, NO_TIP, landEnd } from './leader';
 import { tolDef } from './tol';
 import { HatchLine, PATTERNS, mkHatch } from './hatch';
@@ -666,13 +667,14 @@ export function readDxf(text: string, soft = false): ImportResult {
       const at = r.c.findIndex(p => p[0] === 100 && p[1].trim() === 'AcDbLayout'), a = r.c.findIndex(p => p[0] === 100 && p[1].trim() === 'AcDbPlotSettings');
       if (at < 0) continue;
       const plot: Rec = { type: '', c: r.c.slice(a + 1, at), sub: [] }, own: Rec = { type: '', c: r.c.slice(at + 1), sub: [] }, name = uni(S(own, 1)).trim(), raw = plot.c.filter(p => p[0] < 330 || p[0] >= 390).map(([c, v]): Pair => [c, v.trim()]);
-      if (name.toLowerCase() === 'model') { if (N(plot, 44) > 0) doc.modelPage = raw; continue; }
+      if (name.toLowerCase() === 'model') { if (N(plot, 44) > 0) doc.modelPage = raw; const c = rawCtb(raw); if (c && !isStb(c)) doc.setModelCtb(uni(c)); continue; }
       const sw = N(plot, 73) % 2 === 1, pw = N(plot, 44), ph = N(plot, 45), u0 = ((N(plot, 72) === 0 ? 25.4 : 1) * (N(plot, 142, 1) || 1)) / (N(plot, 143, 1) || 1), ok = pw > 0 && ph > 0;
       const l: Layout = { ...mkLayout(found.length + 1, name), fresh: true };
       if (ok) {
         const [w, h] = sw ? [ph, pw] : [pw, ph], lo = P(own, 10), hi = P(own, 11), fits = Math.abs((hi.x - lo.x) * u0 - w) < 1 && Math.abs((hi.y - lo.y) * u0 - h) < 1;
         // Gốc tọa độ là góc vùng in được: lùi lề và độ dời khi in để ra góc tờ giấy
-        Object.assign(l, { w, h, u: u0, raw, o: fits ? lo : pt(-((sw ? N(plot, 41) : N(plot, 40)) + N(plot, 46)) / u0, -((sw ? N(plot, 42) : N(plot, 41)) + N(plot, 47)) / u0) });
+        const c = rawCtb(raw);
+        Object.assign(l, { w, h, u: u0, raw, ...(c && !isStb(c) && { ctb: uni(c) }), o: fits ? lo : pt(-((sw ? N(plot, 41) : N(plot, 40)) + N(plot, 46)) / u0, -((sw ? N(plot, 42) : N(plot, 41)) + N(plot, 47)) / u0) });
       }
       const hs = own.c.filter(p => p[0] === 330).map(p => p[1].trim().toUpperCase());
       found.push({ l, rec: hs[hs.length - 1] ?? '', order: N(own, 71) });
@@ -710,6 +712,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   for (const [k, b] of blocks) if (!k.startsWith('*') && !(isDep(k) && blocks.get(depOf(k))?.xref)) { const d = defOf(k); if (d && !doc.block(d.name)) doc.defineBlock(d); }
   const cur = uni(header.$CLAYER ?? '0');
   if (doc.layers.some(l => l.name === cur)) doc.setCurrent(cur);
+  if (header.$PSTYLEMODE?.trim() === '0') note(converted, tr('Kiểu in theo tên (STB) chưa hỗ trợ: bản in giữ màu của đối tượng'));
   if (header.$TILEMODE === '0') { const p = pages.find(p => blocks.get('*PAPER_SPACE')?.rec === p.rec) ?? pages[0]; if (p && !p.l.fresh) doc.go(p.l.id); }
   if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? 0); if (n !== e) doc.replace(e.id, n); }
   if (grpRecs.length) doc.setGroups(grpRecs.flatMap((r, i) => {
@@ -789,7 +792,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   }
   const byBlock = H(), mlStyle = H(), mlDict = H(), layerH = new Map(doc.layers.map(l => [l.name, H()]));
   // Bản vẽ chưa đụng tới layout thì để AutoCAD tự tạo Layout1. Layout đang mở (hoặc đầu tiên) giữ tên khối *Paper_Space
-  const plain = doc.layouts.length === 1 && doc.layouts[0].fresh && !doc.layouts[0].raw && doc.layouts[0].name === 'Layout1' && !doc.modelPage && every.length === ents.length, first = doc.layout ?? doc.layouts[0], layDict = H(), modelLay = H();
+  const plain = doc.layouts.length === 1 && doc.layouts[0].fresh && !doc.layouts[0].raw && !doc.layouts[0].ctb && !doc.modelCtb && doc.layouts[0].name === 'Layout1' && !doc.modelPage && every.length === ents.length, first = doc.layout ?? doc.layouts[0], layDict = H(), modelLay = H();
   const pages = plain ? [] : [first, ...doc.layouts.filter(l => l !== first)].map((l, i) => ({ l, h: H(), rec: i ? H() : PS, block: i ? `*Paper_Space${i - 1}` : '*Paper_Space' }));
   let sheet = '';
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => nameOf((t.st ?? std).name);
@@ -1074,13 +1077,13 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     0, 'ACDBPLACEHOLDER', 5, plotNormal, 330, plotDict);
   if (!plain) {
     const std = [1, '', 2, 'none_device', 4, '', 6, '', 40, '0.0', 41, '0.0', 42, '0.0', 43, '0.0', 44, '0.0', 45, '0.0', 46, '0.0', 47, '0.0', 48, '0.0', 49, '0.0', 140, '0.0', 141, '0.0', 142, '1.0', 143, '1.0', 70, 1712, 72, 1, 73, 0, 74, 0, 7, '', 75, 0, 76, 0, 77, 2, 78, 300, 147, '1.0', 148, '0.0', 149, '0.0'];
-    const clean = (r?: [number, string][]) => r?.flatMap(([c, v]) => [c, esc(v)]);
+    const flat7 = (r: (string | number)[], ctb?: string) => withCtb(Array.from({ length: r.length / 2 }, (_, i): [number, string | number] => [r[2 * i] as number, r[2 * i + 1]]), ctb && esc(ctb)).flat(), clean = (r?: [number, string][]) => r?.flatMap(([c, v]) => [c, c === 7 && isStb(v) ? '' : esc(v)]);
     /** Khổ ISO tràn lề của "DWG To PDF.pc3", để mở trong AutoCAD là in được ngay. */
     const page = (l: Layout) => { const iso = /^A\d$/.test(paperName(l)), n = (v: number) => v.toFixed(2); return [1, '', 2, iso ? 'DWG To PDF.pc3' : 'none_device', 4, iso ? `ISO_full_bleed_${paperName(l)}_(${n(l.w)}_x_${n(l.h)}_MM)` : '', 6, '', 40, '0.0', 41, '0.0', 42, '0.0', 43, '0.0', 44, f(l.w), 45, f(l.h), 46, '0.0', 47, '0.0', 48, '0.0', 49, '0.0', 140, '0.0', 141, '0.0', 142, f(l.u), 143, '1.0', 70, 688, 72, 1, 73, 0, 74, 5, 7, '', 75, l.u === 1 ? 16 : 0, 76, 0, 77, 2, 78, 300, 147, f(l.u), 148, '0.0', 149, '0.0']; };
     const lay = (h: string, name: string, order: number, rec: string, set: (string | number)[], lo: Pt, hi: Pt) => w(0, 'LAYOUT', 5, h, 102, '{ACAD_REACTORS', 330, layDict, 102, '}', 330, layDict, 100, 'AcDbPlotSettings', ...set, 100, 'AcDbLayout', 1, nameOf(name), 70, 1, 71, order, 10, f(lo.x), 20, f(lo.y), 11, f(hi.x), 21, f(hi.y), 12, '0.0', 22, '0.0', 32, '0.0', 14, f(lo.x), 24, f(lo.y), 34, '0.0', 15, f(hi.x), 25, f(hi.y), 35, '0.0', 146, '0.0', 13, '0.0', 23, '0.0', 33, '0.0', 16, '1.0', 26, '0.0', 36, '0.0', 17, '0.0', 27, '1.0', 37, '0.0', 76, 0, 330, rec);
     w(0, 'DICTIONARY', 5, layDict, 330, root, 100, 'AcDbDictionary', 281, 1, 3, 'Model', 350, modelLay); for (const p of pages) w(3, esc(p.l.name), 350, p.h);
-    lay(modelLay, 'Model', 0, MS, clean(doc.modelPage) ?? std, pt(0, 0), pt(420, 297));
-    for (const { l, h, rec } of pages) lay(h, l.name, doc.layouts.indexOf(l) + 1, rec, clean(l.raw) ?? page(l), l.o, pt(l.o.x + l.w / l.u, l.o.y + l.h / l.u));
+    lay(modelLay, 'Model', 0, MS, flat7(clean(doc.modelPage) ?? std, doc.modelCtb), pt(0, 0), pt(420, 297));
+    for (const { l, h, rec } of pages) lay(h, l.name, doc.layouts.indexOf(l) + 1, rec, flat7(clean(l.raw) ?? page(l), l.ctb), l.o, pt(l.o.x + l.w / l.u, l.o.y + l.h / l.u));
   }
   if (imgDict) w(0, 'DICTIONARY', 5, imgDict, 330, root, 100, 'AcDbDictionary', 281, 1, ...pics.flatMap(o => [3, o.name, 350, o.h]));
   for (const { h, d, on } of pics) {
@@ -1111,7 +1114,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const count = new Map<string, number>(); for (let i = 0; i < body.length; i += 2) if (body[i] === '0') count.set(body[i + 1], (count.get(body[i + 1]) ?? 0) + 1);
   const classes: (string | number)[] = newer || wipes || imgVar ? [0, 'SECTION', 2, 'CLASSES', ...(imgVar ? IMAGE_CLASSES : []), ...(wipes ? WIPE_CLASSES : []), ...(newer ? [0, 'CLASS', 1, 'MULTILEADER', 2, 'AcDbMLeader', 3, 'ACDB_MLEADER_CLASS', 90, 1025, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'MLEADERSTYLE', 2, 'AcDbMLeaderStyle', 3, 'ACDB_MLEADERSTYLE_CLASS', 90, 4095, 91, 0, 280, 0, 281, 0, ...(extra ? CLASSES : [])] : []), 0, 'ENDSEC'] : [];
   for (let i = 0, n = ''; i < classes.length; i += 2) if (classes[i] === 1) n = String(classes[i + 1]); else if (classes[i] === 91) classes[i + 1] = count.get(n) ?? 0;
-  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, newer ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, doc.units, 9, '$INSBASE', 10, f(doc.base.x), 20, f(doc.base.y), 30, '0.0', 9, '$MEASUREMENT', 70, 1, 9, '$TILEMODE', 70, doc.tab && !plain ? 0 : 1, 9, '$PSLTSCALE', 70, doc.pslt ? 1 : 0,
+  w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, newer ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', 9, '$HANDSEED', 5, H(), 9, '$INSUNITS', 70, doc.units, 9, '$INSBASE', 10, f(doc.base.x), 20, f(doc.base.y), 30, '0.0', 9, '$MEASUREMENT', 70, 1, 9, '$TILEMODE', 70, doc.tab && !plain ? 0 : 1, 9, '$PSLTSCALE', 70, doc.pslt ? 1 : 0, 9, '$PSTYLEMODE', 290, 1,
     9, '$LTSCALE', 40, f(doc.ltscale), 9, '$CLAYER', 8, nameOf(doc.current), 9, '$TEXTSTYLE', 7, nameOf(doc.textStyle.name), 9, '$DIMSTYLE', 2, nameOf(doc.dimCur().name), ...dimHead, 9, '$EXTMIN', 10, f(b.x0), 20, f(b.y0), 30, '0.0', 9, '$EXTMAX', 10, f(b.x1), 20, f(b.y1), 30, '0.0', 0, 'ENDSEC', ...classes);
   return [...out, ...body, ''].join('\r\n');
 }

@@ -3,7 +3,14 @@ import { Box, Pt, add, boxOf, dist, polar, pt, sub } from './geom';
 import type { Vtx } from './entities';
 
 /** w, h: khổ giấy, mm. o: góc dưới trái tờ giấy trong tọa độ layout. u: số mm trên giấy của một đơn vị layout. */
-export interface Layout { id: number; name: string; w: number; h: number; o: Pt; u: number; /** Chưa mở lần nào: lần mở đầu sẽ tự có một khung nhìn, như AutoCAD. */ fresh?: boolean; /** Thiết lập in của AutoCAD, giữ để ghi lại. */ raw?: [number, string][] }
+export interface Layout { id: number; name: string; w: number; h: number; o: Pt; u: number; /** Chưa mở lần nào: lần mở đầu sẽ tự có một khung nhìn, như AutoCAD. */ fresh?: boolean; /** Thiết lập in của AutoCAD, giữ để ghi lại. */ raw?: [number, string][]; /** Bảng kiểu nét in (CTB) của trang này. */ ctb?: string }
+/** Bảng CTB đang dùng trong thiết lập trang của AutoCAD; cờ 32 là có áp dụng. */
+export const rawCtb = (r?: [number, string][]) => { const g = (c: number) => r?.find(p => p[0] === c)?.[1]; return (parseInt(g(70) ?? '0', 10) & 32 && g(7)?.trim()) || undefined; };
+/** Ghi tên bảng vào thiết lập trang; không đổi thì giữ nguyên từng mục. */
+export function withCtb(r: [number, string | number][], ctb?: string): [number, string | number][] {
+  if (rawCtb(r.map(([c, v]) => [c, String(v)])) === ctb) return r; const has = r.some(p => p[0] === 7), out = r.map(([c, v]): [number, string | number] => (c === 7 ? [7, ctb ?? ''] : c === 70 && ctb ? [70, (parseInt(String(v), 10) || 0) | 32] : [c, v]));
+  if (!has) { const i = out.findIndex(p => p[0] === 75); out.splice(i < 0 ? out.length : i, 0, [7, ctb ?? '']); } return out;
+}
 /**
  * c, w, h: khung trên giấy. vc: điểm mô hình nằm ở tâm khung. k: số đơn vị giấy cho một đơn vị mô hình.
  * tw: góc xoay hình, radian. clip: biên không phải chữ nhật, tọa độ giấy. frz: layer bị ẩn riêng trong khung.
