@@ -30,6 +30,7 @@ import { recoverDxf } from '../core/recover';
 import { PackList, gather as gatherPack, packDoc, packNote, repath } from '../core/transmit';
 import { transmitDialog } from './transmit';
 import { Source, publishDialog } from './publish';
+import { scanCad } from './ctb';
 import { cSheets } from '../core/multiplot';
 import { ImgKind, imageDialog, setImageWindow } from './imgout';
 import { dxfNote, imgWidth, placeImage, placeRef, tellAudit } from '../core/commands10';
@@ -1087,6 +1088,6 @@ new ResizeObserver(() => {
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
 for (const [id, l] of [['tools', tr('Công cụ vẽ')], ['split-v', tr('Đổi bề rộng bảng')], ['split-h', tr('Đổi chiều cao bảng layer')]]) $(id).ariaLabel = l;
-ui(); status(); refresh(); input.focus(); reopen().then(rescue);
+ui(); status(); refresh(); input.focus(); void scanCad(); reopen().then(rescue);
 log(tr('Gõ lệnh như trong AutoCAD (L, C, REC, TR, O...). Enter hoặc chuột phải để kết thúc, Esc để hủy.'));
 if (import.meta.env.DEV) Object.assign(window, { heroncad: { h, view, load, readDxf, writeDxf, bbox, unit } });

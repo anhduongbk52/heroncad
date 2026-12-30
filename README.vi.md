@@ -111,7 +111,7 @@ Thêm lệnh mới: viết một generator trong `src/core/commands3.ts` và th�
 
 ## Giới hạn hiện tại
 
-- Kiểu nét in: chỉ có bảng theo màu (CTB). Bản vẽ dùng kiểu nét in theo tên (STB) được báo khi mở và in theo màu đối tượng. Kiểu tô có hoa văn trong CTB in thành tô đặc, kiểu đường của CTB chỉ gần đúng. Chưa sửa được file CTB.
+- Kiểu nét in: chỉ có bảng theo màu (CTB). Bản vẽ dùng kiểu nét in theo tên (STB) được báo khi mở và in theo màu đối tượng. Kiểu tô có hoa văn trong CTB in thành tô đặc, kiểu đường của CTB và độ xám của màu 9, 250-254 chỉ gần đúng. Máy có AutoCAD thì dùng file CTB của AutoCAD thay cho bảng dựng sẵn cùng tên. Chưa sửa được file CTB.
 - MULTIPLOT nhận hình chữ nhật vẽ bằng một đa tuyến kín; khung ghép từ các đoạn thẳng chỉ nhận khi nằm trong khối. Khung khớp với nhiều khổ chuẩn thì dùng khổ dự phòng bạn chọn. Layout tính bằng inch chưa tự nhận khổ. PUBLISH và MULTIPLOT chỉ có ở bản cài trên máy.
 - Ảnh xuất ra tối đa 16384 điểm mỗi cạnh và 150 triệu điểm ảnh.
 - Khi mở DXF: khối, gạch mặt cắt, spline, đường dựng hình và đường dẫn (LEADER, MULTILEADER) được giữ nguyên; bảng và trường (FIELD) của AutoCAD giữ nguyên, sửa được; bảng liên kết Excel thành bảng thường (có báo); xref và ảnh được nạp theo đường dẫn đã lưu hoặc cạnh bản vẽ, thiếu file nào thì liệt kê; bảng nhúng OLE bị bỏ qua. Ứng dụng báo rõ và yêu cầu lưu sang file mới.

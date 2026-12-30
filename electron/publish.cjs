@@ -4,7 +4,17 @@ const { app, ipcMain, dialog, BrowserWindow } = require('electron');
 const fs = require('node:fs/promises'), path = require('node:path');
 
 const plain = n => typeof n === 'string' && n.length < 240 && n === path.basename(n) && !/[<>:"/\\|?*\0-\x1f]/.test(n) && /^[^.\s].*\.pdf$/i.test(n);
+/** Các file .ctb của AutoCAD trên máy, chỉ đọc; trùng tên giữa nhiều phiên bản thì lấy file sửa sau cùng. */
+async function ctbFiles(root = path.join(app.getPath('appData'), 'Autodesk')) {
+  const ls = async d => (await fs.readdir(d, { withFileTypes: true }).catch(() => [])).filter(x => x.isDirectory()).map(x => path.join(d, x.name)), got = new Map();
+  for (const a of (await ls(root)).filter(d => /^AutoCAD/i.test(path.basename(d)))) for (const b of await ls(a)) for (const c of await ls(b)) {
+    const dir = path.join(c, 'Plotters', 'Plot Styles');
+    for (const n of (await fs.readdir(dir).catch(() => [])).filter(n => /\.ctb$/i.test(n)).slice(0, 200)) try { const f = path.join(dir, n), s = await fs.stat(f), k = n.toLowerCase(); if (s.isFile() && s.size <= 4e6 && !(got.get(k)?.at >= s.mtimeMs)) got.set(k, { name: n, at: s.mtimeMs, f }); } catch { /* bỏ qua file không đọc được */ }
+  }
+  const out = []; for (const x of [...got.values()].slice(0, 200)) try { out.push({ name: x.name, data: await fs.readFile(x.f) }); } catch { /* như trên */ } return out;
+}
 module.exports = function publish({ winOf }) {
+  ipcMain.handle('ctb-find', () => ctbFiles());
   const dirs = new Set(), outs = new Set(), jobs = new Map();
   ipcMain.handle('publish-to', async (e, { many, name }) => {
     if (many) { const r = await dialog.showOpenDialog(winOf(e), { properties: ['openDirectory', 'createDirectory'] }); if (r.canceled) return null; dirs.add(r.filePaths[0]); return r.filePaths[0]; }

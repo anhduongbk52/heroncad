@@ -111,7 +111,7 @@ To add a command, write a generator in `src/core/commands3.ts` and add it to `MO
 
 ## Current limitations
 
-- Plot styles: color tables (CTB) only. Drawings that use named plot styles (STB) are reported on open and plot with object colors. Patterned fill styles in a CTB plot solid, and CTB linetypes are approximate. CTB files cannot be edited here.
+- Plot styles: color tables (CTB) only. Drawings that use named plot styles (STB) are reported on open and plot with object colors. Patterned fill styles in a CTB plot solid, and CTB linetypes and the grays of colors 9 and 250-254 are approximate. When AutoCAD is installed, its CTB files are used in place of the built-in tables of the same name. CTB files cannot be edited here.
 - MULTIPLOT recognizes rectangles drawn as one closed polyline, and frames made of lines only inside a block. A frame that matches several standard sizes uses the fallback paper you choose. On inch layouts the paper size is not recognized. PUBLISH and MULTIPLOT need the desktop app.
 - Image export is limited to 16384 pixels per side and 150 megapixels.
 - Opening DXF: blocks, hatches, splines, construction lines and leaders (LEADER, MULTILEADER) are preserved; AutoCAD tables and fields are preserved and editable; tables linked to Excel become plain tables (you are told); xrefs and images are loaded from their saved path or next to the drawing, and missing ones are listed; embedded OLE tables are skipped. The app reports this and asks you to save to a new file.
