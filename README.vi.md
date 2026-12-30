@@ -4,13 +4,20 @@
 
 Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD. Đọc và ghi DWG, DXF. Tên cũ là VICAD.
 
-## Chạy
+## Cài đặt
+
+Cho Windows 10, 11 (64-bit): tải `HeronCAD-Setup-….exe` ở trang [Releases](https://github.com/anhduongbk52/heroncad/releases) rồi chạy. Không cần quyền quản trị hay Node.js. Gỡ trong Settings → Apps của Windows; thiết lập và bản tự lưu được giữ lại.
+
+Bộ cài chưa có chữ ký số nên Windows có thể hiện "Windows protected your PC". Chỉ tiếp tục (**More info → Run anyway**) khi file được tải từ đúng trang trên.
+
+## Chạy từ mã nguồn
 
 ```
 npm install
 npm run app    # ứng dụng desktop
 npm run dev    # chạy trong trình duyệt, http://localhost:5178
 npm test       # kiểm thử
+npm run dist   # tạo bộ cài Windows trong thư mục release
 ```
 
 ## Thao tác
@@ -89,13 +96,19 @@ Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và n
 
 ## MCP: để trợ lý AI đọc và vẽ
 
-HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code:
+HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code, khi đã cài bằng bộ cài (không cần Node.js):
+
+```powershell
+claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCALAPPDATA\Programs\HeronCAD\HeronCAD.exe" "$env:LOCALAPPDATA\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs"
+```
+
+Đã chọn thư mục cài khác thì thay đường dẫn cho đúng. Khi chạy từ mã nguồn (cần Node.js 20 trở lên):
 
 ```powershell
 claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
 ```
 
-Với ứng dụng khác, khai báo máy chủ stdio có `command` là `node` và `args` là đường dẫn tới `electron/mcp.cjs`. Cần Node.js 20 trở lên.
+Với ứng dụng khác, khai báo máy chủ stdio với cùng `command`, `args` và biến môi trường như trên.
 
 | Công cụ | Việc |
 |---|---|

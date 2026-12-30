@@ -11,12 +11,47 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "app": "npm run build && electron ."
+    "app": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "vitest": "^5.1.2"
+  },
+  "author": "HeronCAD contributors",
+  "build": {
+    "appId": "io.github.anhduongbk52.heroncad",
+    "productName": "HeronCAD",
+    "copyright": "GPL-3.0-or-later",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "LICENSE"
+    ],
+    "electronLanguages": [
+      "en-US",
+      "vi"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "en_US",
+        "vi_VN"
+      ],
+      "artifactName": "HeronCAD-Setup-${version}.${ext}",
+      "differentialPackage": false
+    }
   }
 }

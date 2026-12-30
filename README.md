@@ -4,13 +4,20 @@
 
 2D CAD for technical drawing on the desktop, with AutoCAD-style commands. Reads and writes DWG and DXF, plots to PDF, has an English and Vietnamese interface (type `LANG` to switch), and includes an MCP server so AI assistants can read and draw. Built with TypeScript and Electron. Formerly VICAD.
 
-## Run
+## Install
+
+Windows 10 or 11 (64-bit): download `HeronCAD-Setup-….exe` from [Releases](https://github.com/anhduongbk52/heroncad/releases) and run it. No administrator rights or Node.js needed. Uninstall from Windows Settings → Apps; your settings and autosaves are kept.
+
+The installer is not code-signed yet, so Windows may show "Windows protected your PC". Continue (**More info → Run anyway**) only if you downloaded the file from the page above.
+
+## Run from source
 
 ```
 npm install
 npm run app    # desktop app
 npm run dev    # run in a browser, http://localhost:5178
 npm test       # tests
+npm run dist   # build the Windows installer into the release folder
 ```
 
 ## Basics
@@ -89,13 +96,19 @@ The panel runs [Claude Code](https://claude.com/claude-code) as installed on you
 
 ## MCP: let AI assistants read and draw
 
-HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the HeronCAD desktop app, then register the bridge with your assistant. For Claude Code (Node.js 20 or later):
+HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the HeronCAD desktop app, then register the bridge with your assistant. For Claude Code, if you used the installer (no Node.js needed):
+
+```powershell
+claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCALAPPDATA\Programs\HeronCAD\HeronCAD.exe" "$env:LOCALAPPDATA\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs"
+```
+
+Adjust the paths if you chose another install folder. When running from source (Node.js 20 or later):
 
 ```powershell
 claude mcp add --scope user heroncad -- node "HERONCAD_FOLDER\electron\mcp.cjs"
 ```
 
-For other apps, add a stdio server whose `command` is `node` and whose `args` is the path to `electron/mcp.cjs`.
+For other apps, add a stdio server with the same `command`, `args` and environment variables.
 
 | Tools | What they do |
 |---|---|
