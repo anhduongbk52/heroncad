@@ -10,6 +10,7 @@ import type { Doc, Work } from './doc';
 import type { Cmd, Runner } from './runner';
 import { G, askOpt, askPt, isPt, select } from './ask';
 import { boundOf } from './hatch';
+import { rebond } from './bond';
 import { mapFld } from './table';
 import { refsIn } from './field';
 
@@ -86,7 +87,8 @@ export class RefEdit {
   give(ids: Iterable<number>): number {
     const t = this.doc, es = [...ids].map(i => t.get(i)).filter((e): e is Entity => !!e); if (!es.length) return 0;
     const w = t.work ?? { out: [], put: [] }; let n = Math.max(this.main.top, ...w.put.map(e => e.id + 1));
-    t.run(() => { t.setWork({ out: w.out, put: [...w.put, ...es.map(e => ({ ...e, id: n++, ...(this.main.space && { sp: this.main.space }) }) as Entity)] }); t.remove(es.map(e => e.id)); });
+    const to = es.map(e => ({ ...e, id: n++, ...(this.main.space && { sp: this.main.space }) }) as Entity); rebond(es, to);
+    t.run(() => { t.setWork({ out: w.out, put: [...w.put, ...to] }); t.remove(es.map(e => e.id)); });
     return es.length;
   }
   /** Đối tượng đã sửa trở về tọa độ trong khối; phần nào không đổi thì lấy lại đúng bản gốc. */
@@ -96,6 +98,7 @@ export class RefEdit {
     const fix = (x: Entity): Entity => mapFld(x as Shape, f => (refsIn(f.t).some(i => this.doc.get(i) || this.doc.work?.out.includes(i)) ? undefined : f)) as Entity; // trường trỏ tới hình trong khối thì thành chữ thường
     if (s) {
       const diff = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => k !== 'id' && k !== 'bond' && a[k] !== b[k]);
+      if (e.type === 'hatch' && !e.bond && s.orig.type === 'hatch' && s.orig.bond) { const { bond, ...r } = s.orig; return { ...r, ...Object.fromEntries(diff.map(k => [k, a[k]])), id: own } as Entity; } // đã mất đường bao
       if (!diff.length) return s.orig.id === own ? s.orig : ({ ...s.orig, id: own } as Entity);
       if (diff.every(k => LOOK.includes(k) || (!flip && e.type === 'text' && WORDS.includes(k)))) { const n = { ...s.orig, id: own } as unknown as Record<string, unknown>; for (const k of diff) if (a[k] === undefined) delete n[k]; else n[k] = a[k]; return fix(n as unknown as Entity); }
     }
@@ -130,7 +133,8 @@ export class RefEdit {
         for (const b of t.blocks) if (d.block(b.name) !== b) d.defineBlock(b);
         d.styles = t.styles; d.dimStyles = t.dimStyles; if (t.ltscale !== d.ltscale) d.setLtscale(t.ltscale); if (t.current !== d.current) d.setCurrent(t.current);
         d.remove(w?.out.filter(i => !put.has(i)) ?? []);
-        for (const e of w?.put ?? []) if (d.get(e.id)) d.swapIn(e.id, e); else { const { id: _, layer, color, ltype, lw, lts, tra, ...g } = bare(e); d.add(g as Shape, { layer, color, ltype, lw, lts, tra }); }
+        const to = (w?.put ?? []).map(e => { if (d.get(e.id)) { d.swapIn(e.id, e); return e.id; } const { id: _, layer, color, ltype, lw, lts, tra, ...g } = bare(e); return d.add(g as Shape, { layer, color, ltype, lw, lts, tra }); });
+        d.retie(w?.put ?? [], to);
         if (ents.length !== cur.ents.length || ents.some((e, i) => e !== cur.ents[i])) d.defineBlock({ ...cur, ents });
       });
     } catch (e) { d.abandon(n); throw e; }

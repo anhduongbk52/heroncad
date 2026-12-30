@@ -36,9 +36,10 @@ export interface PointS { type: 'point'; p: Pt }
 export interface TextS extends Styled { /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
 export type AttS = TextS & Props & { tag: string };
 /** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
-export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Đường bao liên kết đọc từ file. */ bond?: Bond }
+export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Liên kết với đường bao. */ bond?: Bond }
 /** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
-export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; flags: number[] }
+/** Đường bao của vùng gạch, theo từng vòng. loops: chính là loops của vùng gạch lúc nó khớp với đường bao; es: các đối tượng ids lúc đó. */
+export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; /** Mã 92; có bit 4 là vòng dò từ điểm bấm. */ flags: number[]; /** Mã 47 chia cho bề hẹp của vùng, đọc từ file. */ px?: number }
 export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[] }
 /**
  * linear/aligned: p1, p2 = gốc đường gióng, p3 = vị trí đường kích thước.

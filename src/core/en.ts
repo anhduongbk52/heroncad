@@ -2913,4 +2913,7 @@ export const EN: Record<string, string> = {
   "{0} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.": "{0} groups made while editing cannot be kept inside the block; their objects are still there.",
   "Đang sửa khối \"{0}\". Vẫn đóng bản vẽ?": "Block \"{0}\" is being edited. Close the drawing anyway?",
   "Đang sửa khối": "Editing a Block",
+  "Đã bỏ liên kết của vùng gạch với đường bao.": "Hatch boundary associativity removed.",
+  "Đã bỏ liên kết của {0} vùng gạch với đường bao.": "Boundary associativity removed from {0} hatches.",
+  "Gạch mới liên kết với đường bao (0, 1)": "New hatches follow their boundary (0, 1)",
 };

@@ -16,6 +16,7 @@ import { Arm, LeadS, NO_TIP, landEnd } from './leader';
 import { oleCodes, readOle } from './ole';
 import { tolDef } from './tol';
 import { HatchLine, PATTERNS, boundOf, mkHatch } from './hatch';
+import { narrow, seedsOf } from './bond';
 import { IMAGE_CLASSES, WIPE_CLASSES } from './dxftab';
 import { Doc, Layer, LayerState, mkLayer, nearLw, printable, LTYPES } from './doc';
 import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentName, textH, tipName } from './dimstyle';
@@ -296,17 +297,17 @@ export function readDxf(text: string, soft = false): ImportResult {
   const noField = () => note(converted, tr('Trường (FIELD) → chữ thường'));
 
   // Gạch mặt cắt liên kết: handle các đường bao, theo từng vòng. Đường bao có thể nằm sau vùng gạch nên nối sau khi đọc xong
-  const rims = new Set<string>(), tied = new Map<Rec, { hs: string[][]; flags: number[] }>(), kins = new Map<Entity[] | null, { at: Map<string, number>; ties: [number, { hs: string[][]; flags: number[] }][] }>();
+  const rims = new Set<string>(), tied = new Map<Rec, { hs: string[][]; flags: number[]; px: number }>(), kins = new Map<Entity[] | null, { at: Map<string, number>; ties: [number, { hs: string[][]; flags: number[]; px: number }][] }>();
   const kin = (k: Entity[] | null) => { let v = kins.get(k); if (!v) kins.set(k, (v = { at: new Map(), ties: [] })); return v; };
   for (const l of [secs.ENTITIES ?? [], ...[...blocks.values()].map(b => b.recs)]) for (const r of l) if (r.type === 'HATCH' && N(r, 71) === 1) {
     const hs: string[][] = [], flags: number[] = []; let i = r.c.findIndex(p => p[0] === 91); const n = parseInt(r.c[i]?.[1] ?? '', 10);
     for (i++; i > 0 && i < r.c.length && r.c[i][0] !== 75; i++) { const [c, v] = r.c[i]; if (c === 92) { hs.push([]); flags.push(parseInt(v, 10) || 0); } else if (c === 330) hs.at(-1)?.push(v.trim().toUpperCase()); }
-    if (hs.length === n && hs.every(l => l.length)) { tied.set(r, { hs, flags }); hs.flat().forEach(h => rims.add(h)); }
+    if (hs.length === n && hs.every(l => l.length)) { tied.set(r, { hs, flags, px: N(r, 47) }); hs.flat().forEach(h => rims.add(h)); }
   }
   /** Vùng gạch id kèm liên kết; giữ nguyên nếu thiếu đường bao. */
   const bonded = (k: Entity[] | null, get: (id: number) => Entity | undefined, put: (id: number, e: Entity) => void) => {
     const v = kins.get(k); if (!v) return;
-    for (const [id, { hs, flags }] of v.ties) { const e = get(id); if (e?.type !== 'hatch' || e.loops.length !== hs.length) continue; const ids = hs.map(l => l.map(h => v.at.get(h) ?? -1)), es = ids.map(l => l.map(get)); if (es.every(l => l.every(x => x))) put(id, { ...e, bond: { loops: e.loops, ids, es: es as Entity[][], flags } }); }
+    for (const [id, { hs, flags, px }] of v.ties) { const e = get(id); if (e?.type !== 'hatch' || e.loops.length !== hs.length) continue; const ids = hs.map(l => l.map(h => v.at.get(h) ?? -1)), es = ids.map(l => l.map(get)); if (es.every(l => l.every(x => x))) { const w = px > 0 ? narrow(e.loops) : 0; put(id, { ...e, bond: { loops: e.loops, ids, es: es as Entity[][], flags, ...(w > 0 && Number.isFinite(w) && { px: px / w }) } }); } }
   };
   let count = 0;
   type Ctx = { m: O.Mat | null; layer?: string; color?: Color; ltype?: string; lw?: number; depth: number; sink?: Entity[] };
@@ -860,9 +861,29 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const fixed = new Map<object, string>();
   for (const id of new Set(all.flatMap(fieldsOf).flatMap(x => refsIn(x.t)))) { const e = doc.get(id); if (e) fixed.set(e, H()); }
   for (const { def } of tabs.values()) for (const c of def.tab!.cells.flat()) if (c.blk) for (const e of doc.block(c.blk.def.name)?.ents ?? []) if (e.type === 'text' && e.tag && !fixed.has(e)) fixed.set(e, H());
+  // Trong mỗi không gian hay khối có gạch liên kết, handle được cấp trước theo đúng thứ tự vẽ: bảng SORTENTSTABLE coi đối tượng không có trong bảng là xếp theo handle
+  const slots = new Map<object, string[]>(), nTied = (l: readonly Entity[]) => l.some(e => e.type === 'hatch' && e.bond), twice = new Set<object>();
+  { const seen = new Set<object>(), lists = [ents, ...doc.layouts.map(l => doc.list(l.id)), ...blocks.map(b => b.ents)]; for (const l of lists) for (const e of l) if (seen.has(e)) twice.add(e); else seen.add(e);
+    for (const l of lists) if (nTied(l) && !(twice.size && l.some(e => twice.has(e)))) for (const e of l) { const n = e.type === 'viewport' ? 2 : e.type === 'leader' && e.old ? e.arms.reduce((k, a) => k + a.lines.length, 1) : 1, hs = Array.from({ length: n }, H); slots.set(e, hs); if (n === 1) fixed.set(e, hs[0]); } }
   const ties = new Map<object, Entity[][]>(), ofEdge = new Map<object, string[]>();
-  { const tie = (l: readonly Entity[], get: (id: number) => Entity | undefined) => { for (const e of l) if (e.type === 'hatch' && e.bond) { const b = boundOf(e, get); if (!b) continue; ties.set(e, b); const h = fixed.get(e) ?? H(); fixed.set(e, h); for (const x of new Set(b.flat())) { if (!fixed.has(x)) fixed.set(x, H()); const o = ofEdge.get(x); if (o) o.push(h); else ofEdge.set(x, [h]); } } };
+  { const tie = (l: readonly Entity[], get: (id: number) => Entity | undefined) => { for (const e of l) if (e.type === 'hatch' && e.bond) { const b = boundOf(e, get); if (!b || twice.has(e) || b.flat().some(x => twice.has(x))) continue; ties.set(e, b); const h = fixed.get(e) ?? H(); fixed.set(e, h); for (const x of new Set(b.flat())) { if (!fixed.has(x)) fixed.set(x, H()); const o = ofEdge.get(x); if (o) o.push(h); else ofEdge.set(x, [h]); } } };
     tie(every, i => doc.get(i)); for (const b of blocks) if (b.ents.some(e => e.type === 'hatch' && e.bond)) { const m = new Map(b.ents.map(e => [e.id, e])); tie(b.ents, i => m.get(i)); } }
+  // Đường bao phải đứng trước gạch của nó trong file: gặp đường bao nạp sau, AutoCAD dò lại vùng theo khung nhìn lúc mở và có khi làm mất liên kết hoặc mất lỗ.
+  // Gạch thường vẽ dưới đường bao nên được dời xuống sau, còn thứ tự vẽ thật ghi trong SORTENTSTABLE.
+  const sorts = new Map<string, { dict: string; h: string; pairs: [string, string][] }>();
+  const queue = (es: readonly Entity[]): { list: readonly Entity[]; moved: Set<Entity> } => {
+    if (!es.some(e => ties.has(e))) return { list: es, moved: new Set() };
+    const at = new Map(es.map((e, i) => [e, i])), to = es.map((e, i) => { const b = ties.get(e); let m = i; for (const l of b ?? []) for (const x of l) m = Math.max(m, at.get(x) ?? -1); return m; }), moved = new Set<Entity>();
+    let end = -1; const from = to.map((t, i) => (t > i ? i : Infinity)); for (let i = 0; i < es.length; i++) { if (from[i] === i) end = Math.max(end, to[i]); if (i <= end) moved.add(es[i]); }
+    return { list: es.map((e, i) => ({ e, i, t: to[i] })).sort((a, b) => a.t - b.t || (a.t > a.i ? 1 : 0) - (b.t > b.i ? 1 : 0) || a.i - b.i).map(o => o.e), moved };
+  };
+  const sorted = (es: readonly Entity[], rec: string) => { if (!sorts.has(rec) && queue(es).moved.size) sorts.set(rec, { dict: H(), h: H(), pairs: [] }); };
+  let got: { rec: string; hs: string[] } | null = null;
+  /** Ghi các đối tượng của một không gian hay khối. */
+  const spill = (es: readonly Entity[], rec: string, one: (e: Entity) => void) => {
+    const { list, moved } = queue(es), s = sorts.get(rec);
+    for (const e of list) { if (!s) { one(e); continue; } got = { rec, hs: [] }; one(e); const hs = got.hs, k = slots.get(e); got = null; hs.forEach((h, i) => { const key = k?.[i] ?? h; if (moved.has(e) || key !== h) s.pairs.push([h, key]); }); }
+  };
   const hOf = (p: object) => fixed.get(p) ?? H();
   const blk = new Map<object, { name: string; rec: string }>(dims.map((d, i) => [d, { name: `*D${i + 1}`, rec: H() }]));
   const recs = new Map([...doc.blocks.filter(b => !b.tol), ...deep, ...odd.values()].map(b => [b, H()]));
@@ -880,6 +901,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   // Bản vẽ chưa đụng tới layout thì để AutoCAD tự tạo Layout1. Layout đang mở (hoặc đầu tiên) giữ tên khối *Paper_Space
   const plain = doc.layouts.length === 1 && doc.layouts[0].fresh && !doc.layouts[0].raw && !doc.layouts[0].ctb && !doc.modelCtb && doc.layouts[0].name === 'Layout1' && !doc.modelPage && every.length === ents.length, first = doc.layout ?? doc.layouts[0], layDict = H(), modelLay = H();
   const pages = plain ? [] : [first, ...doc.layouts.filter(l => l !== first)].map((l, i) => ({ l, h: H(), rec: i ? H() : PS, block: i ? `*Paper_Space${i - 1}` : '*Paper_Space' }));
+  sorted(ents, MS); for (const p of pages) sorted(doc.list(p.l.id), p.rec); for (const [b, rec] of recs) if (!b.xref) sorted(b.ents, rec);
   let sheet = '';
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => nameOf((t.st ?? std).name);
   const xt = new TabOut({ w, H, esc, f, styleN: st => styleN({ st }), recOf: d => recs.get(d) ?? recs.get(doc.block(d.name)!), refOf: id => { const e = doc.get(id); return e && fixed.get(e); }, attOf: (d, tag) => { const e = doc.block(d.name)?.ents.find(e => e.type === 'text' && e.tag === tag); return e && fixed.get(e); }, env: doc.env() });
@@ -892,13 +914,13 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     w(0, 'ENDTAB');
   };
   const row = (type: string, cls: string, name: string, h = H()) => (o: string) =>
-    w(0, type, type === 'DIMSTYLE' ? 105 : 5, h, 330, o, 100, 'AcDbSymbolTableRecord', 100, cls, 2, nameOf(name));
+    w(0, type, type === 'DIMSTYLE' ? 105 : 5, h, ...(sorts.has(h) ? [102, '{ACAD_XDICTIONARY', 360, sorts.get(h)!.dict, 102, '}'] : []), 330, o, 100, 'AcDbSymbolTableRecord', 100, cls, 2, nameOf(name));
 
   const grpOut = doc.groups.map(g => ({ g, h: H(), hs: [] as string[] })), grpOf = new Map<object, typeof grpOut>();
   for (const o of grpOut) for (const i of o.g.ids) { const e = doc.get(i)!, l = grpOf.get(e); if (l) l.push(o); else grpOf.set(e, [o]); }
   const imgs = new Map<string, { h: string; d: ImgDef; name: string; /** Ảnh dùng nó và bộ báo đổi đi kèm. */ on: [string, string][] }>();
   const common = (e: Props, owner: string, h = hOf(e), by?: string, xd?: string) => {
-    const gs = grpOf.get(e), hs = ofEdge.get(e); gs?.forEach(g => g.hs.push(h));
+    const gs = grpOf.get(e), hs = ofEdge.get(e); gs?.forEach(g => g.hs.push(h)); if (got?.rec === owner) got.hs.push(h);
     w(5, h); if (xd) w(102, '{ACAD_XDICTIONARY', 360, xd, 102, '}'); if (by || gs || hs) w(102, '{ACAD_REACTORS', ...(by ? [330, by] : []), ...(hs ?? []).flatMap(x => [330, x]), ...(gs ?? []).flatMap(g => [330, g.h]), 102, '}');
     w(330, owner, 100, 'AcDbEntity'); if (sheet) w(67, 1, 410, esc(sheet));
     w(8, nameOf(e.layer));
@@ -984,7 +1006,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     const pw = l.w / l.u, ph = l.h / l.u, c = pt(l.o.x + pw / 2, l.o.y + ph / 2);
     vport({ type: 'viewport', c, w: pw * 1.1, h: ph * 1.1, vc: c, k: 1 }, { layer: '0' }, rec, 1);
     let i = 2;
-    for (const e of es) if (e.type === 'viewport') vport(e, e, rec, i++); else put(e, e, rec);
+    spill(es, rec, e => { if (e.type === 'viewport') vport(e, e, rec, i++); else put(e, e, rec); });
     sheet = '';
   };
   const put = (e: Shape, p: Props, owner: string): void => {
@@ -1028,16 +1050,16 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         return;
       }
       case 'hatch': {
-        const solid = e.pattern === 'SOLID', tie = ties.get(e);
+        const solid = e.pattern === 'SOLID', tie = ties.get(e), seed = tie ? seedsOf(e, tie) : null;
         w(0, 'HATCH'); common(p, owner); w(100, 'AcDbHatch', 10, '0.0', 20, '0.0', 30, '0.0', 210, '0.0', 220, '0.0', 230, '1.0', 2, esc(e.pattern), 70, solid ? 1 : 0, 71, tie ? 1 : 0, 91, e.loops.length);
-        e.loops.forEach((v, i) => { w(92, tie ? (e.bond!.flags[i] & 0x19) | 2 : i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, tie?.[i].length ?? 0); tie?.[i].forEach(x => w(330, fixed.get(x)!)); });
+        e.loops.forEach((v, i) => { w(92, tie ? (e.bond!.flags[i] & (seed ? 0x1d : 0x19)) | 2 : i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, tie?.[i].length ?? 0); tie?.[i].forEach(x => w(330, fixed.get(x)!)); });
         w(75, 0, 76, PATTERNS[e.pattern] ? 1 : 2);
         if (!solid) {
           w(52, f(e.angle * R), 41, f(e.scale), 77, 0, 78, e.lines.length);
           for (const l of e.lines) { w(53, f(l.a * R), 43, f(l.p.x), 44, f(l.p.y), 45, f(l.d.x), 46, f(l.d.y), 79, l.dash.length); l.dash.forEach(d => w(49, f(d))); }
         }
-        // Không ghi cờ "từ điểm bấm" (4): có nó thì AutoCAD dò lại biên theo độ phóng lúc mở, vùng nhỏ dò không ra là mất liên kết
-        w(98, 0);
+        // Cờ "từ điểm bấm" (4), cỡ điểm ảnh (47) và điểm trong vùng phải đi cùng nhau: xem seedsOf
+        if (seed) { w(47, f(seed.px)); w(98, seed.at.length); for (const q of seed.at) w(10, f(q.x), 20, f(q.y)); } else w(98, 0);
         return;
       }
       case 'insert': {
@@ -1150,10 +1172,10 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     });
   }
   for (const { name, rec, def } of tabs.values()) block(name, rec, () => def.ents.forEach(e => put(e, e, rec)), def.base);
-  for (const [b, rec] of recs) block(b.name, rec, () => { if (!b.xref) b.ents.forEach(e => put(e, e, rec)); }, b.base, !b.xref && b.ents.some(e => e.type === 'text' && e.tag), b.xref);
+  for (const [b, rec] of recs) block(b.name, rec, () => { if (!b.xref) spill(b.ents, rec, e => put(e, e, rec)); }, b.base, !b.xref && b.ents.some(e => e.type === 'text' && e.tag), b.xref);
   for (const { name, rec, r, k } of tipDefs) block(name, rec, () => { if (k) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }, t = TICK(k); t.deco.forEach(([a, b]) => put(line(a, b), p, rec)); t.tris.forEach(v => { w(0, 'SOLID'); common(p, rec); w(100, 'AcDbTrace'); xy(10, v[0]); xy(11, v[1]); xy(12, v[2]); xy(13, v[2]); }); return; } if (r) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }; put({ type: 'poly', closed: true, v: [-r / 2, r / 2].map(x => ({ x, y: 0, b: 1, w0: r, w1: r })) }, p, rec); if (r === 0.5) put(line(pt(-0.5, 0), pt(-1, 0)), p, rec); } });
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
-  for (const e of ents) put(e, e, MS);
+  spill(ents, MS, e => put(e, e, MS));
   if (pages.length) putSheet(pages[0]);
   const vars: [string, string][] = [['DIMLAYER', doc.layerFor.dim], ['HPLAYER', doc.layerFor.hatch]].filter((v): v is [string, string] => !!v[1]), varDict = vars.length ? H() : '', varH = vars.map(() => H());
   const pics = [...imgs.values()], imgDict = pics.length ? H() : '', imgVar = pics.length || doc.imageFrame !== 1 ? H() : '';
@@ -1177,6 +1199,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     lay(modelLay, 'Model', 0, MS, flat7(clean(doc.modelPage) ?? std, doc.modelCtb), pt(0, 0), pt(420, 297));
     for (const { l, h, rec } of pages) lay(h, l.name, doc.layouts.indexOf(l) + 1, rec, flat7(clean(l.raw) ?? page(l), l.ctb), l.o, pt(l.o.x + l.w / l.u, l.o.y + l.h / l.u));
   }
+  for (const [rec, s] of sorts) w(0, 'DICTIONARY', 5, s.dict, 330, rec, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'ACAD_SORTENTS', 360, s.h, 0, 'SORTENTSTABLE', 5, s.h, 102, '{ACAD_REACTORS', 330, s.dict, 102, '}', 330, s.dict, 100, 'AcDbSortentsTable', 330, rec, ...s.pairs.flatMap(([h, k]) => [331, h, 5, k]));
   if (imgDict) w(0, 'DICTIONARY', 5, imgDict, 330, root, 100, 'AcDbDictionary', 281, 1, ...pics.flatMap(o => [3, o.name, 350, o.h]));
   for (const { h, d, on } of pics) {
     w(0, 'IMAGEDEF', 5, h, 102, '{ACAD_REACTORS', 330, imgDict, ...on.flatMap(([, re]) => [330, re]), 102, '}', 330, imgDict, 100, 'AcDbRasterImageDef', 90, 0, 1, esc(pathTo(d, true)), 10, f(d.w || 1), 20, f(d.h || 1), 11, '0.01', 21, '0.01', 280, d.state === 'unloaded' ? 0 : 1, 281, 0);
@@ -1204,7 +1227,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const dimHead = VARS.flatMap((v): (string | number)[] => { if (v.late && !newer) return []; const x = now[v.k]; return [9, '$' + v.v, ...(v.t === 'y' ? [7, nameOf(now.st?.name ?? 'Standard')] : v.t === 't' ? [1, esc(tipName(x as string))] : v.t === 's' ? [1, esc(x as string)] : v.t === 'r' ? [40, f(x as number)] : [70, x as number])]; });
   // AutoCAD biến đối tượng thành proxy nếu lớp của nó khai báo 0 đối tượng (mã 91), nên phải đếm thật trong phần thân
   const count = new Map<string, number>(); for (let i = 0; i < body.length; i += 2) if (body[i] === '0') count.set(body[i + 1], (count.get(body[i + 1]) ?? 0) + 1);
-  const classes: (string | number)[] = newer || wipes || imgVar ? [0, 'SECTION', 2, 'CLASSES', ...(imgVar ? IMAGE_CLASSES : []), ...(wipes ? WIPE_CLASSES : []), ...(newer ? [0, 'CLASS', 1, 'MULTILEADER', 2, 'AcDbMLeader', 3, 'ACDB_MLEADER_CLASS', 90, 1025, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'MLEADERSTYLE', 2, 'AcDbMLeaderStyle', 3, 'ACDB_MLEADERSTYLE_CLASS', 90, 4095, 91, 0, 280, 0, 281, 0, ...(extra ? CLASSES : [])] : []), 0, 'ENDSEC'] : [];
+  const classes: (string | number)[] = newer || wipes || imgVar || sorts.size ? [0, 'SECTION', 2, 'CLASSES', ...(sorts.size ? [0, 'CLASS', 1, 'SORTENTSTABLE', 2, 'AcDbSortentsTable', 3, 'ObjectDBX Classes', 90, 0, 91, 0, 280, 0, 281, 0] : []), ...(imgVar ? IMAGE_CLASSES : []), ...(wipes ? WIPE_CLASSES : []), ...(newer ? [0, 'CLASS', 1, 'MULTILEADER', 2, 'AcDbMLeader', 3, 'ACDB_MLEADER_CLASS', 90, 1025, 91, 0, 280, 0, 281, 1, 0, 'CLASS', 1, 'MLEADERSTYLE', 2, 'AcDbMLeaderStyle', 3, 'ACDB_MLEADERSTYLE_CLASS', 90, 4095, 91, 0, 280, 0, 281, 0, ...(extra ? CLASSES : [])] : []), 0, 'ENDSEC'] : [];
   for (let i = 0, n = ''; i < classes.length; i += 2) if (classes[i] === 1) n = String(classes[i + 1]); else if (classes[i] === 91) classes[i + 1] = count.get(n) ?? 0;
   w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, newer ? 'AC1024' : 'AC1018', 9, '$DWGCODEPAGE', 3, 'ANSI_1252', ...STD.flatMap(([k]) => (doc.info[k] ? [9, '$' + k.toUpperCase(), 1, encProp(doc.info[k]!)] : [])), ...doc.info.custom.flatMap(([k, v]) => [9, '$CUSTOMPROPERTYTAG', 1, encProp(k), 9, '$CUSTOMPROPERTY', 1, encProp(v)]),
     ...Object.entries({ MEASUREMENT: [[70, '1']] as Pair[], ...doc.vars }).flatMap(([k, ps]) => [9, '$' + k, ...ps.flat()]),

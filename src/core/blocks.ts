@@ -58,15 +58,15 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
   cache.set(e, out);
   return out;
 }
-/** Phân rã một cấp. own: đối tượng giữ layer 0 và ByBlock của nó như lệnh EXPLODE của AutoCAD, không nhận theo lần chèn. */
-export function explodeInsert(e: InsertS & Partial<Props>, own = false): Entity[] {
+/** Phân rã một cấp. src: nhận đối tượng trong khối ứng với từng phần tử trả về. own: đối tượng giữ layer 0 và ByBlock của nó như lệnh EXPLODE của AutoCAD, không nhận theo lần chèn. */
+export function explodeInsert(e: InsertS & Partial<Props>, own = false, src?: (Entity | undefined)[]): Entity[] {
   const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }, out: Entity[] = [];
   for (const c of e.def.ents) {
     if (c.type === 'text' && c.tag) continue;
     const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
     if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined }));
-    else out.push(dress(transform(c as Shape, m), p, 0));
+    else { if (src) src[out.length] = c; out.push(dress(transform(c as Shape, m), p, 0)); }
   }
   for (const a of e.att ?? []) if (!a.hid) { const { tag, ...t } = a; out.push(dress(t as TextS, inherit(a, by), 0)); }
   return out;

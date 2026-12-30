@@ -2,6 +2,7 @@
 import { tr } from './lang';
 import { Layer, mkLayer } from './doc';
 import { InsertS, TextS, styled } from './entities';
+import { inBlock } from './bond';
 import { type Pt, same } from './geom';
 import { mkHatch } from './hatch';
 import { updateFields, wrap } from './table';
@@ -68,7 +69,7 @@ function* cBlock(h: Runner): Cmd {
   if (old?.xref) err(tr`"${old.name}" là bản vẽ tham chiếu. Hãy đặt tên khác.`);
   if (old && (yield* askOpt(tr`Khối "${old.name}" đã có. Định nghĩa lại và cập nhật mọi chỗ đã chèn?`, { Y: tr('Có'), N: tr('Không') }, 'N')) === 'N') return;
   const p = yield* askPt(tr('Điểm gốc của khối')); if (!isPt(p)) return; const es = yield* select(h, tr('Chọn đối tượng tạo khối, Enter để tiếp tục')); if (!es.length) return;
-  if (es.some(e => e.type === 'viewport')) err(tr('Khối không chứa được khung nhìn.')); const e = h.doc.defineBlock({ name: old?.name ?? n, base: p, ents: es }); if (e) err(e);
+  if (es.some(e => e.type === 'viewport')) err(tr('Khối không chứa được khung nhìn.')); const e = h.doc.defineBlock({ name: old?.name ?? n, base: p, ents: inBlock(es) }); if (e) err(e);
   h.doc.remove(es.map(e => e.id)); h.sel.clear(); h.mem.block = old?.name ?? n; h.log(tr`Đã tạo khối "${h.mem.block}" từ ${es.length} đối tượng.`);
 }
 function* cLinetype(h: Runner): Cmd {

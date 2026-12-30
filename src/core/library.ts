@@ -42,7 +42,7 @@ const sigs = new WeakMap<BlockDef, string>();
 /** Dấu nhận dạng nội dung khối: bỏ số thứ tự, làm tròn số lẻ, kiểu chữ và khối con chỉ xét tên. */
 function sig(d: BlockDef): string {
   let s = sigs.get(d); if (s) return s;
-  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
+  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || k === 'bond' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
   // Thứ tự khóa trong đối tượng tùy nơi tạo ra nó
   s = JSON.stringify(JSON.parse(s), (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   sigs.set(d, s); return s;

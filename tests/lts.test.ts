@@ -31,21 +31,21 @@ it('does not take the text box data of MTEXT for a linetype scale', () => {
 const box = (h: string, x: number, w: number) => `0\nLWPOLYLINE\n5\n${h}\n330\n1F\n100\nAcDbEntity\n8\n0\n100\nAcDbPolyline\n90\n4\n70\n1\n10\n${x}\n20\n0\n10\n${x + w}\n20\n0\n10\n${x + w}\n20\n${w}\n10\n${x}\n20\n${w}\n`;
 const file = `0\nSECTION\n2\nENTITIES\n0\nHATCH\n5\nB0\n100\nAcDbEntity\n8\n0\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n2\nSOLID\n70\n1\n71\n1\n91\n1\n92\n7\n72\n0\n73\n1\n93\n4\n10\n0\n20\n0\n10\n10\n20\n0\n10\n10\n20\n10\n10\n0\n20\n10\n97\n1\n330\nB1\n75\n0\n76\n1\n98\n0\n${box('B1', 0, 10)}${box('B2', 50, 5)}0\nENDSEC\n0\nEOF\n`;
 const bound = (d: Doc) => { const e = d.list().find(e => e.type === 'hatch') as HatchS; return boundOf(e, i => d.get(i))?.flat().map(x => x.type) ?? null; };
-it('keeps a hatch tied to its boundary until one of them is edited', () => {
+it('keeps a hatch tied to its boundary and lets it follow', () => {
   const d = readDxf(file).doc; expect(bound(d)).toEqual(['poly']); const out = writeDxf(d).replace(/\r/g, '');
   const at = out.slice(out.indexOf('AcDbHatch')), h = /\n\s*97\n\s*1\n\s*330\n(\w+)\n/.exec(at)![1]; expect(at).toMatch(/\n\s*71\n\s*1\n/); expect(out).toMatch(new RegExp(`LWPOLYLINE\\n\\s*5\\n${h}\\n\\s*102\\n\\{ACAD_REACTORS`));
   expect(bound(again(again(d)))).toEqual(['poly']);
   const p = d.list().find(e => e.type === 'poly')!, was = p; d.setProps([p.id], { color: 3 }); expect(bound(d)).toEqual(['poly']);
-  d.replace(p.id, { ...(was as never as LineS), v: [pt(0, 0), pt(20, 0), pt(20, 10), pt(0, 10)] } as never); expect(bound(d)).toBeNull(); const o = again(d); expect(bound(o)).toBeNull(); expect(o.list()).toHaveLength(3);
+  d.replace(p.id, { ...(was as never as LineS), v: [pt(0, 0), pt(20, 0), pt(20, 10), pt(0, 10)].map(q => ({ ...q, b: 0 })) } as never); const o = again(d); for (const x of [d, o]) { expect(bound(x)).toEqual(['poly']); expect((x.list().find(e => e.type === 'hatch') as HatchS).loops[0].map(v => v.x)).toEqual([0, 20, 20, 0]); } expect(o.list()).toHaveLength(3);
   const d2 = readDxf(file).doc; d2.remove(d2.list().find(e => e.type === 'poly')!.id); expect(bound(d2)).toBeNull(); expect(again(d2).list()).toHaveLength(2);
 });
 it('draws and prints dashes at the own scale', async () => {
   const { plot } = await import('../src/core/plot'); const d = new Doc(); d.add(line(pt(0, 0), pt(100, 0)), { layer: '0', ltype: 'HIDDEN' }); d.add(line(pt(0, 9), pt(100, 9)), { layer: '0', ltype: 'HIDDEN', lts: 3 });
   const p = plot(d, { paper: 'A4', landscape: true, margin: 10, window: null, scale: 1, mono: false })!, dash = [...JSON.stringify(p).matchAll(/stroke-dasharray=\\?"([\d. ,]+)/g)].map(m => parseFloat(m[1])); expect(dash).toHaveLength(2); expect(dash[1] / dash[0]).toBeCloseTo(3);
 });
-it('does not write the picked-point flag, which makes AutoCAD trace the boundary again', () => {
+it('writes the picked-point flag only together with a pixel size and an inner point', () => {
   const tail = (s: string) => { const o = writeDxf(readDxf(s).doc).replace(/\r/g, ''), at = o.slice(o.indexOf('AcDbHatch')); return { flag: Number(/\n\s*92\n\s*(\d+)/.exec(at)![1]), tied: /\n\s*71\n\s*1\n/.test(at), px: /\n\s*47\n[^A-Z]*\n\s*98\n/.test(at) }; };
-  expect(tail(file.replace('\n98\n0\n', '\n47\n0.0625\n98\n1\n10\n4\n20\n5\n'))).toEqual({ flag: 3, tied: true, px: false }); expect(tail(file.replace('\n92\n7\n', '\n92\n19\n'))).toEqual({ flag: 19, tied: true, px: false });
+  expect(tail(file.replace('\n98\n0\n', '\n47\n0.0625\n98\n1\n10\n4\n20\n5\n'))).toEqual({ flag: 7, tied: true, px: true }); expect(tail(file.replace('\n92\n7\n', '\n92\n19\n'))).toEqual({ flag: 19, tied: true, px: false });
 });
 it('keeps the part of the drawing that was on screen', () => {
   const d = new Doc(); d.add(line(pt(0, 0), pt(1000, 0))); expect(readDxf(writeDxf(d)).doc.eye!.c).toEqual(pt(500, 0)); d.eye = { c: pt(-20.5, 40), h: 12.25, k: 1.5 }; const o = writeDxf(d); expect(readDxf(o).doc.eye).toEqual(d.eye);

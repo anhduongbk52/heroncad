@@ -10,7 +10,7 @@ import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { cutSpline, fitSpline, mkSpline, movePoint } from './spline';
-import { FAR, uTol, xline, edges, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS } from './entities';
+import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS } from './entities';
 
 import { flipW, scaleW, wid, widAt } from './width';
 import { hatchSegs } from './hatch';
@@ -176,6 +176,7 @@ export function breakAt(e: Shape, a: Pt, b: Pt): Shape[] {
   if (!ha || !hb) throw new OpError(tr('Không ngắt được loại đối tượng này.'));
   if (isClosed(e)) {
     if (Math.abs(ha.u - hb.u) < 1e-8) throw new OpError(tr('Hình kín cần hai điểm ngắt khác nhau.'));
+    if (e.type === 'poly') return [subCurve(e, Math.max(ha.u, hb.u), Math.min(ha.u, hb.u))]; // không bao giờ bỏ đoạn chứa đỉnh đầu, bấm theo thứ tự nào cũng vậy
     return [subCurve(e, hb.u, ha.u)];
   }
   const n = prims(e).length, lo = Math.min(ha.u, hb.u), hi = Math.max(ha.u, hb.u), out: Shape[] = [];
@@ -328,7 +329,7 @@ export function cornerPolyAll(e: PolyS, c: Corner): { e: PolyS; done: number } {
   return { e, done };
 }
 
-const toVerts = (e: Shape): Vtx[] | null =>
+export const toVerts = (e: Shape): Vtx[] | null =>
   isClosed(e) ? null : e.type === 'line' ? [{ ...e.a, b: 0 }, { ...e.b, b: 0 }]
     : e.type === 'arc' ? [{ ...polar(e.c, e.r, e.a0), b: Math.tan(sweep(e.a0, e.a1) / 4) }, { ...polar(e.c, e.r, e.a1), b: 0 }]
       : e.type === 'poly' && e.v.length > 1 ? e.v.map(v => ({ ...v })) : null;
@@ -358,10 +359,10 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
   return { poly: { type: 'poly', closed: false, v }, used };
 }
 
-export function explode(e: Shape): Shape[] | null {
+export function explode(e: Shape, src?: (Entity | undefined)[]): Shape[] | null {
   if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
   if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text, ...g.more]; }
-  if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e, !e.def.tab && !e.def.tol);
+  if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e, !e.def.tab && !e.def.tol, src);
   if (e.type === 'leader') return leadParts(e);
   if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' || !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
   return null;

@@ -76,7 +76,9 @@ export function swap(h: Runner, e: Entity, parts: Shape[]) {
 /** Những gì ERASE vừa xóa, cho OOPS. */
 export const erased = new WeakMap<object, Entity[]>();
 /** Chép es theo phép biến đổi m; nhóm được chép theo. */
-export function clone(h: Runner, es: Entity[], m: O.Mat): number[] { const to = es.map(e => h.doc.add(O.transform(e as Shape, m), strip(e))); h.doc.regroup(es.map(e => e.id), to); return to; }
+export function clone(h: Runner, es: Entity[], m: O.Mat): number[] { const to = es.map(e => h.doc.add(O.transform(e as Shape, m), strip(e))); h.doc.regroup(es.map(e => e.id), to); h.doc.retie(es, to); return to; }
+/** Khối vừa được phá: vùng gạch trong đó liên kết lại với đường bao đã ra cùng. */
+export function back(h: Runner, src: readonly (Entity | undefined)[], ids: readonly number[]) { const at = Object.keys(src).map(Number).filter(i => src[i]); h.doc.retie(at.map(i => src[i]!), at.map(i => ids[i])); }
 export const num = (v: number) => String(Number(v.toFixed(4)));
 
 /** Như askText nhưng là nội dung tự do, có dấu cách. */

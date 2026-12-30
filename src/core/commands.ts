@@ -1,7 +1,7 @@
 /** Danh mục lệnh vẽ và hiệu chỉnh. */
 import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
-import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn } from './ask';
+import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back } from './ask';
 import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
@@ -21,7 +21,8 @@ import { bare, wid } from './width';
 import * as O from './ops';
 import { InsertS, HatchS, edges } from './entities';
 import { PATTERNS, hatchSegs, mkHatch } from './hatch';
-import { Regions, buildRegions, regionAt } from './region';
+import { Regions, buildRegions, loopsAt, regionAt } from './region';
+import { Rim, inBlock, mkBond, rimsOf } from './bond';
 import { type BlockDef, badName, makeAtts, tagsOf } from './blocks';
 import type { Ans, Cmd, Command, Req, Runner } from './runner';
 
@@ -669,7 +670,7 @@ function* cExplode(h: Runner): Cmd {
   if (h.scripted && !h.sel.size) yield { kind: 'select', msg: tr('Chọn đối tượng, Enter để tiếp tục'), live: true }; // file lệnh: nhận một lần chọn rồi làm ngay
   const es = yield* select(h);
   let n = 0;
-  for (const e of es) { const ps = O.explode(e); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; ps.forEach(p => h.doc.add(p, strip(own ? (p as Entity) : e))); n++; } }
+  for (const e of es) { const src: (Entity | undefined)[] = [], ps = O.explode(e, src); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; back(h, src, ps.map(p => h.doc.add(p, strip(own ? (p as Entity) : e)))); n++; } }
   h.sel.clear();
   if (es.some(e => e.type === 'insert' && e.def.xref)) h.log(tr('Bản vẽ tham chiếu không phân rã được. Nhập hẳn nó vào bản vẽ trước bằng lệnh XREF.'), true); else if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
 }
@@ -734,36 +735,39 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
   for (const m of ms) clone(h, es, m);
 }
 
-const regionCache = new WeakMap<object, { v: number; r: Regions }>();
-function regions(h: Runner): Regions {
+const regionCache = new WeakMap<object, { v: number; r: Regions; es: Entity[] }>();
+function network(h: Runner) {
   let c = regionCache.get(h.doc);
   if (!c || c.v !== h.doc.version) {
-    const ps = h.doc.visible().flatMap(e => edges(e as Shape));
+    const es = h.doc.visible(), own: number[] = [], ps = es.flatMap((e, i) => edges(e as Shape).map(p => { own.push(i); return p; }));
     if (ps.length > 20000) throw new O.OpError(tr('Bản vẽ có quá nhiều đường để dò vùng. Hãy ẩn bớt layer, hoặc dùng cách chọn đối tượng (S).'));
-    regionCache.set(h.doc, (c = { v: h.doc.version, r: buildRegions(ps) }));
+    regionCache.set(h.doc, (c = { v: h.doc.version, r: buildRegions(ps, own), es }));
   }
-  return c.r;
+  return c;
 }
+const regions = (h: Runner) => network(h).r;
+const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = loopsAt(n.r, q); return l && rimsOf(l, n.es).map(r => ({ ...r, pick: true })); };
 /** Các biên kín do những đối tượng đã chọn tạo thành. */
-function loopsIn(es: Entity[]): Vtx[][] {
-  const loops: Vtx[][] = [];
-  let open = es.filter(e => ['line', 'arc', 'poly'].includes(e.type) && !(e.type === 'poly' && e.closed)) as Shape[];
-  for (const e of es) if (e.type === 'poly' && e.closed) loops.push(bare(e.v)); else if (e.type === 'circle' || (e.type === 'spline' && e.closed) || (e.type === 'ellipse' && !open.includes(e))) { const r = buildRegions(edges(e)); if (r.length) loops.push(r.find(l => l.area > 0)!.v); }
-  while (open.length > 1) { const j = O.join(open); if (!j.poly.closed) throw new O.OpError(tr('Các đường đã chọn không khép kín.')); loops.push(j.poly.v); open = open.filter((_, i) => !j.used.includes(i)); }
+function loopsIn(es: Entity[]): Rim[] {
+  const loops: Rim[] = [];
+  let open = es.filter(e => ['line', 'arc', 'poly'].includes(e.type) && !(e.type === 'poly' && e.closed));
+  for (const e of es) if (e.type === 'poly' && e.closed) loops.push({ v: bare(e.v), of: [e] }); else if (e.type === 'circle' || (e.type === 'spline' && e.closed) || (e.type === 'ellipse' && !open.includes(e))) { const r = buildRegions(edges(e)); if (r.length) loops.push({ v: r.find(l => l.area > 0)!.v, of: [e] }); }
+  while (open.length > 1) { const j = O.join(open); if (!j.poly.closed) throw new O.OpError(tr('Các đường đã chọn không khép kín.')); loops.push({ v: j.poly.v, of: j.used.map(i => open[i]) }); open = open.filter((_, i) => !j.used.includes(i)); }
   return loops;
 }
-function addHatch(h: Runner, loops: Vtx[][]) {
-  const m = h.mem, e: HatchS = mkHatch(loops, m.hatch, m.hScale, m.hAngle * deg);
-  h.addUnder(e); // nằm sau đường biên, như AutoCAD
+function addHatch(h: Runner, rims: Rim[]) {
+  const m = h.mem, e: HatchS = mkHatch(rims.map(r => r.v), m.hatch, m.hScale, m.hAngle * deg);
+  const id = h.addUnder(e); // nằm sau đường biên, như AutoCAD
+  if (m.hAssoc) h.doc.replace(id, { ...e, bond: mkBond(e.loops, rims) });
   if (e.pattern !== 'SOLID' && !hatchSegs(e)) h.log(tr('Mẫu quá dày so với vùng này nên hiện dạng tô mờ. Hãy tăng tỷ lệ mẫu.'), !h.scripted);
 }
 /** -HATCH: hỏi đúng thứ tự của AutoCAD. Mọi vùng đã chỉ gộp thành một hatch khi Enter. */
 function* cHatchLine(h: Runner): Cmd {
-  const m = h.mem, loops: Vtx[][] = [];
+  const m = h.mem, loops: Rim[] = [];
   for (;;) {
     const a = yield* askPt(tr`Điểm bên trong vùng kín (${PATTERNS[m.hatch].label}, tỷ lệ ${num(m.hScale)}, góc ${num(m.hAngle)}°)`, { noSnap: true, opts: { P: tr('Mẫu'), S: tr('Chọn đối tượng') } });
     if (!a) break;
-    if (isPt(a)) { const r = regionAt(regions(h), a); if (r) loops.push(...r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
+    if (isPt(a)) { const r = rimsAt(h, a); if (r) loops.push(...r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
     if (!('opt' in a)) continue;
     if (a.opt === 'S') { h.sel.clear(); loops.push(...loopsIn(yield* select(h, tr('Chọn các đường biên, Enter để tiếp tục')))); h.sel.clear(); continue; }
     const n = ((yield* askText(tr`Tên mẫu hoặc S để tô đặc (${Object.keys(PATTERNS).join(', ')})`, m.hatch)) ?? m.hatch).toUpperCase().replace(/^_/, ''), k = n === 'S' ? 'SOLID' : n;
@@ -774,14 +778,14 @@ function* cHatchLine(h: Runner): Cmd {
   if (loops.length) addHatch(h, loops);
 }
 function* cHatch(h: Runner): Cmd {
-  const m = h.mem, add = (loops: Vtx[][]) => addHatch(h, loops);
+  const m = h.mem, add = (loops: Rim[]) => addHatch(h, loops);
   for (;;) {
     const a = yield* askPt(tr`Điểm bên trong vùng kín (${PATTERNS[m.hatch].label}, tỷ lệ ${num(m.hScale)}, góc ${num(m.hAngle)}°)`, {
       noSnap: true, opts: { P: tr('Mẫu'), C: tr('Tỷ lệ'), G: tr('Góc'), S: tr('Chọn đối tượng') },
       preview: q => (regionAt(regions(h), q) ?? []).map((v): PolyS => ({ type: 'poly', closed: true, v })),
     });
     if (!a) return;
-    if (isPt(a)) { const r = regionAt(regions(h), a); if (r) add(r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
+    if (isPt(a)) { const r = rimsAt(h, a); if (r) add(r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
     if (!('opt' in a)) continue;
     if (a.opt === 'P') { const ks = Object.keys(PATTERNS); m.hatch = ks[+(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(ks.indexOf(m.hatch) + 1))) - 1]; }
     else if (a.opt === 'C') m.hScale = (yield* askNum(tr('Tỷ lệ mẫu'), m.hScale, v => v > 0))!;
@@ -809,7 +813,7 @@ function* cBlock(h: Runner): Cmd {
   if (es.some(e => e.type === 'viewport')) throw new O.OpError(tr('Khối không chứa được khung nhìn.'));
   const p = yield* askPt(tr('Điểm gốc của khối'));
   if (!isPt(p)) return;
-  const err = h.doc.defineBlock({ name: old?.name ?? name, base: p, ents: es });
+  const err = h.doc.defineBlock({ name: old?.name ?? name, base: p, ents: inBlock(es) });
   if (err) throw new O.OpError(err);
   const def = h.doc.block(name)!, ins: InsertS = { type: 'insert', def, p, sx: 1, sy: 1, rot: 0 };
   h.doc.remove(es.map(e => e.id));

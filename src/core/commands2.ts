@@ -670,5 +670,5 @@ export const MORE: Command[] = [
   { name: 'LAYULK', aliases: [], label: tr('Mở khóa layer'), group: L, run: cLayUnlock },
   { name: 'PAN', aliases: ['P'], label: tr('Kéo khung nhìn'), group: tr('Xem'), run: cPan },
   { name: 'DIMCEN', aliases: [], label: tr('Cỡ dấu tâm'), group: tr('Biến'), run: cDimCen },
-  sysvar('TEXTSIZE', 'textH', tr('Chiều cao chữ'), pos), sysvar('FILLETRAD', 'fillet', tr('Bán kính bo góc'), v => v >= 0), sysvar('OFFSETDIST', 'offset', tr('Khoảng cách song song'), pos), sysvar('HPSCALE', 'hScale', tr('Tỷ lệ mẫu gạch'), pos), sysvar('HPANG', 'hAngle', tr('Góc mẫu gạch'), () => true),
+  sysvar('TEXTSIZE', 'textH', tr('Chiều cao chữ'), pos), sysvar('FILLETRAD', 'fillet', tr('Bán kính bo góc'), v => v >= 0), sysvar('OFFSETDIST', 'offset', tr('Khoảng cách song song'), pos), sysvar('HPSCALE', 'hScale', tr('Tỷ lệ mẫu gạch'), pos), sysvar('HPANG', 'hAngle', tr('Góc mẫu gạch'), () => true), sysvar('HPASSOC', 'hAssoc', tr('Gạch mới liên kết với đường bao (0, 1)'), v => v === 0 || v === 1),
 ];

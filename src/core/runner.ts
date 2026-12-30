@@ -71,7 +71,7 @@ export class Runner {
   view: ViewApi = { extents() {}, window() {}, previous() {}, pan() {}, box: () => ({ x0: 0, y0: 0, x1: 100, y1: 100 }) };
   commands = new Map<string, Command>();
   /** Giá trị nhớ giữa các lần chạy lệnh. */
-  mem = { offset: 10, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
+  mem = { offset: 10, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
   log: (s: string, err?: boolean) => void = () => {};
   onChange: () => void = () => {};
   constructor(public doc: Doc) {}
@@ -137,7 +137,9 @@ export class Runner {
   }
   /** Đang gõ khung chọn W hoặc C ở dòng lệnh; a là góc đầu. */
   private frame: { cross: boolean; a?: Pt } | null = null;
-  private finish() { this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.prune(); }
+  private finish() { this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune(); }
+  /** Báo các vùng gạch vừa mất liên kết. */
+  told() { const n = this.doc.loosened; this.doc.loosened = 0; if (n) this.log(n === 1 ? tr('Đã bỏ liên kết của vùng gạch với đường bao.') : tr`Đã bỏ liên kết của ${n} vùng gạch với đường bao.`); }
   prune() { for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
@@ -222,7 +224,7 @@ export class Runner {
   }
   /** Hatch vừa vẽ được đưa xuống dưới nên đổi id; nhớ id lúc tạo để biết cái nào mới hơn. */
   private sunk = new WeakMap<Doc, Map<number, number>>();
-  addUnder(s: Shape) { const id = this.doc.add(s), [to] = this.doc.order([id], 'back'); let m = this.sunk.get(this.doc); if (!m) this.sunk.set(this.doc, m = new Map()); m.set(to, id); }
+  addUnder(s: Shape) { const id = this.doc.add(s), [to] = this.doc.order([id], 'back'); let m = this.sunk.get(this.doc); if (!m) this.sunk.set(this.doc, m = new Map()); m.set(to, id); return to; }
 
   /** Ô chọn khi gõ tọa độ thay cho bấm chuột: 1/200 bề rộng khung nhìn. */
   private aper() { const b = this.view.box(); return (b.x1 - b.x0) / 200; }

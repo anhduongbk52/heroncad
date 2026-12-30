@@ -13,6 +13,7 @@ import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
 import { TabStyle, stdStyle } from './table';
 import { FldEnv, HOST } from './field';
+import { follow, rebond } from './bond';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
 export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; desc?: string }
@@ -214,6 +215,7 @@ export class Doc {
   /** Mảnh cắt ra từ id nằm cùng nhóm với nó. */
   joinGroups(id: number, more: number[]) { if (more.length && this.groupsOf(id).length) this.setGroups(this.st.groups.map(g => (g.ids.includes(id) ? { ...g, ids: [...g.ids, ...more] } : g))); }
   private renumber(m: Map<number, number>) {
+    for (const id of [...this.bonds()]) { const e = this.ents.get(id); if (e?.type === 'hatch' && e.bond?.ids.some(l => l.some(i => m.has(i)))) this.put(id, { ...e, bond: { ...e.bond, ids: e.bond.ids.map(l => l.map(i => m.get(i) ?? i)) } }); }
     if (this.hidden.size) this.hidden = new Set([...this.hidden].map(i => m.get(i) ?? i));
     if (this.st.groups.some(g => g.ids.some(i => m.has(i)))) this.setState({ groups: this.st.groups.map(g => ({ ...g, ids: g.ids.map(i => m.get(i) ?? i) })) });
   }
@@ -272,9 +274,31 @@ export class Doc {
 
   lwOf(e: Props): number { return ownLw(e) ?? this.layer(e.wl ?? e.layer).lw; }
 
+  // ---------- Gạch mặt cắt liên kết ----------
+  /** Id các vùng gạch có liên kết; null là chưa lập. */
+  private tied: Set<number> | null = null;
+  /** Số vùng gạch vừa mất liên kết, chờ báo cho người dùng. */
+  loosened = 0;
+  private bonds() { if (!this.tied) { this.tied = new Set(); for (const e of this.ents.values()) if (e.type === 'hatch' && e.bond) this.tied.add(e.id); } return this.tied; }
+  /** Cuối một bước: vùng gạch có đường bao vừa đổi thì tính lại, ngay trong bước đó. */
+  private follow(t: Tx) {
+    if (!t.ents.size) return;
+    const hit = (id: number) => t.ents.has(id), had = (id: number) => { const r = t.ents.get(id); return r ? r[0] : this.ents.get(id); };
+    for (const id of [...this.bonds()]) {
+      const e = this.ents.get(id); if (e?.type !== 'hatch' || !e.bond || !(hit(id) || e.bond.ids.some(l => l.some(hit)))) continue;
+      const n = follow(e, i => this.ents.get(i), had, hit); if (n !== e) { this.put(id, n); if (!n.bond) this.loosened++; }
+    }
+  }
+  /** from vừa được chép thành các đối tượng to: vùng gạch chép cùng đường bao thì liên kết với bản chép của đường bao. */
+  retie(from: readonly Entity[], to: readonly number[]) {
+    if (!from.some(e => e.type === 'hatch' && e.bond)) return;
+    const was = to.map(i => this.ents.get(i)!), es = [...was]; this.loosened += rebond(from, es);
+    this.run(() => es.forEach((e, i) => { if (e !== was[i]) this.put(e.id, e); }));
+  }
   begin() { this.tx ??= { log: [], ents: new Map(), state: [this.st, this.st], rev: ++this.revs }; }
   commit() {
     const t = this.tx;
+    if (t) this.follow(t);
     this.tx = null;
     if (!t) return;
     t.state[1] = this.st; t.log = [];
@@ -321,7 +345,7 @@ export class Doc {
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
   fork(): Doc {
     const d = new Doc();
-    d.ents = new Map(this.ents); d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units; d.vars = this.vars;
+    d.ents = new Map(this.ents); d.tied = null; d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units; d.vars = this.vars;
     d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
@@ -333,7 +357,7 @@ export class Doc {
   setWork(work: Work) { this.setState({ work }); }
   /** Bản vẽ tạm chỉ chứa es (id bắt đầu từ from, lớn hơn mọi id ở đây) với đủ thiết lập của bản này. */
   stage(es: Entity[], from: number, blocks: BlockDef[]): Doc {
-    const t = this.fork(); t.ents = new Map(es.map(e => [e.id, e])); t.nextId = from + es.length; t.lowId = from; t.st = { ...this.st, blocks, groups: [] }; t.tab = t.vp = 0; t.outer = this; t.settle(); return t;
+    const t = this.fork(); t.ents = new Map(es.map(e => [e.id, e])); t.tied = null; t.nextId = from + es.length; t.lowId = from; t.st = { ...this.st, blocks, groups: [] }; t.tab = t.vp = 0; t.outer = this; t.settle(); return t;
   }
   /** Nhận màu, nét, kiểu chữ... hiện hành của d. */
   settings(d: Doc) { this.color = d.color; this.ltype = d.ltype; this.lw = d.lw; this.lts = d.lts; this.textStyle = d.textStyle; this.tabStyle = d.tabStyle; this.dimStyle = d.dimStyle; this.dimOver = d.dimOver; this.tabStyles = d.tabStyles; Object.assign(this.ltypes, d.ltypes); }
@@ -375,6 +399,7 @@ export class Doc {
     const s = this.sp((e ?? this.ents.get(id))?.sp ?? 0);
     if (!this.loading && !this.byAi && !this.touched.has(id)) this.touched.set(id, this.ents.get(id));
     if (e) this.ents.set(id, e); else this.ents.delete(id);
+    if (this.tied) { if (e?.type === 'hatch' && e.bond) this.tied.add(id); else this.tied.delete(id); }
     this.cache = s.list = null; this.version++;
     const x = s.ix;
     if (!x) return;
@@ -405,6 +430,7 @@ export class Doc {
     return this.run(() => {
       s = this.restyle(s);
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
+      if (s.type === 'hatch' && s.bond) { const { bond, ...r } = s; s = r; } // bản chép không theo đường bao của bản gốc: xem retie
       const id = this.nextId++;
       const props: Props = { layer: p?.layer ?? this.home(s) };
       const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw, lts = p ? p.lts : this.lts;
@@ -656,7 +682,7 @@ export class Doc {
   updateLayout(id: number, p: Partial<Layout>) { this.setState({ layouts: this.st.layouts.map(l => (l.id === id ? { ...l, ...p, id } : l)) }); }
   /** Chép layout kèm mọi đối tượng trên đó. */
   copyLayout(id: number, name: string): number {
-    return this.run(() => { const l = this.st.layouts.find(l => l.id === id)!, n = this.addLayout(name, l); const es = this.list(id); const to = es.map(e => { const k = this.nextId++; this.put(k, { ...e, id: k, sp: n }); return k; }); this.regroup(es.map(e => e.id), to); return n; });
+    return this.run(() => { const l = this.st.layouts.find(l => l.id === id)!, n = this.addLayout(name, l); const es = this.list(id); const to = es.map(e => { const k = this.nextId++; this.put(k, { ...e, id: k, sp: n }); return k; }); this.regroup(es.map(e => e.id), to); this.retie(es, to); return n; });
   }
   /** Luôn còn ít nhất một layout. */
   removeLayout(id: number) {
