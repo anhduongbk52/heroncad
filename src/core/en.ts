@@ -1007,7 +1007,7 @@ export const EN: Record<string, string> = {
   "Đã sao chép {0} đối tượng.": "Copied {0} object(s).",
   "Chưa chọn đối tượng nào.": "Nothing is selected.",
   "Bộ nhớ tạm trống.": "The clipboard is empty.",
-  "Đang sửa khối ": "Editing block",
+  "Đang sửa khối ": "Editing block ",
   " ({0} chỗ đã chèn)": " ({0} insertion(s))",
   "Lưu và đóng": "Save and close",
   "Đã cập nhật khối \"{0}\".": "Updated block \"{0}\".",
@@ -2923,4 +2923,7 @@ export const EN: Record<string, string> = {
   "Đang sửa khối \"{0}\" tại chỗ. Muốn đưa đối tượng bên ngoài vào khối: bấm chọn nó rồi bấm Thêm vào khối (REFSET). REFCLOSE để lưu hoặc bỏ.": "Editing block \"{0}\" in place. To add outside objects to the block, select them and click Add (REFSET). REFCLOSE saves or discards.",
   "Sửa ngay trên bản vẽ, thấy và thêm được đối tượng bên ngoài khối (REFEDIT)": "Edit on the drawing itself, where outside objects are visible and can be added to the block (REFEDIT)",
   "Sửa tại chỗ": "Edit in place",
+  "Khối \"{0}\" đang được sửa rồi.": "Block \"{0}\" is already being edited.",
+  "Trở lại khối \"{0}\".": "Back to block \"{0}\".",
+  "Khối \"{0}\" chứa khối đang sửa. Đóng khối đang sửa (BC) rồi mới mở được.": "Block \"{0}\" contains the block being edited. Close the current block (BC) before opening it.",
 };

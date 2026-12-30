@@ -99,7 +99,7 @@ const blankName = () => tr`Bản vẽ ${++serial}.${hasDesktop ? cfg.saveAs : 'd
 let file: FileRef = { name: blankName() };
 let clip: { key: string; clip: Clip } | null = null;
 /** Bản vẽ chính trong lúc đang sửa một khối; h.doc khi đó là hình của khối. */
-interface Host { doc: Doc; name: string; view: ReturnType<View['save']>; /** Đang sửa ngay tại chỗ chèn (REFEDIT), không phải trong khung riêng. */ ref?: RefEdit; /** Lần chèn đã mở khung sửa riêng, còn sửa tại chỗ được. */ from?: number }
+interface Host { doc: Doc; name: string; view: ReturnType<View['save']>; /** Đang sửa ngay tại chỗ chèn (REFEDIT), không phải trong khung riêng. */ ref?: RefEdit; /** Lần chèn đã mở khung sửa riêng, còn sửa tại chỗ được. */ from?: number; /** Các khối ngoài đã đi qua để tới khối này, ngoài trước trong sau; đóng khối này thì về khối cuối. */ up?: { name: string; view: ReturnType<View['save']>; from?: number }[] }
 let host: Host | null = null;
 const setHost = (x: Host | null) => { host = x; h.ref = x?.ref ?? null; h.far = new Set(); };
 /** Bản vẽ chính hiện mờ phía dưới khối đang sửa tại chỗ. */
@@ -383,7 +383,7 @@ const isBlock = (e?: Entity) => e?.type === 'insert' && !whyNot(e.def);
 /** Menu chuột phải khi không có lệnh. */
 function quickMenu(p: Pt) {
   const last = h.lastCmd && h.find(h.lastCmd), item = (n: string, l?: string) => { const c = h.find(n)!; return el('button', { type: 'button', onclick: () => go(c) }, l ?? c.label, el('kbd', {}, c.key || c.aliases[0] || '')); };
-  onceBox.replaceChildren(...(h.far.size ? [el('button', { type: 'button', onclick: () => { closeMenus(); addFar(); } }, tr`Thêm ${h.far.size} đối tượng vào khối`), el('hr')] : []), ...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr'), item('GROUP'), ...(!host && h.sel.size === 1 && isBlock(h.doc.get([...h.sel][0])) ? [item('REFEDIT'), item('BEDIT')] : []), ...([...h.sel].some(i => h.doc.groupsOf(i).length) ? [item('UNGROUP')] : []), ...['ISOLATEOBJECTS', 'HIDEOBJECTS'].map(n => item(n)), el('hr')] : []), ...(h.doc.hidden.size ? [item('UNISOLATEOBJECTS'), el('hr')] : []),
+  onceBox.replaceChildren(...(h.far.size ? [el('button', { type: 'button', onclick: () => { closeMenus(); addFar(); } }, tr`Thêm ${h.far.size} đối tượng vào khối`), el('hr')] : []), ...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr'), item('GROUP'), ...(!host && h.sel.size === 1 && isBlock(h.doc.get([...h.sel][0])) ? [item('REFEDIT'), item('BEDIT')] : host && !host.ref && h.sel.size === 1 && isBlock(h.doc.get([...h.sel][0])) ? [item('BEDIT')] : []), ...([...h.sel].some(i => h.doc.groupsOf(i).length) ? [item('UNGROUP')] : []), ...['ISOLATEOBJECTS', 'HIDEOBJECTS'].map(n => item(n)), el('hr')] : []), ...(h.doc.hidden.size ? [item('UNISOLATEOBJECTS'), el('hr')] : []),
     ...['CUTCLIP', 'COPYCLIP', 'COPYBASE', 'PASTECLIP'].map(n => item(n)), el('hr'), ...['ZOOMEXTENTS', 'ZOOM', 'PAN', 'QSELECT'].map(n => item(n)), el('hr'), item('OPTIONS'));
   placeMenu(p);
 }
@@ -867,6 +867,20 @@ function editBlock(def: BlockDef, from?: number) {
   h.doc = openBlock(h.doc, def); h.sel.clear();
   blockBar(); extents(); refresh();
 }
+/** Đang sửa trong khung riêng: mở tiếp một khối khác, thường là khối con. Khối đang sửa được lưu hoặc bỏ trước. */
+async function editInner(name: string) {
+  if (!host || host.ref) return;
+  if (!(await settleBlock()) || !host) return;
+  const o: Host = host, d = o.doc.block(name); if (!d) { h.log(tr`Không có khối "${name}".`, true); return; }
+  const way = [...(o.up ?? []), { name: o.name, view: view.save(), from: o.from }];
+  h.cancel(true); setHost({ doc: o.doc, name: d.name, view: o.view, up: way }); view.blank(); h.doc = openBlock(o.doc, d); h.sel.clear(); blockBar(); extents(); refresh(); input.focus();
+}
+/** Đóng khối đang sửa: về khối ngoài đã đi qua, không có thì về bản vẽ. */
+function stepOut() {
+  const o = host!, up = o.up?.at(-1), d = up && o.doc.block(up.name); if (!up || !d) { leaveBlock(); return; }
+  h.cancel(true); setHost({ doc: o.doc, name: d.name, view: o.view, up: o.up!.slice(0, -1), ...(up.from !== undefined && { from: up.from }) }); view.blank(); h.doc = openBlock(o.doc, d); h.sel.clear(); view.restore(up.view);
+  blockBar(); refresh(); draw(true); input.focus(); log(tr`Trở lại khối "${d.name}".`);
+}
 /** Sửa ngay tại chỗ: khung nhìn đứng yên, bản vẽ chính mờ đi bên dưới. */
 function editInPlace(ref: RefEdit) {
   h.cancel(true); setHost({ doc: h.doc, name: ref.def.name, view: view.save(), ref }); view.blank(); h.doc = ref.doc; h.sel.clear();
@@ -892,7 +906,7 @@ function blockBar() {
   if (!host) return;
   const n = host.doc.blockCount(host.name);
   if (host.ref) { bar.replaceChildren(el('span', {}, tr('Sửa tại chỗ khối '), el('b', {}, host.name), n > 1 ? tr` (${n} chỗ đã chèn cùng đổi)` : ''), el('button', { id: 'far-add', title: tr('Đưa đối tượng bên ngoài vào khối (REFSET)'), onclick: addFar }, tr('Thêm vào khối')), el('button', { title: tr('Trả đối tượng của khối ra bản vẽ (REFSET)'), onclick: () => { h.cancel(true); h.exec(h.find('REFSET')!, refsetCmd(h, 'R')); refresh(); input.focus(); } }, tr('Bớt ra')), el('button', { onclick: () => void closeRef(false) }, tr('Bỏ thay đổi')), el('button', { className: 'main', onclick: () => void closeRef(true) }, tr('Lưu khối'))); return; }
-  bar.replaceChildren(el('span', {}, tr('Đang sửa khối '), el('b', {}, host.name), n ? tr` (${n} chỗ đã chèn)` : ''), ...(host.from !== undefined ? [el('button', { title: tr('Sửa ngay trên bản vẽ, thấy và thêm được đối tượng bên ngoài khối (REFEDIT)'), onclick: () => void toPlace() }, tr('Sửa tại chỗ'))] : []), el('button', { onclick: () => h.start('BCLOSE') }, tr('Đóng')), el('button', { className: 'main', onclick: () => { h.cancel(true); if (storeBlock()) leaveBlock(); } }, tr('Lưu và đóng')));
+  bar.replaceChildren(el('span', {}, tr('Đang sửa khối '), ...(host.up ?? []).map(u => `${u.name} › `), el('b', {}, host.name), n ? tr` (${n} chỗ đã chèn)` : ''), ...(host.from !== undefined ? [el('button', { title: tr('Sửa ngay trên bản vẽ, thấy và thêm được đối tượng bên ngoài khối (REFEDIT)'), onclick: () => void toPlace() }, tr('Sửa tại chỗ'))] : []), el('button', { onclick: () => h.start('BCLOSE') }, tr('Đóng')), el('button', { className: 'main', onclick: () => { h.cancel(true); if (storeBlock()) stepOut(); } }, tr('Lưu và đóng')));
 }
 function storeBlock(): boolean {
   h.cancel(true);
@@ -905,13 +919,19 @@ function leaveBlock() {
   const now = host!.ref && !host!.doc.vp ? { ...host!.view, ...view.spot.map, x: view.save().x, y: view.save().y, past: view.save().past } : host!.view; // sửa tại chỗ thì giữ chỗ đang xem
   h.cancel(true); h.doc = host!.doc; h.sel.clear(); view.restore(now); setHost(null); bar.hidden = true; refresh(); draw(true); input.focus();
 }
-async function closeBlock(): Promise<boolean> {
-  if (!host) { h.log(tr('Không có khối nào đang sửa.'), true); return false; }
-  if (h.doc.dirty) {
+/** Khối đang sửa còn thay đổi thì hỏi lưu hay bỏ; false là ở lại. */
+async function settleBlock(): Promise<boolean> {
+  if (host && h.doc.dirty) {
     const a = await ask(tr('Lưu thay đổi của khối?'), tr`Khối "${host.name}" đã được sửa.`, [['cancel', tr('Quay lại')], ['no', tr('Bỏ thay đổi')], ['yes', tr('Lưu')]]);
     if (a !== 'no' && !(a === 'yes' && storeBlock())) return false;
   }
-  if (host) leaveBlock(); return true;
+  return true;
+}
+/** out: về thẳng bản vẽ, không dừng ở khối ngoài. */
+async function closeBlock(out = true): Promise<boolean> {
+  if (!host) { h.log(tr('Không có khối nào đang sửa.'), true); return false; }
+  if (!(await settleBlock())) return false;
+  if (host) { if (out) leaveBlock(); else stepOut(); } return true;
 }
 /** Chọn khung chữ nhật trên bản vẽ cho một lệnh rồi mở lại hộp thoại của nó. */
 function pickArea(cmd: string, set: (b: Box) => void, again: () => void) {
@@ -1059,7 +1079,7 @@ h.register([
   act('TOLERANCE', tr('Dung sai hình học...'), '', () => tolDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TOLERANCE')!, tolCmd(h, t, id)); refresh(); }), ['TOL'], tr('Kích thước')),
   act('QSELECT', tr('Lọc chọn...'), '', () => filterDialog(h, f => { h.sel = f; h.log(tr`Đang chọn ${f.size} đối tượng.`); refresh(); }), ['FI', 'FILTER'], tr('Công cụ')),
   { name: 'BEDIT', label: tr('Sửa khối'), aliases: ['BE'], group: tr('Vẽ'), run: function* (r) {
-    if (busy()) return;
+    if (host?.ref && busy()) return;
     const one = r.sel.size === 1 ? r.doc.get([...r.sel][0]) : undefined;
     let from = one?.type === 'insert' ? one.id : undefined, def = one?.type === 'insert' ? one.def : undefined;
     if (!def) {
@@ -1070,12 +1090,14 @@ h.register([
         const names = r.doc.blocks.filter(b => !generated(b)).map(b => b.name), t = yield { kind: 'text', msg: tr`Tên khối (${names.slice(0, 8).join(', ')}${names.length > 8 ? '...' : ''})` };
         if (!t || !('text' in t) || !t.text.trim()) return;
         def = r.doc.block(t.text.trim());
+        const open = !def && host ? host.doc.block(t.text.trim()) : undefined; // khối đang sửa và các khối chứa nó không có trong bản vẽ tạm
+        if (open) { r.log(open.name === host!.name ? tr`Khối "${open.name}" đang được sửa rồi.` : tr`Khối "${open.name}" chứa khối đang sửa. Đóng khối đang sửa (BC) rồi mới mở được.`, true); return; }
         if (!def) { r.log(tr`Không có khối "${t.text.trim()}".`, true); return; }
       }
     }
     if (def.xref) { r.log(tr('Đây là bản vẽ tham chiếu: mở file gốc để sửa rồi nạp lại (lệnh XREF).'), true); return; }
     if (def.tol) { r.log(tr('Khung dung sai được sửa bằng lệnh TOL: bấm đúp vào khung.'), true); return; }
-    const d = def; setTimeout(() => editBlock(d, from));
+    const d = def; setTimeout(() => (host ? void editInner(d.name) : editBlock(d, from)));
   } },
   { name: 'REFEDIT', label: tr('Sửa khối tại chỗ'), aliases: [], group: tr('Vẽ'), run: function* (r) { if (!busy()) yield* refeditCmd(r, s => setTimeout(() => editInPlace(s)), d => setTimeout(() => editBlock(d))); } },
   { name: 'REFSET', label: tr('Thêm, bớt đối tượng của khối đang sửa'), aliases: [], group: tr('Vẽ'), run: r => refsetCmd(r) },
@@ -1085,7 +1107,7 @@ h.register([
   act('XREF', tr('Bản vẽ tham chiếu...'), '', () => { if (!busy()) openRefs(); }, ['XR', 'EXTERNALREFERENCES', 'ER', 'IMAGE', 'IM'], tr('Chèn')),
   act('IMAGEATTACH', tr('Gắn ảnh...'), '', () => void attachImage(), ['IAT'], tr('Chèn')),
   act('XATTACH', tr('Gắn bản vẽ tham chiếu...'), '', () => void attachRef(), ['XA'], tr('Chèn')),
-  act('BCLOSE', tr('Đóng phần sửa khối'), '', closeBlock, ['BC'], tr('Vẽ')),
+  act('BCLOSE', tr('Đóng phần sửa khối'), '', () => void closeBlock(false), ['BC'], tr('Vẽ')),
   act('BSAVE', tr('Lưu khối đang sửa'), '', () => { if (host?.ref) void closeRef(true); else if (host) storeBlock(); else h.log(tr('Không có khối nào đang sửa.'), true); }, ['BS'], tr('Vẽ')),
   act('SELECTALL', tr('Chọn tất cả'), 'Ctrl+A', () => { h.doc.list().forEach(e => { if (h.doc.isEditable(e)) h.sel.add(e.id); }); }, [], tr('Sửa')),
   act('ZOOMEXTENTS', tr('Xem toàn bộ'), '', extents, ['ZE'], tr('Xem')),
