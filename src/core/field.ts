@@ -154,8 +154,9 @@ export function calcRes(src: string, env: FldEnv): Res | null {
   const M: Record<string, (x: number) => number> = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, sqrt: Math.sqrt, abs: Math.abs, ln: Math.log, log: Math.log10, exp: Math.exp, round: Math.round, trunc: Math.trunc };
   const sum = (): number => { let v = term(); while (T[i] === '+' || T[i] === '-') v = T[i++] === '+' ? v + term() : v - term(); return v; };
   const term = (): number => { let v = unary(); while (T[i] === '*' || T[i] === '/') v = T[i++] === '*' ? v * unary() : ((int = false), v / unary()); return v; };
-  const unary = (): number => (T[i] === '-' ? (i++, -unary()) : T[i] === '+' ? (i++, unary()) : pow());
-  const pow = (): number => { const v = atom(); return T[i] === '^' ? (i++, v ** unary()) : v; };
+  // Như AutoCAD: dấu trừ tính trước mũ (-2^2 = 4), mũ tính từ trái sang (2^3^2 = 64), kết quả là số thực
+  const unary = (): number => { let v = sign(); while (T[i] === '^') { i++; v **= sign(); int = false; } return v; };
+  const sign = (): number => (T[i] === '-' ? (i++, -sign()) : T[i] === '+' ? (i++, sign()) : atom());
   const eat = (c: string) => { if (T[i++] !== c) throw new Wrong(); };
   const atom = (): number => {
     const one = T[i + 1] === '(' && T[i].toLowerCase() !== 'table' ? null : ref();
@@ -181,7 +182,7 @@ export function calcRes(src: string, env: FldEnv): Res | null {
         }
       }
       if (!M[f]) throw new Unknown();
-      const was = int, v = sum(); eat(')'); int = f === 'round' || f === 'trunc' ? was : f === 'abs' && int; return M[f](v);
+      const was = int, v = sum(); eat(')'); int = (f === 'round' || f === 'trunc') && was; return M[f](v);
     }
     if (f === 'pi') { int = false; return Math.PI; }
     if (/^[A-Za-z_]/.test(k)) throw new Unknown();

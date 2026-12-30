@@ -13,7 +13,7 @@ describe('đọc DXF', () => {
     const [a] = readDxf(dxf(...mtext, ...embedded)).doc.list() as (TextS & Entity)[]; expect(a.rot).toBe(0); expect(a.p).toEqual(pt(22000, 10000)); expect(a.h).toBe(100);
     const [b] = readDxf(dxf(...mtext, '11', '0', '21', '1', ...embedded)).doc.list() as (TextS & Entity)[]; expect(b.rot).toBeCloseTo(Math.PI / 2);
   });
-  it('tab và xuống dòng trong MTEXT', () => { expect(plainMtext('a^Ib^Jc')).toBe('a    b\nc'); expect(plainMtext('x^ 2')).toBe('x^2'); expect(plainMtext('\\S1^ 2;')).toBe('1/ 2'); });
+  it('tab và xuống dòng trong MTEXT', () => { expect(plainMtext('a^Ib^Jc')).toBe('a    b\nc'); expect(plainMtext('x^ 2')).toBe('x^2'); expect(plainMtext('\\S1^ 2;')).toBe('1/2'); });
   it('mọi kiểu xuống dòng, file thiếu dòng cuối, file hỏng', () => {
     const t = dxf('0', 'LINE', '8', '0', '10', '1', '20', '2', '11', '3', '21', '4'); for (const s of [t, t.replace(/\n/g, '\r\n'), t.replace(/\n/g, '\r'), t.trimEnd(), t + '\n\n']) expect(readDxf(s).doc.list()[0]).toMatchObject({ a: pt(1, 2), b: pt(3, 4) });
     expect(() => readDxf('0\nSECTION\n2\nENTITIES\nabc\nx\n')).toThrow('dòng 5'); expect(() => readDxf('')).toThrow('không phải'); expect(() => readDxf('0\nLINE\n')).toThrow('không phải');

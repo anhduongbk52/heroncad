@@ -86,27 +86,34 @@ export function decodeDxf(buf: ArrayBuffer, soft = false): string {
   return new TextDecoder(enc).decode(buf);
 }
 
-const uni = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-const ctl = (s: string) => uni(s).replace(/%%c/gi, 'Ø').replace(/%%d/gi, '°').replace(/%%p/gi, '±').replace(/%%[uo]/gi, '').replace(/%%%/g, '%');
+/** Dấu mũ trong DXF: "^ " là chính dấu ^, ^I ^J ^M là tab, xuống dòng. Dấu ^ đứng trước ký tự khác thì để nguyên, vì có phần mềm không ghi theo quy ước này. */
+const caret = (s: string) => (s.includes('^') ? s.replace(/\^([IJM ])/g, (_, c) => ({ I: '\t', J: '\n', M: '', ' ': '^' })[c as string]!) : s);
+const uchar = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const uni = (s: string) => uchar(caret(s));
+const pct = (s: string) => uchar(s).replace(/\t/g, '    ').replace(/%%c/gi, 'Ø').replace(/%%d/gi, '°').replace(/%%p/gi, '±').replace(/%%[uo]/gi, '').replace(/%%%/g, '%');
+const ctl = (s: string) => pct(caret(s));
 /** Bỏ mã định dạng của MTEXT, chỉ giữ nội dung. */
-export function plainMtext(s: string): string {
+export const plainMtext = (s: string): string => plainText(caret(s));
+/** Như trên, với chuỗi đã đổi dấu mũ (đã qua uni). */
+function plainText(s: string): string {
   let o = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (ch === '{' || ch === '}') continue;
-    if (ch === '^' && 'IJM '.includes(s[i + 1] ?? '-')) { o += { I: '    ', J: '\n', M: '', ' ': '^' }[s[++i]]; continue; } // ký tự điều khiển: tab, xuống dòng
     if (ch !== '\\') { o += ch; continue; }
     const n = s[++i];
     if (n === 'P' || n === 'X') o += '\n';
     else if (n === '~') o += ' ';
     else if (n === '\\' || n === '{' || n === '}') o += n;
     else if (n === 'U' && /^\+[0-9a-f]{4}/i.test(s.slice(i + 1))) { o += String.fromCharCode(parseInt(s.slice(i + 2, i + 6), 16)); i += 5; }
-    else if (n === 'S') { const e = s.indexOf(';', i), t = s.slice(i + 1, e < 0 ? undefined : e); o += t.replace(/[\^#]/, '/'); i = e < 0 ? s.length : e; }
+    else if (n === 'S') { const e = s.indexOf(';', i), t = s.slice(i + 1, e < 0 ? undefined : e); o += t.replace(/^[\^#]|[\^#]$/, '').replace(/[\^#]/, '/'); i = e < 0 ? s.length : e; }
     else if (n && 'ACcfFHQTWp'.includes(n)) { const e = s.indexOf(';', i); i = e < 0 ? s.length : e; }
   }
-  return ctl(o);
+  return pct(o);
 }
 
+/** Hình của bảng xoay quanh điểm gốc. */
+const turned = (d: BlockDef, a: number): BlockDef => (Math.abs(Math.sin(a / 2)) < 1e-9 ? d : { ...d, ents: d.ents.map(e => ({ ...O.transform(e, O.rotation(d.base, a)), id: e.id, layer: e.layer }) as Entity) });
 /** Mọi số trong hình đều hữu hạn. */
 export function finite(o: object): boolean {
   if (Array.isArray(o)) { for (const v of o) if (typeof v === 'number' ? !Number.isFinite(v) : v && typeof v === 'object' && !finite(v)) return false; return true; }
@@ -278,7 +285,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   const tagOf = (r: Rec) => (uni(S(r, 2)).trim() || 'TAG').replace(/\s+/g, '_');
   const tagAt = new Map<string, string>(), objs = secs.OBJECTS ?? [];
   if (objs.some(r => r.type === 'TABLESTYLE')) for (const b of blocks.values()) for (const r of b.recs) if (r.type === 'ATTDEF') tagAt.set(S(r, 5).trim().toUpperCase(), tagOf(r));
-  const ex = new Extras(objs, { uni, plain: plainMtext, styleBy: n => texts.get(n.trim().toUpperCase()), styleAt: h => byHandle.get(h), defAt: h => { const n = blockAt.get(h); return n ? defOf(n) : null; }, tagAt: h => tagAt.get(h), tc: n => Math.abs(n) }), ids = new Map<string, number>();
+  const ex = new Extras(objs, { uni, plain: plainText, styleBy: n => texts.get(n.trim().toUpperCase()), styleAt: h => byHandle.get(h), defAt: h => { const n = blockAt.get(h); return n ? defOf(n) : null; }, tagAt: h => tagAt.get(h), tc: n => Math.abs(n) }), ids = new Map<string, number>();
   if (ex.styles.size) { doc.tabStyles = [...ex.styles.values()]; doc.tabStyle = (doc.tabStyles.find(s => s.name.toLowerCase() === 'standard') ?? doc.tabStyles[0]).name; }
   const withField = <T extends TextS>(r: Rec, t: T, mt = false): T => { const fld = ex.of(r, t.s, mt); return fld ? { ...t, fld } : t; };
   // Nhóm của lệnh GROUP: tên nằm ở từ điển ACAD_GROUP, thành viên là danh sách handle
@@ -592,6 +599,13 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (best.fit < 0.8) return;
     t.cells.forEach((r, i) => r.forEach((c, j) => { const s = empty(c, i, j) && best.got.get(`${i},${j}`); if (!s) return; c.s = s; if (c.fld) c.fld = { ...c.fld, v: s }; }));
   };
+  /** AutoCAD ghi hình của bảng đã xoay sẵn; HeronCAD giữ hình chưa xoay và xoay theo chỗ đặt. File HeronCAD cũ ghi hình chưa xoay nên phải xem hình khớp khung nào hơn. */
+  const flatPic = (t: Tab, pic: BlockDef, rot: number): BlockDef => {
+    if (Math.abs(Math.sin(rot / 2)) < 1e-9) return pic;
+    const W = t.cols.reduce((a, b) => a + b, 0), H = t.rows.reduce((a, b) => a + b, 0), up = t.up ?? t.style.up, back = turned(pic, -rot), ls = (d: BlockDef) => { const l = d.ents.filter(e => e.type === 'line' || e.type === 'poly'); return l.length ? l : d.ents; };
+    const off = (d: BlockDef) => { const l = ls(d); if (!l.length) return 0; const b = boxOf(l.flatMap(e => { const x = bbox(e); return [pt(x.x0, x.y0), pt(x.x1, x.y1)]; })); return Math.abs(b.x0 - d.base.x) + Math.abs(b.x1 - d.base.x - W) + Math.abs(b.y0 - d.base.y + (up ? 0 : H)) + Math.abs(b.y1 - d.base.y - (up ? H : 0)); };
+    return off(back) < off(pic) ? back : pic;
+  };
   const table = (r: Rec, ctx: Ctx) => {
     const got = ex.table(r); mute = !!got;
     const n = S(r, 2), own = defOf(n), d = P(r, 11); mute = false;
@@ -600,7 +614,7 @@ export function readDxf(text: string, soft = false): ImportResult {
       if (own) fromPicture(got.t, own, rot);
       for (let i = 0; i < got.lost; i++) noField();
       if (ex.linked(r)) note(converted, tr('Bảng liên kết dữ liệu ngoài → bảng thường'));
-      const ents = own?.ents.filter(e => e.layer.toLowerCase() !== 'defpoints').map(e => { if (e.type !== 'text' || !e.fld) return e; const { fld, ...o } = e; return o as Entity; }).map(e => (e.layer === '0' ? e : { ...e, layer: '0', color: e.color ?? doc.layers.find(l => l.name === e.layer)?.color ?? 0 }));
+      const ents = own && flatPic(got.t, own, rot).ents.filter(e => e.layer.toLowerCase() !== 'defpoints').map(e => { if (e.type !== 'text' || !e.fld) return e; const { fld, ...o } = e; return o as Entity; }).map(e => (e.layer === '0' ? e : { ...e, layer: '0', color: e.color ?? doc.layers.find(l => l.name === e.layer)?.color ?? 0 }));
       return emit(r, { type: 'insert', def: ents?.length ? { name: TAB, base: own!.base, ents, tab: got.t, asis: true } : tabDef(got.t), p: P(r, 10), sx: 1, sy: 1, rot }, ctx);
     }
     if (!own) return note(skipped, r.type);
@@ -760,7 +774,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   return { doc, skipped, converted };
 }
 
-const esc = (s: string) => s.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+const esc = (s: string) => s.replace(/[\r\n]+/g, ' ').replace(/\^/g, '^ ').replace(/\t/g, '^I').replace(/[^\x20-\x7e]/g, c => '\\U+' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
 /** Tên lấy từ bản vẽ tham chiếu (XREF|TÊN) không được phép đứng riêng trong file: đổi như lệnh BIND của AutoCAD. */
 const plainName = (s: string) => esc(s.replace(/\|/g, '$0$'));
 const f = (v: number) => { const s = v.toFixed(10).replace(/0+$/, ''); return s.endsWith('.') ? s + '0' : s === '-0.0' ? '0.0' : s; };
@@ -790,7 +804,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const styles = new Map([...dims.filter(d => !d.ds), ...all.flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : e.type === 'leader' && e.old ? [leadStyle(e)] : []))].map(d => [styleName(d), d]));
   // Mỗi bảng một khối ẩn danh; bảng bị lật hoặc co lệch chỉ ghi được thành khối thường
   const tabs = new Map<object, { name: string; rec: string; def: BlockDef }>(), odd = new Map<object, BlockDef>();
-  for (const e of all) if (isTab(e)) if (plainTab(e)) tabs.set(e, { name: `*T${tabs.size + 1}`, rec: H(), def: Math.abs(e.sx - 1) < 1e-12 ? e.def : tabDef(scaleTab(e.def.tab, e.sx)) }); else { let i = odd.size + 1; while (doc.block(`BANG_${i}`)) i++; odd.set(e, { ...e.def, name: `BANG_${i}`, tab: undefined }); }
+  for (const e of all) if (isTab(e)) if (plainTab(e)) tabs.set(e, { name: `*T${tabs.size + 1}`, rec: H(), def: turned(Math.abs(e.sx - 1) < 1e-12 ? e.def : tabDef(scaleTab(e.def.tab, e.sx)), e.rot) }); else { let i = odd.size + 1; while (doc.block(`BANG_${i}`)) i++; odd.set(e, { ...e.def, name: `BANG_${i}`, tab: undefined }); }
   // Handle phải biết trước: đối tượng được trường trỏ tới, định nghĩa thuộc tính của khối nằm trong ô bảng
   const fixed = new Map<object, string>();
   for (const id of new Set(all.flatMap(fieldsOf).flatMap(x => refsIn(x.t)))) { const e = doc.get(id); if (e) fixed.set(e, H()); }
@@ -856,7 +870,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const mtext = (e: TextS, p: Props, owner: string, h = hOf(p), by?: string) => {
     // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
     const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
-    w(0, 'MTEXT'); common(p, owner, h, by, xt.attach(e, h)); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
+    w(0, 'MTEXT'); common(p, owner, h, by, xt.attach(e, h, true)); w(100, 'AcDbMText'); xy(10, top); w(40, f(e.h), 41, '0.0', 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
     let buf = '';
     for (const c of mcode(e)) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
     w(1, buf, 7, styleN(e), 50, f(e.rot * R));
@@ -1004,7 +1018,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   };
   function dimension(e: DimS, p: Props, owner: string) {
         const g = dimGeo(e), k = e.kind;
-        const id = hOf(p); w(0, 'DIMENSION'); common(p, owner, id, undefined, xt.attach(dimTxt(e), id)); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
+        const id = hOf(p); w(0, 'DIMENSION'); common(p, owner, id, undefined, xt.attach(dimTxt(e), id, true)); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
         xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.at);
         const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
         w(70, (e.tp ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5);

@@ -8,6 +8,8 @@ import { nearestAci } from './color';
 
 type Pair = [number, string];
 interface Rec { type: string; c: Pair[] }
+/** Cắt chuỗi đã mã hóa thành khúc, không cắt giữa \\U+XXXX hay dấu mũ. */
+const cut = (s: string, n = 250) => { const out: string[] = []; let b = ''; for (const c of s.match(/\\U\+[0-9A-F]{4}|\^[ I]|[^]/g) ?? []) { if (b.length + c.length > n) { out.push(b); b = ''; } b += c; } return [...out, b]; };
 const hd = (v: string) => v.trim().toUpperCase();
 const val = (r: Rec, c: number) => r.c.find(p => p[0] === c)?.[1];
 
@@ -101,7 +103,7 @@ export class Extras {
       const a = ps.findIndex(p => p[0] === 301), own = a < 0 ? ps : ps.slice(0, a), v = a < 0 ? [] : ps.slice(a), end = v.findIndex(p => p[0] === 304), vs = end < 0 ? v : v.slice(0, end), g = (k: number) => { const x = parseFloat(own.find(p => p[0] === k)?.[1] ?? ''); return Number.isFinite(x) ? x : undefined; }, f = g(91) ?? 0;
       const str = (q: Pair[]) => q.filter(p => p[0] === 1 || p[0] === 2 || p[0] === 3).map(p => p[1]).join(''), src = this.k.uni(str(own) || str(vs)), ty = parseInt(vs.find(p => p[0] === 90)?.[1] ?? '4', 10), fmt = vs.find(p => p[0] === 300)?.[1] ?? '', shown = vs.find(p => p[0] === 302)?.[1] ?? '';
       const out: Cell = { s: this.k.plain(src) };
-      if (ty === 1 || ty === 2) { const x = parseFloat(vs.find(p => p[0] === (ty === 1 ? 91 : 140))?.[1] ?? ''); if (Number.isFinite(x)) { out.s = shown ? this.k.plain(shown) : fmtNum(x, fmt) ?? String(x); out.num = { n: x, fmt, v: out.s, ...(ty === 1 && { int: true }) }; } } else if (shown && !src) out.s = this.k.plain(shown);
+      if (ty === 1 || ty === 2) { const x = parseFloat(vs.find(p => p[0] === (ty === 1 ? 91 : 140))?.[1] ?? ''); if (Number.isFinite(x)) { out.s = shown ? this.k.plain(this.k.uni(shown)) : fmtNum(x, fmt) ?? String(x); out.num = { n: x, fmt, v: out.s, ...(ty === 1 && { int: true }) }; } } else if (shown && !src) out.s = this.k.plain(this.k.uni(shown));
       if (!out.num && /[\\{}]/.test(src.replace(/\\P/g, ''))) out.mt = { t: src, v: out.s };
       const fh = own.find(p => p[0] === 344)?.[1];
       if (fh && hd(fh) !== '0') { if (!out.s) out.s = this.k.plain(this.shown(fh)); const x = this.field(fh, out.s, true); if (x) { out.fld = x; delete out.mt; } else lost++; }
@@ -147,21 +149,21 @@ export class TabOut {
     const h = this.o.H(); this.styles.set(k, { h, s, name }); return h;
   }
   /** Ghi một trường, trả handle; undefined nếu mã trỏ tới đối tượng không có trong file. */
-  field(fl: Fld, owner: string, react = false): string | undefined {
+  field(fl: Fld, owner: string, react = false, mt = false): string | undefined {
     const { w, H, esc, f } = this.o;
     if (refsIn(fl.t).some(i => !this.o.refOf(i)) || !pieces(fl.t).some(p => p.code)) return undefined;
     const put = (code: string, ev: string, own: string, cached: string, raw?: Pair[]): string => {
       const h = H(), kids: string[] = [], objs: string[] = [];
       this.list.push(h);
       const body = pieces(code).map(p => {
-        if (!p.code) return p.s;
+        if (!p.code) return mt && ev === '_text' ? p.s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P') : p.s; // chữ quanh mã theo cách viết của MTEXT
         const id = /^\\_ObjId (-?\d+)$/.exec(p.s);
         if (id) return `%<\\_ObjIdx ${objs.push(this.o.refOf(+id[1])!) - 1}>%`;
         return `%<\\_FldIdx ${kids.push(put(p.s, split(p.s)?.ev ?? 'AcVar', h, '', fl.raw?.[p.s])) - 1}>%`;
       }).join(''), text = esc(body), root = ev === '_text';
       this.objs.push(() => {
         w(0, 'FIELD', 5, h); if (react && root) w(102, '{ACAD_REACTORS', 330, own, 102, '}');
-        w(330, own, 100, 'AcDbField', 1, ev, 2, text.slice(0, 250)); for (let i = 250; i < text.length; i += 250) w(3, text.slice(i, i + 250));
+        w(330, own, 100, 'AcDbField', 1, ev); cut(text).forEach((x, i) => w(i ? 3 : 2, x));
         w(90, kids.length); kids.forEach(k => w(360, k)); w(97, objs.length); objs.forEach(k => w(331, k));
         w(91, 63, 92, 0, 94, root ? 9 : raw ? 59 : 1, 95, 2, 96, 0, 300, '');
         const c = split(code);
@@ -173,9 +175,9 @@ export class TabOut {
     return put(fl.t, '_text', owner, '');
   }
   /** Từ điển mở rộng mang trường của một đối tượng chữ. */
-  attach(e: { s: string; fld?: Fld } | undefined, owner: string): string | undefined {
+  attach(e: { s: string; fld?: Fld } | undefined, owner: string, mt = false): string | undefined {
     const fl = e && fldOf(e); if (!fl) return undefined;
-    const { w, H } = this.o, a = H(), b = H(), h = this.field(fl, b, true); if (!h) return undefined;
+    const { w, H } = this.o, a = H(), b = H(), h = this.field(fl, b, true, mt); if (!h) return undefined;
     this.objs.push(() => w(0, 'DICTIONARY', 5, a, 330, owner, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'ACAD_FIELD', 360, b, 0, 'DICTIONARY', 5, b, 102, '{ACAD_REACTORS', 330, a, 102, '}', 330, a, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'TEXT', 360, h));
     return a;
   }
@@ -191,7 +193,7 @@ export class TabOut {
       let fl = one(c.al, 1) | (c.bg === undefined ? 0 : c.bg === null ? 2 : 6) | one(c.color, 8) | one(c.st, 16) | one(c.h, 32);
       for (const [s, e] of bd) fl |= (e.color === undefined ? 0 : 0x40 << si(s)) | (e.lw === undefined ? 0 : 0x400 << si(s)) | (0x4000 << si(s));
       w(171, blk ? 2 : 1, 172, bd.reduce((n, [s]) => n | (1 << si(s)), 0), 173, hid ? 1 : 0, 174, blk?.auto ? 1 : 0, 175, hid ? 1 : c.span?.[1] ?? 1, 176, hid ? 1 : c.span?.[0] ?? 1, 91, fl, 178, 0, 145, f(c.rot ?? 0));
-      const fd = !blk && fldOf(c) ? this.field(c.fld!, own) : undefined;
+      const fd = !blk && fldOf(c) ? this.field(c.fld!, own, false, true) : undefined;
       if (fd) w(344, fd);
       if (blk) {
         w(340, this.o.recOf(blk.def)!, 144, f(blk.k)); const tags = blk.def.ents.filter((e): e is Entity & TextS & { tag: string } => e.type === 'text' && !!e.tag).map(e => [this.o.attOf(blk.def, e.tag), blk.vals?.[e.tag] ?? e.s] as const).filter(x => x[0]);
@@ -201,7 +203,7 @@ export class TabOut {
       for (const [s, e] of bd) { const [kc, kl, kv] = SIDE[s]; if (e.lw !== undefined) w(kl, e.lw); w(kv, e.off ? 0 : 1); if (e.color !== undefined) w(kc, nearestAci(e.color)); }
       const num = c.num && c.num.v === c.s ? c.num : undefined, src = c.mt && c.mt.v === c.s ? c.mt.t : c.s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P'), txt = blk ? '' : esc(src);
       w(92, 0, 301, 'CELL_VALUE');
-      if (num) num.int && Math.abs(num.n) < 2 ** 31 ? w(93, 6, 90, 1, 91, num.n) : w(93, 6, 90, 2, 140, f(num.n)); else { w(93, txt ? 6 : 1, 90, 4); if (txt) { for (let k = 0; k + 250 < txt.length; k += 250) w(2, txt.slice(k, k + 250)); w(1, txt.slice(Math.floor((txt.length - 1) / 250) * 250)); } }
+      if (num) num.int && Math.abs(num.n) < 2 ** 31 ? w(93, 6, 90, 1, 91, num.n) : w(93, 6, 90, 2, 140, f(num.n)); else { w(93, txt ? 6 : 1, 90, 4); if (txt) cut(txt).forEach((x, i, l) => w(i < l.length - 1 ? 2 : 1, x)); }
       w(94, 0, 300, num ? esc(num.fmt) : '', 302, esc(num ? num.v : txt.length > 250 ? '' : txt), 304, 'ACVALUE_END');
     });
   }

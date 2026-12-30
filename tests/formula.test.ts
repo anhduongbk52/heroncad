@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Doc } from '../src/core/doc';
 import { pt } from '../src/core/geom';
-import { DimS, Entity, InsertS } from '../src/core/entities';
+import { DimS, Entity, InsertS, TextS, bbox } from '../src/core/entities';
 import { readDxf, writeDxf } from '../src/core/dxf';
 import { Tab, blank, calcTab, resize, setCell, stdStyle, tabIns, updateFields } from '../src/core/table';
 import { calc, evalTpl, fmtNum, formula, shiftRefs, toFormula } from '../src/core/field';
@@ -61,6 +61,26 @@ describe('công thức của AutoCAD', () => {
   it('số đúng giữa làm tròn lên; viết hoa chữ đầu không hạ các chữ khác', () => {
     expect([fmtNum(235.35, '%lu2%pr1'), fmtNum(1.005, '%lu2%pr2'), fmtNum(-2.675, '%lu2%pr2'), fmtNum(235.3499, '%lu2%pr1'), fmtNum(7, '%lu2%pr0')]).toEqual(['235.4', '1.01', '-2.68', '235.3', '7']);
     const d = new Doc(), id = d.add({ type: 'text', p: pt(0, 0), h: 2, rot: 0, s: 'mẫu AB-cd', ha: 0, va: 0 }), t = (k: number) => evalTpl(`%<\\AcObjProp Object(%<\\_ObjId ${id}>%).TextString \\f "%tc${k}">%`, d.env()); expect([t(1), t(2), t(3), t(4)]).toEqual(['MẪU AB-CD', 'mẫu ab-cd', 'Mẫu AB-cd', 'Mẫu AB-Cd']);
+  });
+  it('mũ như AutoCAD: dấu trừ trước, tính từ trái sang, kết quả là số thực', () => {
+    const d = new Doc(), id = d.add(tabIns(mk([['=-2^2', '=2^3^2', '=2^3', '=abs(-3)', '=10^-6*1000000', '=5-2^2']]), pt(0, 0))); updateFields(d, true); expect(S(d, id)[0]).toEqual(['4.000000', '64.000000', '8.000000', '3.000000', '1.000000', '1.000000']);
+  });
+  it('dấu ^ ghi thành "^ " trong DXF, đọc lại nguyên vẹn; file ghi "2^3" vẫn đọc được', () => {
+    const d = new Doc(), T = (s: string, o = {}) => d.add({ type: 'text', p: pt(0, 0), h: 2, rot: 0, s, ha: 0, va: 0, ...o }), v = ['m^2', 'a^I^J^M ^', 'x^ y\nhàng ^2'], long = 'ấ^'.repeat(300);
+    d.addLayer({ ...d.layers[0], name: 'L^1' }); v.forEach(s => T(s)); d.add(tabIns(mk([[`=2^3+0*${other(1)}.A1|8.000000`, 'N/m^2', long]]), pt(100, 0))); d.add({ type: 'line', a: pt(0, 0), b: pt(1, 1) }, { layer: 'L^1' });
+    const l = tabIns(mk([['=2^3|8.000000', 'N/m^2', long]]), pt(100, 0)); d.add(l); const s = writeDxf(d); expect(s.split(/\r?\n/).filter(x => /\^(?![ ])/.test(x))).toEqual([]);
+    const r = readDxf(s).doc, es = r.list(); expect(es.slice(0, 3).map(e => (e as TextS).s)).toEqual(v); expect(es.at(-2)!.layer).toBe('L^1'); expect(S(r, es.at(-1)!.id)).toEqual([['8.000000', 'N/m^2', long]]); expect(toFormula((es.at(-1) as InsertS).def.tab!.cells[0][0].fld!.t)).toBe('=2^3');
+    const old = readDxf(s.replace(/2\^ 3/g, '2^3')).doc; expect(toFormula((old.list().at(-1) as InsertS).def.tab!.cells[0][0].fld!.t)).toBe('=2^3');
+  });
+  it('trường nhiều dòng, có ngoặc nhọn, trong ô và chữ giữ nguyên qua DXF', () => {
+    const d = new Doc(), fld = { t: 'a {b} \\ c\n\nd %<\\AcExpr (1+1)>%\ne', v: 'a {b} \\ c\n\nd 2\ne' }; d.add(tabIns(setCell(mk([['1', '2']]), 0, 0, { s: fld.v, fld }), pt(0, 0))); d.add({ type: 'text', p: pt(0, 0), h: 2, rot: 0, s: fld.v, ha: 0, va: 3, fld });
+    const r = readDxf(writeDxf(d)).doc, [t, e] = r.list(); expect((e as TextS).fld).toEqual(fld); expect(S(r, t.id)[0][0]).toBe(fld.v); expect(updateFields(r).changed).toBe(0);
+  });
+  it('bảng xoay: hình trong file xoay sẵn như AutoCAD, đọc lại không xoay thêm; file cũ ghi hình chưa xoay vẫn đúng', () => {
+    for (const a of [0.3, Math.PI / 2, Math.PI, -2]) {
+      const d = new Doc(), e = tabIns(mk([['1', 'hai'], ['ba', '4'], ['5', '6']]), pt(50, 20), a); d.add(e); const s = writeDxf(d), r = readDxf(s).doc.list()[0], B = (x: Entity | InsertS) => { const b = bbox(x); return [b.x0, b.y0, b.x1, b.y1]; };
+      B(r).forEach((v, i) => expect(v).toBeCloseTo(B(e)[i], 5)); const blk = /\n0\r?\nBLOCK\r?\n(?:(?!\n0\r?\nENDBLK)[^])*\*T1[^]*?\n0\r?\nENDBLK/.exec(s)![0], rot = [...blk.matchAll(/\n0\r?\nTEXT\r?\n[^]*?\n50\r?\n([-\d.]+)/g)].map(m => +m[1]); expect(rot.length).toBe(6); rot.forEach(x => expect(Math.cos((x * Math.PI) / 180 - a)).toBeCloseTo(1, 6));
+    }
   });
   it('chuỗi công thức dài không làm hỏng số', () => {
     const n = 3000, t = mk([['1'], ...Array.from({ length: n }, (_, i) => [`=A${i + 1}+1|${i + 2}`])]), c = calcTab(t, new Doc().env(), true); expect(c.cells[n][0].s).toBe(String(n + 1)); expect(c.cells.some(r => r[0].s === '####')).toBe(false);
