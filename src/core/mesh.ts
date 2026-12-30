@@ -2,6 +2,7 @@
 import { Box, Prim, Pt, TAU, primAt } from './geom';
 import { Entity, bbox, prims } from './entities';
 import { expand } from './blocks';
+import { tabShown } from './fldmark';
 import { leadEnts } from './leader';
 import { hatchSegs, spacing } from './hatch';
 import { isWide } from './width';
@@ -33,7 +34,7 @@ export function build(es: readonly (Entity | undefined)[], i0: number, i1: numbe
   const later = (e: Entity) => { rest.push(e); const b = bbox(e); if (e.type !== 'xline') { grow(b.x0, b.y0); grow(b.x1, b.y1); } };
   const take = (e: Entity) => {
     switch (e.type) {
-      case 'insert': for (const k of expand(e)) take(k); return;
+      case 'insert': for (const k of expand(tabShown(e))) take(k); return;
       case 'leader': for (const k of leadEnts(e)) take(k); return;
       case 'line': seg(e.a, e.b, 0, style(e)); return;
       case 'hatch': { later(e); const h = e.pattern === 'SOLID' ? null : hatchSegs(e); if (h?.length) { const k = style({ layer: e.layer, cl: e.cl, wl: e.wl, color: e.color, lw: e.lw, gap: spacing(e) }); for (const [a, b] of h) seg(a, b, 0, k); } return; }

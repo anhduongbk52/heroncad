@@ -56,7 +56,7 @@ export class Extras {
       // Giá trị lần tính gần nhất; phần phụ trỏ tới đối tượng khác thì bỏ, chỉ giữ giá trị
       const a = r.c.findIndex((p, i) => p[0] === 91 && i > b), z = r.c.map(p => p[0]).lastIndexOf(98), t93 = r.c.findIndex((p, i) => p[0] === 93 && i > a), link = (p: Pair) => p[0] >= 320 && p[0] < 370;
       let q = a < 0 || z < t93 || t93 < 0 ? [] : r.c.slice(a, z + 1);
-      if (q.some(link)) q = vi > a ? [...r.c.slice(a, t93), [93, '0'] as Pair, ...r.c.slice(vi, z + 1)] : [];
+      if (q.some(link)) { const kept = vi > a ? parts(r.c.slice(t93 + 1, vi)).filter(p => !p.some(link)) : []; q = vi > a ? [...r.c.slice(a, t93), [93, String(kept.length)] as Pair, ...kept.flat(), ...r.c.slice(vi, z + 1)] : []; }
       return { s: `%<${full}>%`, l: [q.some(link) ? [] : q.flatMap(([c, v]) => [c, STR(c) ? this.k.uni(v) : v.trim()]), ...l] };
     };
     const got = code(h, 0);
@@ -131,6 +131,16 @@ export class Extras {
     return { t: { style, ...(o(280) !== undefined && { noTitle: !!o(280) }), ...(o(281) !== undefined && { noHead: !!o(281) }), ...(o(70) !== undefined && { up: !!o(70) }), ...(o(40) !== undefined && { mh: o(40) }), ...(o(41) !== undefined && { mv: o(41) }), rows: rows.slice(0, R), cols: cols.slice(0, C), cells }, lost };
   }
 }
+/** Dữ liệu con của trường, mỗi mục mở đầu bằng mã 6. */
+const parts = <P extends readonly [number, unknown]>(l: readonly P[]): P[][] => { const out: P[][] = []; for (const p of l) if (p[0] === 6) out.push([p]); else out.at(-1)?.push(p); return out; };
+/** Thêm tên biến, đối tượng và tên thuộc tính vào dữ liệu con: AutoCAD tính lại trường theo đây chứ không theo mẫu. Mục khác của file gốc giữ nguyên. at: handle đối tượng. */
+function withArgs(l: (number | string)[], code: string, at: string): (number | string)[] {
+  const c = split(code), p = Array.from({ length: l.length / 2 }, (_, i) => [l[2 * i] as number, l[2 * i + 1]] as const), i = p.findIndex(x => x[0] === 93), z = p.findIndex(x => x[0] === 7 && x[1] === 'ACFD_FIELD_VALUE'), item = (n: string, ...v: (number | string)[]) => [6, n, 93, 2, ...v, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END'];
+  const prop = c?.ev === 'AcObjProp' ? /\)\.(\w+)$/.exec(c.body)?.[1] : undefined, add = c?.ev === 'AcVar' ? [item('Variable', 90, 4, 1, c.body)] : prop ? [item('ObjectPropertyId', 90, 64, 330, at), item('ObjectPropertyName', 90, 4, 1, prop)] : [];
+  if (!add.length || i < 0 || z < i) return l;
+  const old = parts(p.slice(i + 1, z)).filter(x => !['Variable', 'ObjectPropertyId', 'ObjectPropertyName'].includes(String(x[0][1]))).map(x => x.flat());
+  return [...p.slice(0, i).flat(), 93, old.length + add.length, ...old.flat(), ...add.flat(), ...p.slice(z).flat()];
+}
 /** Mã DXF mang chữ trong phần giá trị của trường. */
 const STR = (c: number) => c < 10 || (c >= 300 && c < 310);
 /** Mã màu, bề dày, ẩn hiện của từng cạnh ô. */
@@ -165,25 +175,26 @@ export class TabOut {
     /** Phần giá trị của mã thứ k: của file nếu trường chưa đổi, không thì tính. AutoCAD tính chiều cao hàng của bảng theo giá trị này. */
     const tail = (code: string, k: number, shown?: string): (number | string)[] => {
       const old = kept?.l[k]; if (old?.length && kept!.of === fl.v) return old;
+      const sub = old?.includes('ACFD_FIELD_VALUE') ? old.slice(old.indexOf(93), old.indexOf('ACFD_FIELD_VALUE') - 1) : [93, 0];
       const v = valueOf(code, env, shown), fmt = split(code)?.fmt ?? '';
-      if (!v || v.s.length > 250) return old?.length ? old : [91, 63, 92, 0, 94, 1, 95, 2, 96, 0, 300, '', 93, 0, 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, fmt, 302, '', 304, 'ACVALUE_END', 301, '', 98, 0];
+      if (!v || v.s.length > 250) return old?.length ? old : [91, 63, 92, 0, 94, 1, 95, 2, 96, 0, 300, '', ...sub, 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, fmt, 302, '', 304, 'ACVALUE_END', 301, '', 98, 0];
       const bad = HASH.test(v.s), expr = split(code)?.ev === 'AcExpr', int = (bad && expr) || (v.int && Math.abs(v.n!) < 2 ** 31);
-      return [91, 63, 92, 0, 94, bad ? 43 : 59, 95, bad ? 1 : 2, 96, bad ? 3 : 0, 300, '', 93, 0, 7, 'ACFD_FIELD_VALUE', 93, bad ? 1 : 4, ...(int ? [90, 1, 91, bad ? 0 : v.n!] : v.n !== undefined ? [90, 2, 140, f(v.n)] : [90, 4, 1, bad ? '' : v.s]), 94, 0, 300, fmt, 302, bad ? '' : v.s, 304, 'ACVALUE_END', 301, v.s, 98, v.s.length];
+      return [91, 63, 92, 0, 94, bad ? 43 : 59, 95, bad ? 1 : 2, 96, bad ? 3 : 0, 300, '', ...sub, 7, 'ACFD_FIELD_VALUE', 93, bad ? 1 : 4, ...(int ? [90, 1, 91, bad ? 0 : v.n!] : v.n !== undefined ? [90, 2, 140, f(v.n)] : [90, 4, 1, bad ? '' : v.s]), 94, 0, 300, fmt, 302, bad ? '' : v.s, 304, 'ACVALUE_END', 301, v.s, 98, v.s.length];
     };
     const put = (code: string, ev: string, own: string, shown?: string): string => {
       const h = H(), kids: string[] = [], objs: string[] = [], rest = ev === '_text' ? [91, 63, 92, 0, 94, 9, 95, 2, 96, 0, 300, '', 93, 0, 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, '', 302, '', 304, 'ACVALUE_END', 301, '', 98, 0] : tail(code, nth++, shown);
       this.list.push(h);
       const m = mt && ev === '_text' ? wraps(fl) : around(code); let i = 1; // chữ quanh mã theo cách viết của MTEXT
       const body = m[0] + pieces(code).filter(p => p.code).map(p => {
-        const id = /^\\_ObjId (-?\d+)$/.exec(p.s);
+        const id = /^\\_ObjId (#?-?\w+)$/.exec(p.s); // còn dấu #: trường nằm trong định nghĩa khối, chưa nối được
         if (id) return `%<\\_ObjIdx ${objs.push(this.o.refOf(+id[1]) ?? '0') - 1}>%${m[i++]}`;
         return `%<\\_FldIdx ${kids.push(put(p.s, split(p.s)?.ev ?? 'AcVar', h, ev === '_text' ? seen[i - 1] : undefined)) - 1}>%${m[i++]}`;
-      }).join(''), text = esc(body), root = ev === '_text';
+      }).join(''), text = esc(body), root = ev === '_text', data = root ? rest : withArgs(rest, code, objs[0] ?? '0');
       this.objs.push(() => {
         w(0, 'FIELD', 5, h); if (react && root) w(102, '{ACAD_REACTORS', 330, own, 102, '}');
         w(330, own, 100, 'AcDbField', 1, ev); cut(text).forEach((x, i) => w(i ? 3 : 2, x));
         w(90, kids.length); kids.forEach(k => w(360, k)); w(97, objs.length); objs.forEach(k => w(331, k));
-        for (let i = 0; i < rest.length; i += 2) w(rest[i], STR(rest[i] as number) ? esc(String(rest[i + 1])) : rest[i + 1]);
+        for (let i = 0; i < data.length; i += 2) w(data[i], STR(data[i] as number) ? esc(String(data[i + 1])) : data[i + 1]);
       });
       return h;
     };

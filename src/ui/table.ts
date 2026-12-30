@@ -1,13 +1,14 @@
 /** Hộp thoại bảng và kiểu bảng: lưới ô nhập, gộp ô, định dạng, công thức, dán được từ Excel. */
 import { tr } from '../core/lang';
 import type { Color, Entity, InsertS, Shape } from '../core/entities';
-import { colName, fldOf, toFormula } from '../core/field';
+import { colName, fldOf, pieces, refText, seenOf, toFormula } from '../core/field';
 import { framesIn } from '../core/frame';
-import { Al9, Cell, Edge, RowStyle, Side, Tab, TabStyle, blank, calcTab, covers, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, stdStyle, stylesIn, tabOf, tsv, typed, unmerge, whole } from '../core/table';
+import { Al9, Cell, Edge, Resized, RowStyle, Side, Tab, TabStyle, blank, calcTab, circleIn, covers, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, seenEnv, stdStyle, stylesIn, tabOf, tsv, typed, unmerge, whole } from '../core/table';
 import type { Runner } from '../core/runner';
 import { cssColor } from '../core/color';
 import { colorButton } from './panels';
-import { fieldDialog } from './field';
+import { cfg } from './config';
+import { fieldDialog, pickRef } from './field';
 import { el } from './dom';
 
 const MAX = { r: 500, c: 60 };
@@ -18,25 +19,60 @@ const select = (label: string, opts: [string, string][], v: string, on: (v: stri
 type At = [number, number];
 const bright = (c: Color) => { const [r, g, b] = (cssColor(c).match(/[0-9a-f]{2}/gi) ?? []).map(x => parseInt(x, 16)); return r * 0.3 + g * 0.59 + b * 0.11 > 130; };
 
-export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
+export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readonly Resized[]) => void, spot?: At) {
   if (document.querySelector('dialog.table')) return;
   const doc = h.doc, sel = h.sel.size === 1 ? (doc.get([...h.sel][0]) as (Entity & InsertS) | undefined) : undefined, was = tabOf(sel as Shape | undefined), k = framesIn(doc)[0]?.f.k ?? 1;
   const bom = () => { const z = Number((2.5 * k).toFixed(4)), t = fromData({ title: tr('BẢNG KÊ VẬT LIỆU'), h: z, cols: ([1, 0, 0, 1, 1, 2, 0] as const).map(al => ({ w: null, al })), rows: [[tr('STT'), tr('Tên chi tiết'), tr('Quy cách'), tr('Vật liệu'), tr('SL'), tr('Khối lượng (kg)'), tr('Ghi chú')], ...[1, 2, 3].map(i => Array.from({ length: 7 }, (_, j) => (j ? '' : String(i))))] }, doc.textStyle); return { ...t, cols: [12, 40, 30, 25, 12, 28, 28].map((w, j) => Math.max(w * k, t.cols[j])) }; };
   let t: Tab = was ?? bom(), at: At = [Math.min(1, t.rows.length - 1), 0], to: At = at, dragging = false;
-  const undo: Tab[] = [];
-  const env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
+  const edit = was ? sel!.id : undefined;
+  /** Các lần thêm, xóa hàng cột đã làm: ops ứng với t, next đang gộp cho lần đổi sắp ghi. */
+  let ops: readonly Resized[] = [], next = ops;
+  const undo: { t: Tab; ops: readonly Resized[] }[] = [];
+  const size = (x: Tab, row: boolean, at: number, n: number) => { const y = resize(x, row, at, n, edit); if (y !== x) next = [...next, { row, at, n }]; return y; };
+  const env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), asks = el('div', { className: 'table-ask', hidden: true }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
   const box = (i: number, j: number) => grid.querySelector<HTMLTextAreaElement>(`[data-at="${i},${j}"]`);
   const range = () => whole(t, at, to), each = (f: (c: Cell, i: number, j: number) => Cell): Tab => { const [a, b] = range(), cov = covers(t); return { ...t, cells: t.cells.map((r, i) => r.map((c, j) => (i < a[0] || i > b[0] || j < a[1] || j > b[1] || cov.has(`${i},${j}`) ? c : f(c, i, j)))) }; };
-  const set = (n: Tab, move?: At) => { if (n === t) return; undo.push(t); if (undo.length > 100) undo.shift(); t = calcTab(n, env); at = to = clampAt(move ?? at); draw(); };
+  const keep = () => { undo.push({ t, ops }); if (undo.length > 100) undo.shift(); }, calc = (n: Tab) => calcTab(n, env, false, edit);
+  const say = (s: string, bad = false) => { msg.textContent = s; msg.classList.toggle('warn', bad); };
+  /** Báo công thức trỏ vòng tròn, kể cả qua bảng khác. */
+  let round = false;
+  const loops = () => { const r = t.cells.some(l => l.some(c => c.fld)) ? circleIn(t, env, edit) : null; if (r) say(tr`Công thức trỏ vòng tròn: ${r.join(' → ')}.` + (r.some(x => x.endsWith('*')) ? tr(' Dấu * là ô của bảng khác.') : ''), true); else if (round) say(''); round = !!r; };
+  const set = (n: Tab, move?: At) => { if (n === t) return; keep(); ops = next; t = calc(n); loops(); at = to = clampAt(move ?? at); draw(); };
   const clampAt = ([i, j]: At): At => { const p: At = [Math.max(0, Math.min(t.rows.length - 1, i)), Math.max(0, Math.min(t.cols.length - 1, j))]; return covers(t).get(p.join()) ?? p; };
   const focus = (p: At) => { at = to = clampAt(p); box(...at)?.focus(); mark(); };
   const shown = (c: Cell) => { const f = fldOf(c); return f ? toFormula(f.t) ?? c.s : c.s; };
   /** Ghi chữ đang gõ vào ô. */
-  const store = (i: number, j: number) => { const b = box(i, j); if (!b) return; const v = b.value, c = t.cells[i][j], n = typed(c, v.replace(/[ \t]+$/gm, '')); if (n !== c) { undo.push(t); t = calcTab(setCellFull(i, j, n), env); return true; } };
+  const store = (i: number, j: number) => { const b = box(i, j); if (!b) return; const v = b.value, c = t.cells[i][j], n = typed(c, v.replace(/[ \t]+$/gm, '')); if (n !== c) { keep(); t = calc(setCellFull(i, j, n)); loops(); return true; } };
   /** Ghi chữ còn đang gõ dở trước khi làm việc khác. */
   const flush = () => grid.querySelectorAll<HTMLTextAreaElement>('textarea[data-v]').forEach(b => { delete b.dataset.v; const [i, j] = b.dataset.at!.split(',').map(Number); if (store(i, j)) refresh(); });
   const setCellFull = (i: number, j: number, c: Cell): Tab => ({ ...t, cells: t.cells.map((r, a) => (a === i ? r.map((x, b) => (b === j ? c : x)) : r)) });
-  const paint = (b: HTMLTextAreaElement, i: number, j: number) => { const L = lookOf(t, i, j), c = t.cells[i][j]; b.style.cssText = `text-align:${['left', 'center', 'right'][(L.al - 1) % 3]};${L.bg !== null && L.bg !== 0 ? `background:${cssColor(L.bg)};` : ''}${L.color && L.color !== 256 ? `color:${cssColor(L.color)};` : L.bg ? `color:${bright(L.bg) ? '#111' : '#eee'};` : ''}`; b.title = c.blk ? tr`Khối ${c.blk.def.name}` : fldOf(c) ? toFormula(c.fld!.t) ?? c.fld!.t : ''; b.classList.toggle('fld', !!fldOf(c)); };
+  const paint = (b: HTMLTextAreaElement, i: number, j: number) => { const L = lookOf(t, i, j), c = t.cells[i][j]; b.style.cssText = `text-align:${['left', 'center', 'right'][(L.al - 1) % 3]};${L.bg !== null && L.bg !== 0 ? `background:${cssColor(L.bg)};` : ''}${L.color && L.color !== 256 ? `color:${cssColor(L.color)};` : L.bg ? `color:${bright(L.bg) ? '#111' : '#eee'};` : ''}`; b.title = c.blk ? tr`Khối ${c.blk.def.name}` : fldOf(c) ? toFormula(c.fld!.t) ?? c.fld!.t : ''; const f = fldOf(c), v = f && pieces(f.t).length > 1 ? seenOf(f) : undefined; b.classList.toggle('fld', !!f && cfg.fieldBack && !v?.length);
+    // Chữ thường xen trường: chỉ tô phần của trường, bằng một lớp chữ trong suốt nằm dưới ô gõ
+    b.parentElement?.querySelector('.back')?.remove(); if (f && v?.length && cfg.fieldBack && b.parentElement) { let k = 0; b.parentElement.prepend(el('div', { className: 'back', ariaHidden: 'true' }, ...pieces(f.t).map(p => (p.code ? el('mark', {}, v[k++] ?? '') : p.s)))); (b.parentElement.firstElementChild as HTMLElement).style.textAlign = b.style.textAlign; }
+  };
+  // ----- Bấm ô để lấy địa chỉ
+  /** Địa chỉ vừa chèn bằng cách bấm ô: bấm tiếp thì thay nó. */
+  let ins: { b: HTMLTextAreaElement; s: number; e: number; from: At } | null = null, pointing = false, caret: { k: string; pos: number } | null = null;
+  const OPEN = /[=(+\-*/^,;:]\s*$/, still = (b: HTMLTextAreaElement) => (ins?.b === b && b.selectionStart === ins.e && b.selectionEnd === ins.e ? ins : null);
+  /** Đang gõ công thức và con trỏ ở chỗ cần một ô. */
+  const wants = (b: HTMLTextAreaElement) => /^\s*=/.test(b.value) && (!!still(b) || OPEN.test(b.value.slice(0, b.selectionStart)));
+  const touched = (b: HTMLTextAreaElement) => { b.rows = b.value.split('\n').length; b.dataset.v = '1'; };
+  const lit = (a?: At, b = a) => grid.querySelectorAll<HTMLElement>('td').forEach(d => { const [i, j] = d.dataset.cell!.split(',').map(Number); d.classList.toggle('ref', !!a && !!b && i >= Math.min(a[0], b[0]) && i <= Math.max(a[0], b[0]) && j >= Math.min(a[1], b[1]) && j <= Math.max(a[1], b[1])); });
+  const point = (b: HTMLTextAreaElement, a: At, to = a) => { const o = still(b), s = o?.s ?? b.selectionStart, x = refText(a, to); b.setRangeText(x, s, o?.e ?? b.selectionEnd, 'end'); ins = { b, s, e: s + x.length, from: a }; touched(b); lit(a, to); };
+  /** Đang chờ bấm ô cho hàm fn (rỗng: chỉ lấy một ô) đặt vào ô p. */
+  let mode: { fn: string; p: At; pos?: number; first?: At } | null = null;
+  const ask = () => { const m = mode; asks.hidden = !m; if (!m) return; const above = m.fn && runAbove(m.p);
+    asks.replaceChildren(el('span', {}, !m.fn ? tr('Bấm ô cần lấy trong bảng.') : m.first ? tr('Bấm ô ở góc đối diện.') : tr('Bấm ô ở góc thứ nhất của vùng, hoặc kéo qua cả vùng.')), el('button', { type: 'button', onclick: () => onDrawing() }, tr('Chọn trên bản vẽ...')), ...(above ? [el('button', { type: 'button', onclick: () => finish(refText(...above)) }, tr`Dãy phía trên (${refText(...above)})`)] : []), el('button', { type: 'button', onclick: () => finish(null) }, tr('Thôi'))); };
+  const begin = (fn: string) => { mode = { fn, p: at, pos: caret?.k === at.join() ? caret.pos : undefined }; ask(); };
+  const finish = (r: string | null) => {
+    const m = mode; mode = null; ask(); lit(); if (!m) return; focus(m.p); const b = box(...at); if (!b) return; const pos = Math.min(m.pos ?? b.value.length, b.value.length); b.setSelectionRange(pos, pos); if (!r) return;
+    const x = m.fn ? `${m.fn}(${r})` : r;
+    if (/^\s*=/.test(b.value) && OPEN.test(b.value.slice(0, pos))) { b.setRangeText(x, pos, pos, 'end'); touched(b); } else { set(setCellFull(at[0], at[1], typed(t.cells[at[0]][at[1]], `=${x}`)), at); box(...at)?.focus(); }
+  };
+  const stale = (id: number) => (id === edit && ops.length ? tr('Bảng này vừa thêm hoặc xóa hàng, cột nên hình trên bản vẽ đã cũ: hãy bấm ô ngay trong hộp thoại.') : undefined);
+  const onDrawing = () => { const m = mode; if (m) pickRef(h, [d], !!m.fn, edit, r => { mode = m; finish(r); }, stale); };
+  /** Bấm hoặc kéo tới ô q khi đang chờ. */
+  const hit = (q: At) => { const m = mode!; if (!m.fn) finish(refText(q)); else if (m.first) finish(refText(m.first, q)); else { m.first = q; pointing = true; lit(q); ask(); } };
   /** Hiện lại mọi ô không đang gõ, sau khi công thức được tính. */
   const refresh = () => { grid.querySelectorAll<HTMLTextAreaElement>('textarea').forEach(b => { if (b === document.activeElement) return; const [i, j] = b.dataset.at!.split(',').map(Number); b.value = t.cells[i][j].blk ? `[${t.cells[i][j].blk!.def.name}]` : t.cells[i][j].s; paint(b, i, j); }); };
   function mark() {
@@ -51,32 +87,36 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
       el('tbody', {}, ...t.rows.map((_, i) => el('tr', { className: kindOf(t, i) }, el('th', {}, String(i + 1)), ...t.cells[i].map((c, j) => {
         if (cov.has(`${i},${j}`)) return null;
         const b = el('textarea', { value: c.blk ? `[${c.blk.def.name}]` : c.s, rows: c.s.split('\n').length, spellcheck: false, readOnly: !!c.blk, ariaLabel: tr`Ô ${colName(j)}${i + 1}`,
-          oninput: () => { b.rows = b.value.split('\n').length; b.dataset.v = '1'; },
+          oninput: () => { ins = null; lit(); b.parentElement?.querySelector('.back')?.remove(); b.rows = b.value.split('\n').length; b.dataset.v = '1'; },
           onfocus: () => { if (!c.blk) b.value = shown(t.cells[i][j]); },
-          onblur: () => { flush(); if (b.isConnected) { b.value = t.cells[i][j].blk ? b.value : t.cells[i][j].s; } },
+          onblur: () => { caret = /^\s*=/.test(b.value) ? { k: `${i},${j}`, pos: b.selectionStart } : null; if (!mode) lit(); ins = null; flush(); if (b.isConnected) { b.value = t.cells[i][j].blk ? b.value : t.cells[i][j].s; paint(b, i, j); } },
           onkeydown: e => {
+            if (e.key === 'Escape' && !mode && b.dataset.v) { e.preventDefault(); skip = true; setTimeout(() => { skip = false; }); delete b.dataset.v; b.value = shown(t.cells[i][j]); ins = null; lit(); paint(b, i, j); return; }
             const go = (p: At) => { e.preventDefault(); b.blur(); focus(p); };
-            if (e.key === 'Enter' && !e.altKey && !e.shiftKey) { if (i + (t.cells[i][j].span?.[0] ?? 1) >= t.rows.length && t.rows.length < MAX.r) { e.preventDefault(); b.blur(); set(resize(t, true, t.rows.length, 1)); focus([t.rows.length - 1, j]); } else go([i + (t.cells[i][j].span?.[0] ?? 1), j]); }
+            if (e.key === 'Enter' && !e.altKey && !e.shiftKey) { if (i + (t.cells[i][j].span?.[0] ?? 1) >= t.rows.length && t.rows.length < MAX.r) { e.preventDefault(); b.blur(); set(size(t, true, t.rows.length, 1)); focus([t.rows.length - 1, j]); } else go([i + (t.cells[i][j].span?.[0] ?? 1), j]); }
             else if (e.key === 'Enter' && e.altKey) { e.preventDefault(); b.setRangeText('\n', b.selectionStart, b.selectionEnd, 'end'); b.dispatchEvent(new Event('input')); }
             else if (e.key === 'ArrowDown' && b.selectionEnd === b.value.length) go([i + (t.cells[i][j].span?.[0] ?? 1), j]); else if (e.key === 'ArrowUp' && !b.selectionStart) go([i - 1, j]);
             else if (e.key === 'Delete' && at.join() !== to.join()) { e.preventDefault(); set(each(c => { const { fld, mt, num, blk, ...o } = c; return { ...o, s: '' }; }), at); }
-            else if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !b.dataset.v && undo.length) { e.preventDefault(); t = undo.pop()!; at = to = clampAt(at); draw(); focus(at); }
+            else if (e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !b.dataset.v && undo.length) { e.preventDefault(); ({ t, ops } = undo.pop()!); next = ops; loops(); at = to = clampAt(at); draw(); focus(at); }
           },
           onpaste: e => {
             const s = e.clipboardData?.getData('text/plain') ?? '';
             if (!/\t/.test(s) && !/\n./.test(s.trim())) return;
             e.preventDefault(); delete b.dataset.v;
             const rows = tsv(s); let n = t; const R = Math.min(MAX.r, i + rows.length), C = Math.min(MAX.c, j + Math.max(...rows.map(x => x.length)));
-            if (R > n.rows.length) n = resize(n, true, n.rows.length, R - n.rows.length); if (C > n.cols.length) n = resize(n, false, n.cols.length, C - n.cols.length);
+            if (R > n.rows.length) n = size(n, true, n.rows.length, R - n.rows.length); if (C > n.cols.length) n = size(n, false, n.cols.length, C - n.cols.length);
             const hid = covers(n);
             n = { ...n, cells: n.cells.map((r, a) => r.map((c, q) => { const v = rows[a - i]?.[q - j]; return v === undefined || hid.has(`${a},${q}`) ? c : typed(c, v); })) };
-            set(n, [i, j]); focus([i, j]); msg.textContent = tr`Đã dán ${rows.length} hàng.`;
+            set(n, [i, j]); focus([i, j]); if (!round) say(tr`Đã dán ${rows.length} hàng.`);
           } });
-        b.dataset.at = `${i},${j}`; paint(b, i, j);
+        b.dataset.at = `${i},${j}`;
         const d = el('td', { colSpan: c.span?.[1] ?? 1, rowSpan: c.span?.[0] ?? 1,
-          onmousedown: e => { if (e.button) return; flush(); if (e.shiftKey) { e.preventDefault(); to = [i, j]; mark(); return; } at = to = [i, j]; dragging = true; mark(); },
-          onmouseenter: e => { if (dragging && e.buttons & 1) { if (to.join() !== `${i},${j}`) { to = [i, j]; getSelection()?.removeAllRanges(); mark(); } } } }, b);
-        d.dataset.cell = `${i},${j}`; return d;
+          onmousedown: e => {
+            if (e.button) return; if (mode) { e.preventDefault(); hit([i, j]); return; }
+            const w = document.activeElement; if (w instanceof HTMLTextAreaElement && w !== b && grid.contains(w) && wants(w)) { e.preventDefault(); if (e.shiftKey && still(w)) point(w, ins!.from, [i, j]); else { point(w, [i, j]); pointing = true; } return; }
+            flush(); if (e.shiftKey) { e.preventDefault(); to = [i, j]; mark(); return; } at = to = [i, j]; dragging = true; mark(); },
+          onmouseenter: e => { if (mode?.first) { lit(mode.first, [i, j]); return; } if (pointing && ins && e.buttons & 1) { point(ins.b, ins.from, [i, j]); return; } if (dragging && e.buttons & 1) { if (to.join() !== `${i},${j}`) { to = [i, j]; getSelection()?.removeAllRanges(); mark(); } } } }, b);
+        d.dataset.cell = `${i},${j}`; d.onmouseup = () => { const m = mode?.first; if (m && pointing && m.join() !== `${i},${j}`) finish(refText(m, [i, j])); }; paint(b, i, j); return d;
       })))));
     mark();
   }
@@ -84,14 +124,16 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
   const menu = (l: string, opts: [string, string][], f: (v: string) => void) => { const s = select(l, [['', l], ...opts], '', v => { s.value = ''; if (v) { flush(); f(v); box(...at)?.focus(); } }); return s; };
   const mergeBy = (v: string) => { const [a, b] = range(); let n = t; if (v === 'all') n = merge(t, a, b); else if (v === 'row') for (let i = a[0]; i <= b[0]; i++) n = merge(n, [i, a[1]], [i, b[1]]); else if (v === 'col') for (let j = a[1]; j <= b[1]; j++) n = merge(n, [a[0], j], [b[0], j]); else n = unmerge(t, a, b); set(n, a); };
   const border = (v: string) => { const [a, b] = range(), e: Edge = v === 'none' ? { off: true } : {}; set({ ...t, cells: t.cells.map((r, i) => r.map((c, j) => { if (i < a[0] || i > b[0] || j < a[1] || j > b[1]) return c; const nr = c.span?.[0] ?? 1, nc = c.span?.[1] ?? 1, out: Record<Side, boolean> = { t: i === a[0], l: j === a[1], b: i + nr - 1 >= b[0], r: j + nc - 1 >= b[1] }, bd = { ...c.bd }; for (const s of ['t', 'r', 'b', 'l'] as Side[]) if (v === 'all' || v === 'none' || (v === 'out' && out[s]) || (v === 'in' && !out[s])) bd[s] = { ...e }; return { ...c, bd }; })) }); };
-  /** Công thức trên vùng: vùng nhiều ô thì đặt vào ô ngay dưới hoặc bên phải, một ô thì lấy dãy số liền phía trên. */
+  /** Công thức trên vùng: đang chọn nhiều ô thì đặt vào ô ngay dưới hoặc bên phải, chọn một ô thì hỏi vùng. */
   const quick = (fn: string) => {
-    const [a, b] = range(); let p: At = a, r: [At, At];
-    if (a.join() !== b.join()) { r = [a, b]; p = a[0] < b[0] || a[1] === b[1] ? [b[0] + 1, a[1]] : [a[0], b[1] + 1]; if (p[0] >= t.rows.length) t = resize(t, true, t.rows.length, 1); if (p[1] >= t.cols.length) t = resize(t, false, t.cols.length, 1); p = clampAt(p); }
-    else { let i = a[0] - 1; while (i >= 0 && kindOf(t, i) === 'data') i--; if (i + 1 >= a[0]) { msg.textContent = tr('Hãy chọn các ô cần tính, hoặc đứng ở ô dưới dãy số.'); return; } r = [[i + 1, a[1]], [a[0] - 1, a[1]]]; }
-    const ref = (q: At) => colName(q[1]) + (q[0] + 1); set(setCellFull(p[0], p[1], typed(t.cells[p[0]][p[1]], `=${fn}(${ref(r[0])}:${ref(r[1])})`)), p);
+    const [a, b] = range(), c = t.cells[a[0]][a[1]].span; if (a.join() === b.join() || (c && a[0] + c[0] - 1 === b[0] && a[1] + c[1] - 1 === b[1])) { begin(fn); return; }
+    let p: At = a[0] < b[0] || a[1] === b[1] ? [b[0] + 1, a[1]] : [a[0], b[1] + 1], n = t; if (p[0] >= n.rows.length) n = size(n, true, n.rows.length, 1); if (p[1] >= n.cols.length) n = size(n, false, n.cols.length, 1); p = covers(n).get(p.join()) ?? p;
+    set({ ...n, cells: n.cells.map((r, i) => (i === p[0] ? r.map((x, j) => (j === p[1] ? typed(x, `=${fn}(${refText(a, b)})`) : x)) : r)) }, p);
   };
-  const addField = () => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: { ...env, cell: (i, j) => { const x = t.cells[i]?.[j]; return x ? { n: read(x.s) || null, s: x.s } : null; } }, host: d, cell: true }, (f, v) => { const { num, mt, blk, ...o } = c; set(setCellFull(p[0], p[1], { ...o, s: v, fld: { t: f, v } }), p); }); };
+  /** Dãy ô dữ liệu liền phía trên ô p. */
+  function runAbove(p: At): [At, At] | null { let i = p[0] - 1; while (i >= 0 && kindOf(t, i) === 'data') i--; return i + 1 >= p[0] ? null : [[i + 1, p[1]], [p[0] - 1, p[1]]]; }
+  const formulaBy = (v: string) => { if (v === 'cell') begin(''); else if (v === 'obj') addField('object'); else if (v === 'eq') { focus(at); const b = box(...at); if (b && !/^\s*=/.test(b.value)) { b.value = '='; touched(b); } if (b) { b.setSelectionRange(b.value.length, b.value.length); say(tr('Gõ công thức; bấm một ô để chèn địa chỉ của nó, kéo để chèn cả vùng.')); } } else quick(v); };
+  const addField = (cat?: 'object') => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: seenEnv(env)(t), host: d, cell: true, cat, own: edit, bad: stale }, (f, v) => { const { num, mt, blk, ...o } = c; set(setCellFull(p[0], p[1], { ...o, s: v, fld: { t: f, v } }), p); }); };
   function format() {
     const L = lookOf(t, at[0], at[1]), c = t.cells[at[0]][at[1]];
     const hi = el('input', { value: n4(L.h), className: 'num', title: tr('Chiều cao chữ'), ariaLabel: tr('Chiều cao chữ'), onchange: () => { const v = read(hi.value); if (v > 0) set(each(c => ({ ...c, h: v }))); else hi.value = n4(L.h); } });
@@ -104,20 +146,21 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number) => void) {
   const styles = () => { const l = stylesIn(doc); return l.some(s => s.name === t.style.name) ? l : [t.style, ...l]; };
   const pickStyle = el('select', { ariaLabel: tr('Kiểu bảng'), onchange: () => { const s = styles().find(s => s.name === pickStyle.value); if (s) set({ ...t, style: s }); } });
   const listStyles = () => { pickStyle.replaceChildren(...styles().map(s => el('option', { value: s.name }, s.name))); pickStyle.value = t.style.name; };
-  tools.append(menu(tr('Hàng'), [['up', tr('Chèn hàng phía trên')], ['down', tr('Chèn hàng phía dưới')], ['del', tr('Xóa hàng')]], v => { const [a, b] = range(), n = b[0] - a[0] + 1; if (v === 'del') set(resize(t, true, a[0], -n), a); else if (t.rows.length + n <= MAX.r) set(resize(t, true, v === 'up' ? a[0] : b[0] + 1, n), v === 'up' ? a : [b[0] + 1, a[1]]); }),
-    menu(tr('Cột'), [['left', tr('Chèn cột bên trái')], ['right', tr('Chèn cột bên phải')], ['del', tr('Xóa cột')]], v => { const [a, b] = range(), n = b[1] - a[1] + 1; if (v === 'del') set(resize(t, false, a[1], -n), a); else if (t.cols.length + n <= MAX.c) set(resize(t, false, v === 'left' ? a[1] : b[1] + 1, n), v === 'left' ? a : [a[0], b[1] + 1]); }),
+  tools.append(menu(tr('Hàng'), [['up', tr('Chèn hàng phía trên')], ['down', tr('Chèn hàng phía dưới')], ['del', tr('Xóa hàng')]], v => { const [a, b] = range(), n = b[0] - a[0] + 1; if (v === 'del') set(size(t, true, a[0], -n), a); else if (t.rows.length + n <= MAX.r) set(size(t, true, v === 'up' ? a[0] : b[0] + 1, n), v === 'up' ? a : [b[0] + 1, a[1]]); }),
+    menu(tr('Cột'), [['left', tr('Chèn cột bên trái')], ['right', tr('Chèn cột bên phải')], ['del', tr('Xóa cột')]], v => { const [a, b] = range(), n = b[1] - a[1] + 1; if (v === 'del') set(size(t, false, a[1], -n), a); else if (t.cols.length + n <= MAX.c) set(size(t, false, v === 'left' ? a[1] : b[1] + 1, n), v === 'left' ? a : [a[0], b[1] + 1]); }),
     menu(tr('Gộp ô'), [['all', tr('Gộp tất cả')], ['row', tr('Gộp theo hàng')], ['col', tr('Gộp theo cột')], ['un', tr('Bỏ gộp')]], mergeBy), menu(tr('Đường viền'), [['all', tr('Mọi đường')], ['out', tr('Viền ngoài')], ['in', tr('Đường trong')], ['none', tr('Không kẻ')]], border),
-    menu(tr('Công thức'), [['Sum', tr('Tổng')], ['Average', tr('Trung bình')], ['Count', tr('Đếm')]], quick), btn(tr('Trường...'), addField));
-  const edit = was ? sel!.id : undefined;
+    menu(tr('Công thức'), [['Sum', tr('Tổng')], ['Average', tr('Trung bình')], ['Count', tr('Đếm')], ['cell', tr('Ô...')], ['eq', tr('Biểu thức')], ['obj', tr('Diện tích, chiều dài đối tượng...')]], formulaBy), btn(tr('Lấy ô trên bản vẽ...'), () => { begin(''); onDrawing(); }, tr('Bấm một ô của bảng này hoặc bảng khác để chèn địa chỉ vào công thức')), btn(tr('Trường...'), () => addField()));
   const d = el('dialog', { className: 'table' }, el('h2', {}, was ? tr('Sửa bảng') : tr('Bảng')),
     el('div', { className: 'table-top' }, el('label', {}, tr('Kiểu bảng'), pickStyle), el('button', { type: 'button', onclick: () => tableStyleDialog(h, () => { const s = stylesIn(doc).find(s => s.name === t.style.name); listStyles(); if (s) set({ ...t, style: s }); }) }, tr('Sửa kiểu...')),
       ...(was ? [] : [btn(tr('Bảng trống'), () => { const s = doc.tabStyles.find(s => s.name === doc.tabStyle) ?? doc.tabStyles[0]; set(blank(s, 5, 4, 25 * k), [0, 0]); listStyles(); })])),
-    tools, tools2, el('div', { className: 'grid' }, grid), el('p', { className: 'hint' }, tr('Kéo chuột hoặc Shift+bấm để chọn nhiều ô. Gõ = để viết công thức, ví dụ =Sum(C3:C5)*2. Alt+Enter xuống dòng. Dán được vùng ô chép từ Excel.')), msg,
-    el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), el('button', { type: 'button', className: 'main', onclick: () => { flush(); d.close(); run(t, edit); } }, was ? tr('Cập nhật') : tr('Chọn vị trí...'))));
-  const up = () => { dragging = false; }; addEventListener('mouseup', up);
-  d.onclose = () => { d.remove(); removeEventListener('mouseup', up); };
+    tools, tools2, asks, el('div', { className: 'grid' }, grid), el('p', { className: 'hint' }, tr('Kéo chuột hoặc Shift+bấm để chọn nhiều ô. Gõ = để viết công thức, ví dụ =Sum(C3:C5)*2, rồi bấm ô khác để chèn địa chỉ. Alt+Enter xuống dòng. Dán được vùng ô chép từ Excel.')), msg,
+    el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), el('button', { type: 'button', className: 'main', onclick: () => { flush(); d.close(); run(t, edit, ops); } }, was ? tr('Cập nhật') : tr('Chọn vị trí...'))));
+  let skip = false;
+  d.oncancel = e => { if (mode || skip) { e.preventDefault(); if (mode) finish(null); } };
+  const up = () => { dragging = pointing = false; }; addEventListener('mouseup', up);
+  d.onclose = () => { if (d.open) return; d.remove(); removeEventListener('mouseup', up); }; // sự kiện của lần tạm cất có thể tới sau khi đã mở lại
   if (sel && isTab(sel as Shape) && Math.abs(Math.abs(sel.sx) - 1) > 1e-9) msg.textContent = tr`Bảng đang được phóng ${n4(Math.abs(sel.sx))} lần; kích thước trong hộp thoại là trước khi phóng.`;
-  document.body.append(d); listStyles(); draw(); d.showModal(); focus(at);
+  document.body.append(d); listStyles(); draw(); d.showModal(); focus(was && spot ? spot : at); if (was && spot) box(...at)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Kiểu bảng (TABLESTYLE): chung, và riêng cho hàng dữ liệu, tiêu đề bảng, đầu cột. */

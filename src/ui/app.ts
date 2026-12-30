@@ -14,9 +14,11 @@ import { active as modes, glyph, osnap, osnapDialog, osnapMenu, saveOsnap } from
 import { SNAP_NAMES, Snap, SnapMode, Tracker, findSnap, fromOsmode, toOsmode } from '../core/snap';
 import { Grip, boundsOf, grips } from '../core/ops';
 import { nested } from '../core/ask';
+import { RefEdit, refcloseCmd, refeditCmd, refsetCmd, whyNot } from '../core/refedit';
 import { Clip, PasteMode, extract, generated, makeClip, openBlock, pack, pasteCmd, saveBlock, unpack } from '../core/clip';
 import { BlockDef } from '../core/blocks';
 import { askPt, isPt, select } from '../core/ask';
+import { cellUnder } from '../core/tabpick';
 import { type Tab as TableTab, isTab, tableCmd, tableOf, withTab } from '../core/table';
 import { tolCmd } from '../core/tol';
 import { layerManager } from './layers';
@@ -97,8 +99,11 @@ const blankName = () => tr`Bản vẽ ${++serial}.${hasDesktop ? cfg.saveAs : 'd
 let file: FileRef = { name: blankName() };
 let clip: { key: string; clip: Clip } | null = null;
 /** Bản vẽ chính trong lúc đang sửa một khối; h.doc khi đó là hình của khối. */
-interface Host { doc: Doc; name: string; view: ReturnType<View['save']> }
+interface Host { doc: Doc; name: string; view: ReturnType<View['save']>; /** Đang sửa ngay tại chỗ chèn (REFEDIT), không phải trong khung riêng. */ ref?: RefEdit }
 let host: Host | null = null;
+const setHost = (x: Host | null) => { host = x; h.ref = x?.ref ?? null; };
+/** Bản vẽ chính hiện mờ phía dưới khối đang sửa tại chỗ. */
+const behind = () => host?.ref?.back;
 
 // ---------- Vẽ lại ----------
 let baseDirty = true, queued = false;
@@ -121,7 +126,9 @@ function paintBase(r: number) {
   }
   moving = false;
   const t = performance.now(); bc.setTransform(r, 0, 0, r, 0, 0);
-  const n = view.render(bc, h.doc, set);
+  const under = behind(); let n = 0;
+  if (under) { n = view.render(bc, under, set); bc.setTransform(r, 0, 0, r, 0, 0); bc.setLineDash([]); bc.globalAlpha = 0.62; bc.fillStyle = view.theme.bg; bc.fillRect(0, 0, view.w, view.h); bc.globalAlpha = 1; }
+  n += view.render(bc, h.doc, under ? { ...set, bare: true } : set);
   if (n < 8000 && performance.now() - t < 16) { shot = null; return; }
   if (still.width !== base.width || still.height !== base.height) { still.width = base.width; still.height = base.height; }
   sc.drawImage(base, 0, 0); shot = { doc: h.doc, version: h.doc.version, ...view.spot };
@@ -130,7 +137,7 @@ function draw(all = false) { baseDirty ||= all; if (!queued) { queued = true; re
 /** Phần đang chọn có lớp riêng: rê chuột không phải vẽ lại. */
 let chosen: Entity[] = [], chosenOf = { sel: h.sel, n: -1, doc: h.doc, v: -1 }, markKey = '';
 function paintMark(r: number, all: boolean) {
-  if (chosenOf.sel !== h.sel || chosenOf.n !== h.sel.size || chosenOf.doc !== h.doc || chosenOf.v !== h.doc.version) { chosen = [...h.sel].map(i => h.doc.get(i)!).filter(Boolean); chosenOf = { sel: h.sel, n: h.sel.size, doc: h.doc, v: h.doc.version }; all = true; }
+  const from = h.pool; if (chosenOf.sel !== h.sel || chosenOf.n !== h.sel.size || chosenOf.doc !== from || chosenOf.v !== from.version) { chosen = [...h.sel].map(i => from.get(i)!).filter(Boolean); chosenOf = { sel: h.sel, n: h.sel.size, doc: from, v: from.version }; all = true; }
   const key = `${!h.active}${View.editing}`; if (!all && key === markKey) return;
   markKey = key; mc.setTransform(r, 0, 0, r, 0, 0); mc.clearRect(0, 0, view.w, view.h);
   if (chosen.length) view.highlight(mc, View.editing === undefined ? chosen : chosen.filter(e => e.id !== View.editing), view.theme.sel, 2, [], h.doc);
@@ -165,12 +172,13 @@ function paint() {
   } else if (req?.kind === 'pick') {
     const e = under();
     if (e) { if (req.preview) view.highlight(oc, req.preview(e.id, view.toW(m), shift), view.theme.cut, 3); else view.highlight(oc, [req.deep ? nested(h, e, view.toW(m)) : e], view.theme.sel, 2); }
-  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.doc.get(i)!), view.theme.hover, 2); }
-  if (peek !== null) { const e = h.doc.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.doc.get(i)!), view.theme.acc, 3); }
+  } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.hover, 2); }
+  if (peek !== null) { const e = h.pool.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.acc, 3); }
   if (boxFrom) { const a = view.toS(boxFrom); selBox(a, m, m.x < a.x); }
   if (req?.kind === 'point' && (tracker.ends.length || tracker.points.length)) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of [...tracker.ends, ...tracker.points.map(p => ({ p }))]) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
   if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); oc.beginPath(); for (const g of snap.guides) view.trace(oc, g); oc.stroke(); oc.setLineDash([]); }
   if (snap) marker(snap);
+  if (req?.kind === 'point' && req.tag) { const t = req.tag(h.cursor); if (t) { const w = measure(t); label(t, Math.min(m.x + 16, view.w - w - 14), Math.max(20, m.y - 12)); } }
   // Dấu thập luôn theo chuột; điểm sẽ lấy chỉ thể hiện bằng ký hiệu bắt và hình xem trước. Riêng bắt lưới thì nhảy theo mắt lưới như AutoCAD.
   const at = onGrid ? view.toS(onGrid) : m, look = lookOf(h), tol = cfg.pickbox / view.scale;
   if (pan) look.badge = 'hand';
@@ -181,12 +189,12 @@ function paint() {
   hud(at);
 }
 /** Đối tượng đang được chọn bằng Shift+dấu cách tại con trỏ. */
-function cycled(p = mouse): Entity | undefined { return cyc && cyc.doc === h.doc && cyc.v === h.doc.version && dist(p, cyc.at) <= 3 ? h.doc.get(cyc.ids[cyc.i]) : undefined; }
+function cycled(p = mouse): Entity | undefined { return cyc && cyc.doc === h.pool && cyc.v === h.pool.version && dist(p, cyc.at) <= 3 ? h.pool.get(cyc.ids[cyc.i]) : undefined; }
 const under = () => cycled() ?? h.hit(view.toW(mouse), cfg.pickbox / view.scale);
 /** Chuyển sang đối tượng kế tiếp nằm dưới con trỏ. */
 function cycle(): boolean {
   if (cycled()) cyc!.i = (cyc!.i + 1) % cyc!.ids.length;
-  else { const es = h.hits(view.toW(mouse), cfg.pickbox / view.scale); if (!es.length) return false; cyc = { at: mouse, ids: es.map(e => e.id), i: es.length > 1 ? 1 : 0, doc: h.doc, v: h.doc.version }; }
+  else { const es = h.hits(view.toW(mouse), cfg.pickbox / view.scale); if (!es.length) return false; cyc = { at: mouse, ids: es.map(e => e.id), i: es.length > 1 ? 1 : 0, doc: h.pool, v: h.pool.version }; }
   draw(); return true;
 }
 function selBox(a: Pt, b: Pt, crossing: boolean) {
@@ -232,13 +240,15 @@ function snapModes() {
   if (r?.kind !== 'point' || r.noSnap || h.snapOnce === 'none') return null;
   return h.snapOnce ? new Set([h.snapOnce]) : set.osnap ? modes : null;
 }
+/** Đối tượng quanh b để bắt điểm, kể cả phần nền mờ lúc sửa khối tại chỗ. */
+function around(b: Box, tol: number): Entity[] { const o = behind(), es = h.doc.near(b, tol).filter(e => h.doc.framed(e)); return o ? [...es, ...o.near(b, tol).filter(e => o.framed(e))] : es; }
 function track() {
   const q = view.toW(mouse), r = h.req;
   snap = null; polarHit = null; onGrid = null;
   let p = q;
   if (r !== dynReq) tracker.clear();
   const ms = snapModes();
-  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? h.doc.visible() : h.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).filter(e => h.doc.framed(e)); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
+  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? [...h.doc.visible(), ...(behind()?.visible() ?? [])] : around({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
   if (snap) p = snap.p;
   else if (r?.kind === 'point') {
     const b = r.base, g = cfg.snapStep || view.grid;
@@ -289,7 +299,7 @@ over.addEventListener('pointermove', e => {
     const ms = snapModes();
     const seenPt = !!(inside && ms && set.otrack && snap && !snap.guides && !['near', 'per', 'tan', 'par'].includes(snap.mode) && tracker.mark(snap.p));
     if (seenPt) draw();
-    if (inside && ms && (ms.has('ext') || ms.has('par')) && tracker.acquire(h.doc.near(boxOf([view.toW(mouse)]), osnap.aper / view.scale), view.toW(mouse), osnap.aper / view.scale, ms)) { track(); draw(); }
+    if (inside && ms && (ms.has('ext') || ms.has('par')) && tracker.acquire(around(boxOf([view.toW(mouse)]), osnap.aper / view.scale), view.toW(mouse), osnap.aper / view.scale, ms)) { track(); draw(); }
   }, 200);
 });
 over.addEventListener('pointerleave', () => { if (!downAt && !pan) { inside = false; draw(); } });
@@ -311,7 +321,7 @@ over.addEventListener('pointerdown', e => {
   }
   // Nhả tại chỗ là chọn đối tượng dưới con trỏ; kéo đi thì thành khung quét, dù bắt đầu ngay trên đối tượng
   const x = own ?? h.hit(w, tol), withShift = e.shiftKey; downAt = mouse;
-  if (stack.length > 1) press = () => stackMenu(stack, w, withShift); else if (x) press = () => { if (h.doc.get(x.id)) choose(x, withShift); }; else boxFrom = w;
+  if (stack.length > 1) press = () => stackMenu(stack, w, withShift); else if (x) press = () => { if (h.pool.get(x.id)) choose(x, withShift); }; else boxFrom = w;
   draw();
 });
 function choose(x: Entity, withShift: boolean) {
@@ -321,9 +331,9 @@ function choose(x: Entity, withShift: boolean) {
 }
 /** Danh sách các đối tượng chồng nhau tại chỗ vừa bấm. */
 function stackMenu(es: Entity[], w: Pt, withShift: boolean) {
-  const at = mouse, req = h.req, doc = h.doc, lay = new Map(doc.layers.map(l => [l.name, l.color]));
+  const at = mouse, req = h.req, doc = h.pool, lay = new Map(doc.layers.map(l => [l.name, l.color]));
   onceBox.replaceChildren(el('div', { className: 'once-head' }, tr`Chọn 1 trong ${es.length} đối tượng`), ...es.slice(0, 20).map(e => {
-    const b = el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); if (h.doc !== doc || h.req !== req || !doc.get(e.id)) return; if (req?.kind === 'pick') h.pick(e.id, w, withShift); else choose(e, withShift); } },
+    const b = el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); if (h.pool !== doc || h.req !== req || !doc.get(e.id)) return; if (req?.kind === 'pick') h.pick(e.id, w, withShift); else choose(e, withShift); } },
       el('span', { className: 'it' }, el('span', { className: 'sw', style: `background:${cssColor(e.color === 0 ? 7 : e.color ?? lay.get(e.layer) ?? 7)}` }), e.type === 'insert' ? `${TYPE_NAMES.insert} ${e.def.name}` : TYPE_NAMES[e.type]), el('kbd', {}, e.layer));
     b.onpointerenter = b.onfocus = () => { peek = e.id; draw(); }; b.onpointerleave = b.onblur = () => { if (peek === e.id) { peek = null; draw(); } };
     return b;
@@ -346,7 +356,7 @@ function endBox(withShift: boolean) {
   if (!cfg.pickAdd && !withShift && !remove) h.sel.clear();
   const crossing = mouse.x < view.toS(boxFrom).x, b = boxOf([boxFrom, view.toW(mouse)]);
   boxFrom = downAt = press = null;
-  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.doc.near(b).filter(e => h.doc.isEditable(e) && inWindow(e, b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
+  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.pool.near(b).filter(e => h.pool.isEditable(e) && inWindow(e, b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
   h.selected();
 }
 over.addEventListener('contextmenu', e => {
@@ -358,19 +368,26 @@ over.addEventListener('contextmenu', e => {
   placeMenu(local(e));
 });
 function placeMenu(p: Pt) { onceBox.hidden = false; onceBox.style.left = Math.max(4, Math.min(p.x, view.w - onceBox.offsetWidth - 4)) + 'px'; onceBox.style.top = Math.max(4, Math.min(p.y, view.h - onceBox.offsetHeight - 4)) + 'px'; }
+const isBlock = (e?: Entity) => e?.type === 'insert' && !whyNot(e.def);
 /** Menu chuột phải khi không có lệnh. */
 function quickMenu(p: Pt) {
   const last = h.lastCmd && h.find(h.lastCmd), item = (n: string, l?: string) => { const c = h.find(n)!; return el('button', { type: 'button', onclick: () => go(c) }, l ?? c.label, el('kbd', {}, c.key || c.aliases[0] || '')); };
-  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr'), item('GROUP'), ...([...h.sel].some(i => h.doc.groupsOf(i).length) ? [item('UNGROUP')] : []), ...['ISOLATEOBJECTS', 'HIDEOBJECTS'].map(n => item(n)), el('hr')] : []), ...(h.doc.hidden.size ? [item('UNISOLATEOBJECTS'), el('hr')] : []),
+  onceBox.replaceChildren(...(last ? [item(last.name, tr`Lặp lại: ${last.label.replace('...', '')}`), el('hr')] : []), ...(h.sel.size ? [propRows(h, () => { closeMenus(); refresh(); input.focus(); }), el('hr'), ...['ERASE', 'MOVE', 'COPY', 'ROTATE', 'SCALE', 'MATCHPROP', 'PROPERTIES'].map(n => item(n)), el('hr'), item('GROUP'), ...(!host && h.sel.size === 1 && isBlock(h.doc.get([...h.sel][0])) ? [item('REFEDIT'), item('BEDIT')] : []), ...([...h.sel].some(i => h.doc.groupsOf(i).length) ? [item('UNGROUP')] : []), ...['ISOLATEOBJECTS', 'HIDEOBJECTS'].map(n => item(n)), el('hr')] : []), ...(h.doc.hidden.size ? [item('UNISOLATEOBJECTS'), el('hr')] : []),
     ...['CUTCLIP', 'COPYCLIP', 'COPYBASE', 'PASTECLIP'].map(n => item(n)), el('hr'), ...['ZOOMEXTENTS', 'ZOOM', 'PAN', 'QSELECT'].map(n => item(n)), el('hr'), item('OPTIONS'));
   placeMenu(p);
 }
+/** Ô vừa nháy đúp, để hộp thoại bảng mở đúng chỗ. */
+let tabSpot: [number, number] | undefined;
 over.addEventListener('dblclick', e => {
   clearTimeout(stackAt); closeMenus();
   if (h.active) return;
   const at = local(e), x = h.hit(view.toW(at), cfg.pickbox / view.scale), port = h.doc.port, on = h.doc.tab ? h.doc.portAt(view.sheet.toW(at)) : undefined;
   if (port ? !on : on && (!x || isVp(x))) { boxFrom = downAt = press = null; if (port) h.go(h.doc.tab); else enterVp(h, on!); refresh(); draw(true); return; }
-  if (!x || !cfg.dblEdit) return;
+  if (!cfg.dblEdit) return;
+  // Bấm vào chỗ trống trong ô bảng cũng mở bảng, và mở ngay ô đó
+  const c = !x || isTab(x as Shape) ? cellUnder(h, view.toW(at)) : null, cell = c && (x ? c.e.id === x.id : h.doc.isEditable(c.e)) ? c : null;
+  if (cell) { boxFrom = downAt = press = null; h.sel = new Set([cell.e.id]); tabSpot = cell.at; h.start('TABLE'); tabSpot = undefined; refresh(); draw(true); return; }
+  if (!x) return;
   const go = (n: string) => { h.sel = new Set([x.id]); h.start(n); };
   if (frameOf(x as Shape)) go('KHUNGTEN');
   else if (tableOf(x as Shape)) go('TABLE');
@@ -386,7 +403,7 @@ over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) e
 over.addEventListener('wheel', e => { e.preventDefault(); mouse = local(e); nav(() => view.zoom(mouse, Math.exp((cfg.wheelFlip ? 1 : -1) * e.deltaY * (e.deltaMode ? 0.05 : 0.0016) * (cfg.wheel / 60)))); track(); slide(); }, { passive: false });
 
 function extents() {
-  const l = h.doc.space ? h.doc.layout : undefined, b = boundsOf(h.doc.visible()), s = l && sheetOf(l);
+  const l = h.doc.space ? h.doc.layout : undefined, b = boundsOf([...h.doc.visible(), ...(behind()?.visible() ?? [])]), s = l && sheetOf(l);
   nav(r => view.fit(s ? boxOf([pt(s.x0, s.y0), pt(s.x1, s.y1), ...(b ? [pt(b.x0, b.y0), pt(b.x1, b.y1)] : [])]) : b ?? { x0: 0, y0: 0, x1: 210, y1: 148 }, s ? 0.94 : 0.9, r)); track(); draw(true);
 }
 h.view = { extents, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.port) : view.box), window: (a, b) => { nav(r => view.fit(boxOf([a, b]), 1, r)); draw(true); }, previous: () => { nav(() => view.previous()); draw(true); }, pan: d => { nav(() => { view.remember(); view.ox += d.x * view.scale; view.oy -= d.y * view.scale; }); draw(true); } };
@@ -499,7 +516,7 @@ window.addEventListener('keydown', e => {
 window.addEventListener('keyup', e => { if (e.key === 'Shift') { shift = false; track(); draw(); } });
 
 // ---------- File ----------
-const busy = () => { if (host) h.log(tr`Đang sửa khối "${host.name}". Gõ BC để đóng phần sửa khối trước.`, true); return !!host; };
+const busy = () => { if (host) h.log(host.ref ? tr`Đang sửa khối "${host.name}" tại chỗ. Gõ REFCLOSE để lưu hoặc bỏ trước.` : tr`Đang sửa khối "${host.name}". Gõ BC để đóng phần sửa khối trước.`, true); return !!host; };
 const errText = (e: unknown) => (e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, '');
 /** Hỏi lưu bản vẽ đang hiện nếu có thay đổi; false là người dùng muốn dừng. */
 async function discard(): Promise<boolean> {
@@ -521,7 +538,7 @@ const tabDirty = (t: Tab) => t.doc.dirty || !!t.host?.doc.dirty;
 function showTab(t: Tab) {
   if (t === cur) return;
   stash(); cur = t;
-  h.doc = t.doc; h.sel = t.sel; h.active = t.active; h.show = t.show; h.last = t.last; h.snapOnce = t.snapOnce; file = t.file; host = t.host; view.restore(t.view);
+  h.doc = t.doc; h.sel = t.sel; h.active = t.active; h.show = t.show; h.last = t.last; h.snapOnce = t.snapOnce; file = t.file; setHost(t.host); view.restore(t.view);
   boxFrom = downAt = press = pan = null; locks = [undefined, undefined]; field = 0; input.value = ''; suggest(); closeMenus(); blockBar(); refresh(); draw(true); input.focus();
 }
 const stepTab = (d: number) => showTab(tabs[(tabs.indexOf(cur) + d + tabs.length) % tabs.length]);
@@ -736,6 +753,10 @@ async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup,
   finally { wait(null); }
 }
 async function save(as = false): Promise<boolean> {
+  if (host?.ref) { // file chỉ được ghi khi khối đã lưu hoặc bỏ xong, không bao giờ ghi bản nửa chừng
+    if (h.doc.dirty) { const a = await ask(tr('Đang sửa khối tại chỗ'), tr`Khối "${host.name}" đã sửa nhưng chưa lưu lại. Lưu file thì làm gì với phần đang sửa?`, [['cancel', tr('Quay lại')], ['no', tr('Bỏ thay đổi')], ['yes', tr('Lưu khối')]]); if (a !== 'no' && !(a === 'yes' && storeBlock())) return false; }
+    if (host) leaveBlock();
+  }
   if (host) { if (as) { busy(); return false; } return storeBlock(); }
   try {
     const doc = h.doc, tab = cur, orig = file.orig, sure = async (p: string) => !orig || !samePath(p, orig.path) || (await ask(tr('Ghi đè bản gốc?'), tr`${baseOf(p)} có phần HeronCAD không giữ được. Ghi đè sẽ mất hẳn:\n${orig.lost}`, [['over', tr('Vẫn ghi đè')], ['', tr('Chọn tên khác')]])) === 'over';
@@ -755,7 +776,8 @@ async function autoStep(t: Tab, force = false) {
   a.at = Date.now(); a.ver = v;
   try {
     let d = main;
-    if (t.host) { d = readDxf(writeDxf(main)).doc; saveBlock(d, t.doc, t.host.name); } // kèm phần khối đang sửa dở
+    if (t.host?.ref) { d = main.fork(); t.host.ref.save(d); }
+    else if (t.host) { d = readDxf(writeDxf(main)).doc; saveBlock(d, t.doc, t.host.name); } // kèm phần khối đang sửa dở
     const text = writeDxf(d); a.has = true; await autosave.autoWrite({ tab: t.id, name: t.file.name, text, path: hostOf(main) || undefined });
   } catch (e) { h.log(tr`Không tự lưu được ${t.file.name}: ${errText(e)}`, true); }
 }
@@ -826,25 +848,39 @@ async function paste(mode: PasteMode, name: string) {
 const bar = el('div', { id: 'block-bar', hidden: true });
 stage.append(bar);
 function editBlock(def: BlockDef) {
-  host = { doc: h.doc, name: def.name, view: view.save() }; view.blank();
+  setHost({ doc: h.doc, name: def.name, view: view.save() }); view.blank();
   h.doc = openBlock(h.doc, def); h.sel.clear();
   blockBar(); extents(); refresh();
+}
+/** Sửa ngay tại chỗ: khung nhìn đứng yên, bản vẽ chính mờ đi bên dưới. */
+function editInPlace(ref: RefEdit) {
+  h.cancel(true); setHost({ doc: h.doc, name: ref.def.name, view: view.save(), ref }); view.blank(); h.doc = ref.doc; h.sel.clear();
+  blockBar(); refresh(); draw(true); input.focus(); log(tr`Đang sửa khối "${ref.def.name}" tại chỗ. REFSET thêm hoặc bớt đối tượng, REFCLOSE để lưu hoặc bỏ.`);
+}
+/** Xong phần sửa tại chỗ. */
+async function closeRef(save: boolean) {
+  if (!host?.ref) return;
+  if (save) { if (storeBlock()) leaveBlock(); return; }
+  if (h.doc.dirty && (await ask(tr('Bỏ thay đổi của khối?'), tr`Mọi thay đổi vừa làm trong khối "${host.name}" sẽ mất.`, [['', tr('Quay lại')], ['yes', tr('Bỏ thay đổi')]])) !== 'yes') return;
+  if (host) leaveBlock();
 }
 function blockBar() {
   bar.hidden = !host;
   if (!host) return;
   const n = host.doc.blockCount(host.name);
+  if (host.ref) { bar.replaceChildren(el('span', {}, tr('Sửa tại chỗ khối '), el('b', {}, host.name), n > 1 ? tr` (${n} chỗ đã chèn cùng đổi)` : ''), el('button', { title: tr('Đưa đối tượng bên ngoài vào khối (REFSET)'), onclick: () => { h.cancel(true); h.exec(h.find('REFSET')!, refsetCmd(h, 'A')); refresh(); input.focus(); } }, tr('Thêm vào khối')), el('button', { title: tr('Trả đối tượng của khối ra bản vẽ (REFSET)'), onclick: () => { h.cancel(true); h.exec(h.find('REFSET')!, refsetCmd(h, 'R')); refresh(); input.focus(); } }, tr('Bớt ra')), el('button', { onclick: () => void closeRef(false) }, tr('Bỏ thay đổi')), el('button', { className: 'main', onclick: () => void closeRef(true) }, tr('Lưu khối'))); return; }
   bar.replaceChildren(el('span', {}, tr('Đang sửa khối '), el('b', {}, host.name), n ? tr` (${n} chỗ đã chèn)` : ''), el('button', { onclick: () => h.start('BCLOSE') }, tr('Đóng')), el('button', { className: 'main', onclick: () => { h.cancel(true); if (storeBlock()) leaveBlock(); } }, tr('Lưu và đóng')));
 }
 function storeBlock(): boolean {
   h.cancel(true);
-  const why = saveBlock(host!.doc, h.doc, host!.name);
+  let why: string | null; try { why = host!.ref ? host!.ref.save() : saveBlock(host!.doc, h.doc, host!.name); } catch (e) { why = errText(e); console.error(e); }
   if (why) { h.log(why, true); return false; }
-  h.doc.markSaved(); h.log(tr`Đã cập nhật khối "${host!.name}".`); refresh();
+  h.doc.markSaved(); h.log(tr`Đã cập nhật khối "${host!.name}".`); if (h.doc.groups.length) h.log(tr`${h.doc.groups.length} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.`); refresh();
   return true;
 }
 function leaveBlock() {
-  h.cancel(true); h.doc = host!.doc; h.sel.clear(); view.restore(host!.view); host = null; bar.hidden = true; refresh(); draw(true); input.focus();
+  const now = host!.ref && !host!.doc.vp ? { ...host!.view, ...view.spot.map, x: view.save().x, y: view.save().y, past: view.save().past } : host!.view; // sửa tại chỗ thì giữ chỗ đang xem
+  h.cancel(true); h.doc = host!.doc; h.sel.clear(); view.restore(now); setHost(null); bar.hidden = true; refresh(); draw(true); input.focus();
 }
 async function closeBlock() {
   if (!host) { h.log(tr('Không có khối nào đang sửa.'), true); return; }
@@ -965,7 +1001,7 @@ async function dataUpdate() {
   h.prune(); refresh(); draw(true); if (n) log(tr`Đã cập nhật ${n} bảng trích số liệu.`); if (sel) log(tr`${sel} bảng lấy từ phần chọn: hãy chọn lại các đối tượng cùng với bảng rồi gõ DATAEXTRACTION.`, true);
   if (bad.length) { bad.forEach(b => log(b, true)); await ask(tr('Bảng chưa được cập nhật'), bad.join('\n'), [['ok', tr('Đã hiểu')]]); }
 }
-function plotCmd() { updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
+function plotCmd() { if (host?.ref && busy()) return; updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
 function pickPlotWindow() { pickArea('PLOT', setPlotWindow, plotCmd); }
 const act = (name: string, label: string, key: string, fn: () => void, aliases: string[] = [], group = tr('Tệp')): Command => ({ name, label, key, aliases, group, act: fn });
 h.register(COMMANDS);
@@ -990,7 +1026,7 @@ h.register([
     const es = yield* select(r);
     if (es.length) toClip(es, p);
   } },
-  act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id)); refresh(); }), ['TB', 'TABLEDIT'], tr('Vẽ')),
+  act('TABLE', tr('Bảng...'), '', () => tableDialog(h, (t, id, ops) => { h.sel.clear(); h.exec(h.find('TABLE')!, tableCmd(h, t, id, ops)); refresh(); }, tabSpot), ['TB', 'TABLEDIT'], tr('Vẽ')),
   act('DWGPROPS', tr('Thuộc tính bản vẽ...'), '', () => { if (!busy()) openProps(); }, [], tr('Tệp')),
   act('FONTS', tr('Quản lý phông chữ...'), '', () => { if (!busy()) openFonts(); }, ['FONTMAP', 'FONTALT'], tr('Vẽ')),
   act('STYLE', tr('Kiểu chữ...'), '', () => { if (!busy()) textStyleDialog(h, () => { refresh(); draw(true); }); }, ['ST', 'DDSTYLE'], tr('Vẽ')),
@@ -999,7 +1035,7 @@ h.register([
   act('FIELD', tr('Trường...'), '', () => { const e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, id = e?.type === 'text' && fldOf(e) ? e.id : undefined; fieldDialog(h, id ? { t: (e as { fld: { t: string } }).fld.t } : {}, (t, v) => { h.sel.clear(); h.exec(h.find('FIELD')!, fieldCmd(h, t, v, id)); refresh(); }); }, [], tr('Vẽ')),
   act('TOLERANCE', tr('Dung sai hình học...'), '', () => tolDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TOLERANCE')!, tolCmd(h, t, id)); refresh(); }), ['TOL'], tr('Kích thước')),
   act('QSELECT', tr('Lọc chọn...'), '', () => filterDialog(h, f => { h.sel = f; h.log(tr`Đang chọn ${f.size} đối tượng.`); refresh(); }), ['FI', 'FILTER'], tr('Công cụ')),
-  { name: 'BEDIT', label: tr('Sửa khối'), aliases: ['BE', 'REFEDIT'], group: tr('Vẽ'), run: function* (r) {
+  { name: 'BEDIT', label: tr('Sửa khối'), aliases: ['BE'], group: tr('Vẽ'), run: function* (r) {
     if (busy()) return;
     const one = r.sel.size === 1 ? r.doc.get([...r.sel][0]) : undefined;
     let def = one?.type === 'insert' ? one.def : undefined;
@@ -1018,13 +1054,16 @@ h.register([
     if (def.tol) { r.log(tr('Khung dung sai được sửa bằng lệnh TOL: bấm đúp vào khung.'), true); return; }
     const d = def; setTimeout(() => editBlock(d));
   } },
+  { name: 'REFEDIT', label: tr('Sửa khối tại chỗ'), aliases: [], group: tr('Vẽ'), run: function* (r) { if (!busy()) yield* refeditCmd(r, s => setTimeout(() => editInPlace(s)), d => setTimeout(() => editBlock(d))); } },
+  { name: 'REFSET', label: tr('Thêm, bớt đối tượng của khối đang sửa'), aliases: [], group: tr('Vẽ'), run: r => refsetCmd(r) },
+  { name: 'REFCLOSE', label: tr('Lưu hoặc bỏ phần sửa tại chỗ'), aliases: [], group: tr('Vẽ'), run: r => refcloseCmd(r, save => setTimeout(() => void closeRef(save))) },
   act('ETRANSMIT', tr('Đóng gói bản vẽ...'), '', () => void transmit(), [], tr('Tệp')),
   act('RECOVER', tr('Cứu file hỏng...'), '', () => { if (!busy()) void recover(); }, [], tr('Tệp')),
   act('XREF', tr('Bản vẽ tham chiếu...'), '', () => { if (!busy()) openRefs(); }, ['XR', 'EXTERNALREFERENCES', 'ER', 'IMAGE', 'IM'], tr('Chèn')),
   act('IMAGEATTACH', tr('Gắn ảnh...'), '', () => void attachImage(), ['IAT'], tr('Chèn')),
   act('XATTACH', tr('Gắn bản vẽ tham chiếu...'), '', () => void attachRef(), ['XA'], tr('Chèn')),
   act('BCLOSE', tr('Đóng phần sửa khối'), '', closeBlock, ['BC'], tr('Vẽ')),
-  act('BSAVE', tr('Lưu khối đang sửa'), '', () => { if (host) storeBlock(); else h.log(tr('Không có khối nào đang sửa.'), true); }, ['BS'], tr('Vẽ')),
+  act('BSAVE', tr('Lưu khối đang sửa'), '', () => { if (host?.ref) void closeRef(true); else if (host) storeBlock(); else h.log(tr('Không có khối nào đang sửa.'), true); }, ['BS'], tr('Vẽ')),
   act('SELECTALL', tr('Chọn tất cả'), 'Ctrl+A', () => { h.doc.list().forEach(e => { if (h.doc.isEditable(e)) h.sel.add(e.id); }); }, [], tr('Sửa')),
   act('ZOOMEXTENTS', tr('Xem toàn bộ'), '', extents, ['ZE'], tr('Xem')),
   act('LANGUAGE', tr('Ngôn ngữ...'), '', () => openOptions(0), ['LANG'], tr('Xem')),
@@ -1054,7 +1093,7 @@ h.register([
     if (!a || !('num' in a)) return;
     const flag = typeof cfg[k] === 'boolean';
     if (flag ? a.num !== 0 && a.num !== 1 : !okNum(k as 'cursor', a.num)) { r.log(tr`Giá trị ${a.num} không hợp lệ cho ${name}.`, true); return; }
-    saveCfg({ [k]: flag ? a.num === 1 : a.num }); r.log(`${name} = ${a.num}`); set.cycle = cfg.selCycle > 0; View.fade = cfg.lockFade; status(); draw(true);
+    saveCfg({ [k]: flag ? a.num === 1 : a.num }); r.log(`${name} = ${a.num}`); set.cycle = cfg.selCycle > 0; View.fade = cfg.lockFade; view.shade = cfg.fieldBack; status(); draw(true);
   } })),
   act('QUIT', tr('Thoát'), '', () => window.close(), ['EXIT'], tr('Tệp')),
   act('MYCOMMANDS', tr('Lệnh của tôi...'), '', () => user.manage(n => h.start(n)), ['MYCMD'], tr('Công cụ')),
@@ -1096,9 +1135,9 @@ const openOptions = (tab?: number) => optionsDialog({
 function osnapDialogThen(done: () => void) { osnapDialog(() => { set.osnap = osnap.on; status(); done(); }); }
 const by = (g: string) => [...h.commands.values()].filter(c => c.group === g);
 const go = (c: Command, arg?: string) => { closeMenus(); input.value = ''; h.start(c.name); if (arg && h.req) h.submit(arg); };
-const paintTheme = () => { view.theme = h.doc.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
+const paintTheme = () => { view.theme = h.doc.tab || behind()?.tab ? SHEET : canvasTheme(prefs.theme, cfg.bg); };
 function ui() {
-  View.gpu = cfg.gpu; View.fade = cfg.lockFade; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
+  View.gpu = cfg.gpu; View.fade = cfg.lockFade; view.shade = cfg.fieldBack; applyPrefs(); paintTheme(); renderBlocks(h, insertBlock, refresh);
   rb.min.title = rb.min.ariaLabel = `${prefs.ribbon ? tr('Thu gọn Ribbon, chỉ còn nút nhóm') : prefs.ribMin === 'buttons' ? tr('Thu gọn Ribbon, chỉ còn tên tab') : tr('Mở đầy đủ Ribbon')} (Ctrl+F1)`; rb.min.className = prefs.ribbon ? 'up' : prefs.ribMin; rb.fit();
   for (const [n, on] of [['TOOLBAR', prefs.tools], ['AICHAT', prefs.chat]] as const) document.querySelectorAll<HTMLElement>(`#ribbon [data-cmd=${n}]`).forEach(b => { b.ariaPressed = String(on); });
   draw(true);

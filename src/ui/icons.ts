@@ -80,7 +80,7 @@ const ICONS: Record<string, string> = {
   NCOPY: p('M3 3h13v13H3z', 'dash') + p('M7 12l5-5') + p('M13 21l8-8M17 13h4v4'), TABLE: p('M3 4h18v16H3z') + p('M3 9h18M3 14.500h18M9 9v11M15 9v11', 'dim'),
   TOLERANCE: p('M2 8h20v8H2zM10 8v8M16 8v8') + '<circle class="dim" cx="6" cy="12" r="2"/>' + p('M6 9v6M3.500 12h5M12 12h2.500M18 12h2', 'dim'),
   QSELECT: p('M3 4h18l-7 8v7l-4 2v-9z'), HATCHEDIT: p('M4 4h12v12H4z') + p('M4 10l6-6M4 16 16 4M10 16l6-6', 'dim') + p('M13 21l1-3 5-5 2 2-5 5z'),
-  DRAWORDER: p('M9 9h11v11H9z') + p('M9 15H4V4h11v5', 'dash'), BEDIT: p('M3 4h13v13H3z', 'dim') + p('M6 13V8h6') + p('M11 21l1-4 6-6 3 3-6 6z'),
+  DRAWORDER: p('M9 9h11v11H9z') + p('M9 15H4V4h11v5', 'dash'), REFEDIT: p('M2 7h5M2 12h4M2 17h5M17 3v4M12 2v4', 'dim') + p('M8 8h10v5') + p('M8 8v10h3') + p('M12 21l1-4 5-5 3 3-5 5z'), BEDIT: p('M3 4h13v13H3z', 'dim') + p('M6 13V8h6') + p('M11 21l1-4 6-6 3 3-6 6z'),
   LAYMCH: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M13 20h8M18 17l3 3-3 3'), LAYMRG: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M15 16l3 3 3-3M18 19v3'), LAYDEL: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M15 16l6 6M21 16l-6 6'),
   QDIM: p('M3 20v-9M9 20v-9M15 20v-9', 'dim') + p('M3 14h12') + p('M18 3l-3 6h4l-2 5'), DIMORDINATE: p('M4 20h16M4 20V8', 'dim') + p('M13 16v-5l3-2V4') + d(13, 18),
   CLOSE: p('M6 3h8l5 5v13H6zM14 3v5h5', 'dim') + p('M9.500 12.500l6 6M15.500 12.500l-6 6'),

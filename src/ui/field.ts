@@ -3,14 +3,25 @@ import { tr } from '../core/lang';
 import { FldEnv, HOST, evalTpl, isNumeric, pieces, propsFor, refsIn, split, toFormula } from '../core/field';
 import { STD, lackProps, propVar } from '../core/dwgprops';
 import { PROP_NAMES } from './dwgprops';
+import { pickCells } from '../core/tabpick';
+import { seenEnv } from '../core/table';
 import type { Runner } from '../core/runner';
 import { el } from './dom';
 
-/** Tạm cất các hộp thoại, chọn một đối tượng trên bản vẽ rồi mở lại; nhấn Esc cũng mở lại. */
-export function pickObject(h: Runner, hide: HTMLDialogElement[], done: (id: number) => void) {
+/** Tạm cất các hộp thoại; hàm trả về mở lại chúng. */
+function away(hide: HTMLDialogElement[]) {
   const closers = hide.map(d => d.onclose);
   hide.forEach(d => { d.onclose = null; d.close(); });
-  const back = () => hide.forEach((d, i) => { d.showModal(); d.onclose = closers[i]; });
+  return () => hide.forEach((d, i) => { d.showModal(); d.onclose = closers[i]; });
+}
+/** Tạm cất các hộp thoại, bấm một ô (area: hai góc của một vùng) trên bản vẽ rồi mở lại. done nhận null khi nhấn Esc. */
+export function pickRef(h: Runner, hide: HTMLDialogElement[], area: boolean, own: number | undefined, done: (ref: string | null) => void, bad?: (id: number) => string | undefined) {
+  const back = away(hide);
+  h.exec({ name: 'FIELD', label: tr('Trường...'), aliases: [], group: '' }, pickCells(h, area, own, r => queueMicrotask(() => { back(); done(r); }), e => bad?.(e.id)));
+}
+/** Tạm cất các hộp thoại, chọn một đối tượng trên bản vẽ rồi mở lại; nhấn Esc cũng mở lại. */
+export function pickObject(h: Runner, hide: HTMLDialogElement[], done: (id: number) => void) {
+  const back = away(hide);
   h.exec({ name: 'FIELD', label: tr('Trường...'), aliases: [], group: '' }, (function* () {
     let id: number | undefined;
     try { const a = yield { kind: 'pick' as const, msg: tr('Chọn đối tượng cho trường') }; if (a && 'id' in a) id = a.id; } finally { queueMicrotask(() => { back(); if (id !== undefined) done(id); }); }
@@ -20,10 +31,10 @@ const DATES = ['dd/MM/yyyy', 'd/M/yyyy', 'M/d/yyyy', 'yyyy-MM-dd', 'd MMMM yyyy'
 const PROP: Record<string, string> = { Area: tr('Diện tích'), Length: tr('Chiều dài'), Circumference: tr('Chu vi'), Radius: tr('Bán kính'), Diameter: tr('Đường kính'), Center: tr('Tâm'), StartPoint: tr('Điểm đầu'), EndPoint: tr('Điểm cuối'), Angle: tr('Góc'), TotalAngle: tr('Góc mở'), InsertionPoint: tr('Điểm chèn'), Rotation: tr('Góc xoay'), Height: tr('Chiều cao'), TextString: tr('Nội dung chữ'), Name: tr('Tên khối'), Measurement: tr('Giá trị đo'), NumberOfVertices: tr('Số đỉnh'), Layer: tr('Layer'), Linetype: tr('Kiểu nét') };
 type Cat = 'date' | 'prop' | 'file' | 'object' | 'tab' | 'login' | 'expr';
 
-export interface FieldOpts { /** Mẫu đang sửa. */ t?: string; /** Đặt vào ô bảng, công thức tính được theo ô. */ env?: FldEnv; host?: HTMLDialogElement; cell?: boolean }
+export interface FieldOpts { /** Mẫu đang sửa. */ t?: string; /** Đặt vào ô bảng, công thức tính được theo ô. */ env?: FldEnv; host?: HTMLDialogElement; cell?: boolean; /** Loại trường mở sẵn. */ cat?: Cat; /** Bảng chứa ô đang sửa. */ own?: number; /** Vì sao không bấm được ô của bảng này trên bản vẽ. */ bad?: (id: number) => string | undefined }
 export function fieldDialog(h: Runner, o: FieldOpts, done: (t: string, v: string) => void) {
   if (document.querySelector('dialog.field')) return;
-  const env = () => o.env ?? h.doc.env();
+  const env = () => o.env ?? seenEnv(h.doc.env())();
   let cat: Cat = 'date', id = refsIn(o.t ?? '')[0] ?? ([...h.sel].length === 1 && !o.cell ? [...h.sel][0] : 0);
   const sel = (opts: [string, string][], v: string, label: string, on = () => side()) => { const s = el('select', { ariaLabel: label, onchange: on }, ...opts.map(([k, l]) => el('option', { value: k }, l))); s.value = v; return s; };
   const text = el('textarea', { value: o.t ?? '', rows: 3, spellcheck: false, ariaLabel: tr('Nội dung'), oninput: () => show() });
@@ -62,19 +73,22 @@ export function fieldDialog(h: Runner, o: FieldOpts, done: (t: string, v: string
     prop.replaceChildren(...ps.map(p => el('option', { value: p }, PROP[p] ?? p))); prop.value = ps.includes(was) ? was : ps[0] ?? '';
     const pick = el('button', { type: 'button', onclick: () => pickObject(h, o.host ? [o.host, d] : [d], x => { id = x; draw(); }) }, e ? tr('Chọn đối tượng khác...') : tr('Chọn đối tượng...'));
     box.replaceChildren(...(cat === 'date' ? [lab(tr('Dạng ngày'), dates), lab(tr('Mẫu ngày'), custom)] : cat === 'file' ? [lab(tr('Phần hiển thị'), part), lab(tr('Kiểu chữ hoa'), kase)] : cat === 'prop' ? [lab(tr('Tên thuộc tính'), pname), lab(tr('Kiểu chữ hoa'), kase), el('p', { className: 'hint' }, tr('Thêm hoặc sửa thuộc tính bằng lệnh DWGPROPS.'))] : cat === 'tab' || cat === 'login' ? [lab(tr('Kiểu chữ hoa'), kase)]
-      : cat === 'expr' ? [lab(tr('Công thức'), expr), ...nums()] : [pick, ...(e ? [lab(tr('Thuộc tính'), prop), ...(isNumeric(e, prop.value) ? nums() : /Point|Center|Angle|Rotation/.test(prop.value) ? [lab(tr('Số lẻ'), prec)] : [lab(tr('Kiểu chữ hoa'), kase)])] : [el('p', { className: 'hint' }, tr('Trường lấy diện tích, chiều dài, bán kính... và đổi theo đối tượng.'))])]));
+      : cat === 'expr' ? [lab(tr('Công thức'), expr), el('div', { className: 'field-pick' }, from(tr('Lấy ô...'), tr('Bấm một ô của bảng trên bản vẽ'), false), from(tr('Tổng vùng...'), tr('Bấm hai góc của vùng ô trên bản vẽ'), true)), ...nums()] : [pick, ...(e ? [lab(tr('Thuộc tính'), prop), ...(isNumeric(e, prop.value) ? nums() : /Point|Center|Angle|Rotation/.test(prop.value) ? [lab(tr('Số lẻ'), prec)] : [lab(tr('Kiểu chữ hoa'), kase)])] : [el('p', { className: 'hint' }, tr('Trường lấy diện tích, chiều dài, bán kính... và đổi theo đối tượng.'))])]));
     side();
   }
+  /** Nút bấm ô trên bản vẽ rồi viết địa chỉ vào chỗ con trỏ của công thức. */
+  function from(l: string, title: string, sum: boolean) { return el('button', { type: 'button', title, onclick: () => { const a = expr.selectionStart ?? expr.value.length, b = expr.selectionEnd ?? a; pickRef(h, o.host ? [o.host, d] : [d], sum, o.own, r => { if (r) { expr.setRangeText(sum ? `Sum(${r})` : r, a, b, 'end'); side(); } expr.focus(); }, o.bad); } }, l); }
   const add = el('button', { type: 'button', onclick: () => { text.setRangeText(code(), text.selectionStart, text.selectionEnd, 'end'); text.focus(); show(); } }, tr('Chèn vào nội dung'));
   const ok = el('button', { type: 'button', className: 'main', onclick: () => { const t = (text.value || code()).trim(); if (!t) return; d.close(); done(t, val(t) ?? '----'); } }, o.t !== undefined || o.cell ? tr('Cập nhật') : tr('Chọn vị trí...'));
   const d = el('dialog', { className: 'field' }, el('h2', {}, o.t !== undefined ? tr('Sửa trường') : tr('Trường')),
     el('div', { className: 'field-body' }, el('div', { className: 'field-opts' }, lab(tr('Loại trường'), cats), box), el('div', { className: 'field-opts' }, lab(tr('Giá trị'), demo), add)),
     el('label', { className: 'field-text' }, tr('Nội dung'), text), el('p', { className: 'hint' }, tr('Để trống nếu chỉ cần một trường. Có thể gõ chữ thường xen giữa các trường.')), el('label', { className: 'field-out' }, tr('Kết quả'), out), msg,
     el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), ok));
-  d.onclose = () => { d.remove(); };
+  d.onclose = () => { if (d.open) return; d.remove(); }; // sự kiện của lần tạm cất có thể tới sau khi đã mở lại
   // Sửa một trường đơn: hiện lại đúng loại đang dùng
   const p = pieces(o.t ?? ''), c = p.length === 1 && p[0].code ? split(p[0].s) : null;
   if (c?.ev === 'AcObjProp') cat = 'object'; else if (c?.ev === 'AcExpr') { cat = 'expr'; expr.value = toFormula(o.t!)?.slice(1) ?? ''; } else if (c && /^filename$/i.test(c.body)) cat = 'file'; else if (c && /^ctab$/i.test(c.body)) cat = 'tab'; else if (c?.ev === 'AcVar' && propVar(c.body, undefined) !== undefined) { const v = c.body.toLowerCase(), op = [...pname.options].find(x => x.value.toLowerCase() === v); if (op) { cat = 'prop'; pname.value = op.value; } } else if (!o.t && id && !o.cell) cat = 'object';
+  if (!o.t && o.cat) cat = o.cat;
   { const m = c && /%tc([0-4])/.exec(c.fmt); if (m) kase.value = m[1]; }
   cats.value = cat; document.body.append(d); draw();
   if (c?.ev === 'AcObjProp') { prop.value = /\.(\w+)$/.exec(c.body)?.[1] ?? prop.value; draw(); }

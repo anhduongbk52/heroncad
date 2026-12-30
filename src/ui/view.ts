@@ -6,6 +6,9 @@ import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, add, clipSeg, primAt, overlap, pt, ang, len } from '../core/geom';
 import { PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
+import { fldMarks, tabShown } from '../core/fldmark';
+import { type Fld, fldOf } from '../core/field';
+import { dimTxt } from '../core/table';
 import { leadEnts, leadParts } from '../core/leader';
 import { hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
@@ -79,6 +82,8 @@ export class View {
   /** Đối tượng đang được sửa chữ tại chỗ: ô sửa hiện thay nó. */
   static editing?: number;
   theme: Theme = THEMES.dark;
+  /** Tô nền xám dưới chữ của trường (FIELDDISPLAY). Chỉ khung vẽ chính bật: ảnh xuất ra không có. */
+  shade = false;
   scale = 4; ox = 60; oy = 0; w = 1; h = 1;
   /** Góc trên bên trái của khung vẽ trong cửa sổ. */
   private x = 0; private y = 0;
@@ -92,7 +97,7 @@ export class View {
   private lim?: Box;
   private get map(): Map3 { return { scale: this.scale, ox: this.ox, oy: this.oy }; }
   private set map(m: Map3) { this.scale = m.scale; this.ox = m.ox; this.oy = m.oy; }
-  private using(m: Map3): View { const v = new View(); v.theme = this.theme; v.w = this.w; v.h = this.h; v.map = m; return v; }
+  private using(m: Map3): View { const v = new View(); v.theme = this.theme; v.w = this.w; v.h = this.h; v.map = m; v.shade = this.shade; return v; }
   /** Khung vẽ theo tọa độ tờ giấy. */
   get sheet(): View { return this.paper ? this.using(this.paper) : this; }
   private inside(e: Vp, s: Map3 = this.paper!): Map3 { const k = s.scale * e.k; return { scale: k, ox: s.ox + e.c.x * s.scale - e.vc.x * k, oy: s.oy - e.c.y * s.scale + e.vc.y * k }; }
@@ -205,6 +210,14 @@ export class View {
     }
     c.restore();
   }
+  /** Nền xám dưới phần chữ do trường f sinh ra. */
+  private back(c: CanvasRenderingContext2D, t: TextS, f: Fld | undefined) {
+    if (!f || t.h * this.scale < 1.5) return;
+    const s = this.toS(t.p), k = this.scale, own = c.fillStyle;
+    c.save(); c.translate(s.x, s.y); c.rotate(-t.rot); c.fillStyle = this.theme.light ? '#d3d6d9' : blend(this.theme.bg, '#9aa3ab', 0.34);
+    for (const m of fldMarks(t, f)) c.fillRect(m.x0 * k, -m.y1 * k, (m.x1 - m.x0) * k, (m.y1 - m.y0) * k);
+    c.restore(); c.fillStyle = own;
+  }
   /** part: màu ghi trong chữ gõ. tone: màu của từng phần theo mã trong kiểu kích thước; không có thì vẽ một màu đang đặt. */
   dim(c: CanvasRenderingContext2D, g: DimGeo, tone?: (n: number) => string, part?: (x: Color) => string) {
     const ink = (i: number) => { if (tone) c.strokeStyle = c.fillStyle = tone(g.clr[i]); }, segs = (v: [Pt, Pt][]) => { for (const [a, b] of v) this.trace(c, { k: 's', a, b }); };
@@ -265,7 +278,7 @@ export class View {
     c.restore();
   }
   /** Trả về số đối tượng đã vẽ. */
-  render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean }): number {
+  render(c: CanvasRenderingContext2D, doc: Doc, o: { grid: boolean; lw: boolean; bare?: boolean }): number {
     const l = doc.layout;
     if (!l) return this.space(c, doc, o, 0, doc.ltscale * this.scale);
     if (this.paper) return this.sheet.render(c, doc, o);
@@ -312,7 +325,7 @@ export class View {
     const tone = (e: Look) => { const css = ink(e); return View.fade > 0 && (layers.get(e.layer) ?? doc.layers[0]).locked ? blend(css, this.theme.bg, View.fade / 100) : css; };
     const take = (e: Entity, size: number) => {
       if (e.id === View.editing && e.type === 'text') return;
-      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(e)) { const b = bbox(k); if (seen(k.layer) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
+      if (e.type === 'insert' && size * this.scale >= 1) { for (const k of expand(this.shade ? tabShown(e) : e)) { const b = bbox(k); if (seen(k.layer) && overlap(b, vb, 5 / this.scale)) take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'leader' && size * this.scale >= 1) { for (const k of leadEnts(e)) { const b = bbox(k); take(k, Math.max(b.x1 - b.x0, b.y1 - b.y0)); } return; }
       if (e.type === 'point' || size * this.scale >= 1) { items.push(e); return; }
       const b = bbox(e), x = Math.floor(b.x0 * this.scale + this.ox), y = Math.floor(this.oy - b.y0 * this.scale), i = (y + 6) * W + x + 6;
@@ -345,11 +358,11 @@ export class View {
         c.strokeStyle = c.fillStyle = tone(e);
         c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk * (e.lts ?? 1)));
       }
-      if (e.type === 'text') { flush(); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
+      if (e.type === 'text') { flush(); if (this.shade && !e.tag) this.back(c, e, fldOf(e)); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
-      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
+      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); if (this.shade) this.back(c, g.text, fldOf(dimTxt(e))); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
         if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }

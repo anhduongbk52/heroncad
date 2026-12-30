@@ -268,7 +268,9 @@ export function seenOf(f: Fld): (string | undefined)[] { return shownBy(f.t, f.v
 export const refsIn = (t: string) => [...t.matchAll(/%<\\_ObjId (-?\d+)>%/g)].map(m => +m[1]);
 export const mapRefs = (t: string, f: (id: string) => string) => t.replace(/%<\\_ObjId (#?-?\w+)>%/g, (_, id) => `%<\\_ObjId ${f(id)}>%`);
 /** Công thức gõ trong ô, =A1+B2, đổi qua lại với mã trường. */
-export const formula = (s: string, fmt = '%lu2%pr4%zs8') => `%<\\AcExpr (${s.replace(/^\s*=/, '').trim()}) \\f "${fmt}">%`;
+export const formula = (s: string, fmt = '%lu2%pr4%zs8') => `%<\\AcExpr (${s.replace(/^\s*=/, '').trim()})${fmt && ` \\f "${fmt}"`}>%`;
+/** Định dạng số của công thức đang có, để sửa công thức mà không mất nó; undefined khi mẫu không phải một công thức. */
+export function fmtOf(t: string): string | undefined { const p = pieces(t), c = p.length === 1 && p[0].code ? split(p[0].s) : null; return c?.ev === 'AcExpr' ? c.fmt : undefined; }
 export function toFormula(t: string): string | null {
   const p = pieces(t), c = p.length === 1 && p[0].code ? split(p[0].s) : null;
   if (c?.ev !== 'AcExpr') return null;
@@ -277,15 +279,30 @@ export function toFormula(t: string): string | null {
 }
 /** Giá trị chưa làm tròn khi cả mẫu chỉ là một mã cho ra số; null khi không phải số. */
 export function exactOf(t: string, env: FldEnv): Res | null { const p = pieces(t), v = p.length === 1 && p[0].code ? evalCode(p[0].s, env, true) : null; return v && typeof v === 'object' && Number.isFinite(v.v) ? v : null; }
-/** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. Dấu $ được giữ; ô của bảng khác không dời. */
-export const shiftRefs = (t: string, row: boolean, at: number, n: number) => pieces(t).map(p => {
-  if (!p.code) return p.s;
-  const c = split(p.s); if (c?.ev !== 'AcExpr') return `%<${p.s}>%`;
+/** Địa chỉ ô hoặc vùng viết trong công thức; tab: bảng khác, như AutoCAD viết Table(%<\_ObjId 12>%).A1. */
+export const refText = (a: [number, number], b?: [number, number], tab?: number) => {
+  const one = (r: number, c: number) => colName(c) + (r + 1), t = b && (a[0] !== b[0] || a[1] !== b[1]) ? `${one(Math.min(a[0], b[0]), Math.min(a[1], b[1]))}:${one(Math.max(a[0], b[0]), Math.max(a[1], b[1]))}` : one(...a);
+  return tab === undefined ? t : `Table(%<\\_ObjId ${tab}>%).${t}`;
+};
+/** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. Dấu $ được giữ. Không có tab: các ô của chính bảng chứa công thức; có tab: chỉ những ô viết là của bảng tab. */
+export function shiftRefs(t: string, row: boolean, at: number, n: number, tab?: number): string {
   const mv = (k: number) => (k < at ? k : n < 0 && k < at - n ? null : k + n);
-  const body = pieces(c.body).map(q => q.code ? `%<${q.s}>%` : q.s.replace(/(?<![\w$.:])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?::(\$?)([A-Za-z]{1,3})(\$?)(\d+))?\b(?!\s*\()/g, (_, p1, c1, q1, r1, p2, c2, q2, r2) => {
+  const move = (_: string, p1: string, c1: string, q1: string, r1: string, p2?: string, c2?: string, q2?: string, r2?: string) => {
     const one = (cc: string, rr: string, end: boolean, pc: string, pr: string): string | null => { let r = +rr - 1, k = colOf(cc); const v = mv(row ? r : k); if (v === null) { if (!c2) return null; const e = end ? at - 1 : at; if (row) r = e; else k = e; } else if (row) r = v; else k = v; return r < 0 || k < 0 ? null : pc + colName(k) + pr + (r + 1); };
-    const a = one(c1, r1, false, p1, q1), b = c2 && one(c2, r2, true, p2, q2);
-    return a === null || b === null ? BAD.replace(/#/g, '?') : c2 ? `${a}:${b}` : a;
-  })).join('');
-  return `%<\\AcExpr ${body}${c.fmt && ` \\f "${c.fmt}"`}>%`;
-}).join('');
+    const back = !!c2 && (row ? +r1 > +r2! : colOf(c1) > colOf(c2)); // vùng viết ngược B9:A1: góc nào xa hơn thì co về phía trước
+    const a = one(c1, r1, back, p1, q1), b = c2 ? one(c2, r2!, !back, p2!, q2!) : ''; if (a === null || b === null) return '????';
+    const u = mv(row ? Math.min(+r1, +(r2 ?? r1)) - 1 : Math.min(colOf(c1), colOf(c2 ?? c1))), w = mv(row ? Math.max(+r1, +(r2 ?? r1)) - 1 : Math.max(colOf(c1), colOf(c2 ?? c1)));
+    return c2 ? (u === null && w === null ? '????' : `${a}:${b}`) : a; // cả vùng bị xóa thì công thức sai
+  };
+  const REF = '(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+)(?::(\\$?)([A-Za-z]{1,3})(\\$?)(\\d+))?\\b(?!\\s*\\()', own = new RegExp(`(?<![\\w$.:])${REF}`, 'g'), far = new RegExp(`^(\\s*\\)\\s*\\.\\s*)${REF}`);
+  return pieces(t).map(p => {
+    if (!p.code) return p.s;
+    const same = `%<${p.s}>%`, c = split(p.s); if (c?.ev !== 'AcExpr') return same;
+    const ps = pieces(c.body), body = ps.map((q, i) => {
+      if (q.code) return shiftRefs(`%<${q.s}>%`, row, at, n, tab);
+      if (tab === undefined) return q.s.replace(own, move);
+      const k = ps[i - 1]; return k?.code && k.s.trim() === `\\_ObjId ${tab}` && /table\s*\(\s*$/i.test(ps[i - 2]?.s ?? '') ? q.s.replace(far, (m, h: string, ...r) => h + move(m, ...(r as [string, string, string, string]))) : q.s;
+    }).join('');
+    return body === c.body ? same : `%<\\AcExpr ${body}${c.fmt && ` \\f "${c.fmt}"`}>%`;
+  }).join('');
+}

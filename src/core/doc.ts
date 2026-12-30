@@ -7,7 +7,7 @@ import type { Box, Pt } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
 import { dressed, redress } from './dimgeo';
-import { BlockDef, makeAtts, same, uses } from './blocks';
+import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
@@ -34,7 +34,9 @@ export const LTYPES: Record<string, number[]> = {
 };
 
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
-interface State { /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+/** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
+export interface Work { out: readonly number[]; put: readonly Entity[] }
+interface State { work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -88,7 +90,9 @@ export class Doc {
   tabStyle = 'Standard';
   /** Đường dẫn file, cho trường Filename. */
   path = '';
-  env(): FldEnv { return { get: id => this.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model', props: this.info }; }
+  /** Bản vẽ chính của bản vẽ tạm lúc sửa khối tại chỗ. */
+  outer?: Doc;
+  env(): FldEnv { return { get: id => this.get(id) ?? this.outer?.get(id), file: this.path, user: HOST.user, now: HOST.now(), tab: this.layout?.name ?? 'Model', props: this.info }; }
   /** Màu, kiểu nét, bề dày nét hiện hành; undefined = ByLayer. */
   color?: Color;
   ltype?: string;
@@ -219,7 +223,7 @@ export class Doc {
   private veil: { v: number; src: unknown; es: (Entity | undefined)[] } | null = null;
   setHidden(ids: Iterable<number>) { this.hidden = new Set(ids); this.version++; }
   /** Trả lại những đối tượng vừa bị xóa, giữ id cũ. */
-  revive(es: Entity[]): Entity[] { const back = es.filter(e => !this.ents.has(e.id)); this.run(() => back.forEach(e => this.put(e.id, e))); return back; }
+  revive(es: Entity[]): Entity[] { const back = es.filter(e => !this.ents.has(e.id)); for (const e of back) if (e.id >= this.nextId) this.nextId = e.id + 1; this.run(() => back.forEach(e => this.put(e.id, e))); return back; }
   /** Trả thiết lập layer về trước lần đổi gần nhất; false nếu không còn gì để trả. */
   layerBack(): boolean {
     const names = (s: State) => s.layers.map(l => l.name).sort().join('\n');
@@ -323,6 +327,16 @@ export class Doc {
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
     return d;
   }
+  /** Id mà đối tượng kế tiếp sẽ nhận. */
+  get top() { return this.nextId; }
+  get work() { return this.st.work; }
+  setWork(work: Work) { this.setState({ work }); }
+  /** Bản vẽ tạm chỉ chứa es (id bắt đầu từ from, lớn hơn mọi id ở đây) với đủ thiết lập của bản này. */
+  stage(es: Entity[], from: number, blocks: BlockDef[]): Doc {
+    const t = this.fork(); t.ents = new Map(es.map(e => [e.id, e])); t.nextId = from + es.length; t.lowId = from; t.st = { ...this.st, blocks, groups: [] }; t.tab = t.vp = 0; t.outer = this; t.settle(); return t;
+  }
+  /** Nhận màu, nét, kiểu chữ... hiện hành của d. */
+  settings(d: Doc) { this.color = d.color; this.ltype = d.ltype; this.lw = d.lw; this.lts = d.lts; this.textStyle = d.textStyle; this.tabStyle = d.tabStyle; this.dimStyle = d.dimStyle; this.dimOver = d.dimOver; this.tabStyles = d.tabStyles; Object.assign(this.ltypes, d.ltypes); }
   private from: Partial<Record<(typeof NOW)[number], unknown>> = {};
   /** Bản sao d khác bản này ở những đối tượng nào. */
   compare(d: Doc) {
@@ -531,7 +545,9 @@ export class Doc {
   /** Thay định nghĩa theo f (null = giữ, chỉ cập nhật khối con) rồi nối lại mọi tham chiếu. */
   private mapDefs(f: (d: BlockDef) => BlockDef | null) {
     const memo = new Map<string | BlockDef, BlockDef>();
-    const relink = <T extends InsertS>(e: T, d: BlockDef): T => { const n = { ...e, def: d }; return { ...n, att: makeAtts(n, (t, v) => e.att?.find(a => a.tag === t)?.s ?? v)?.map(a => { const o = e.att?.find(x => x.tag === a.tag); return o?.fld ? { ...a, fld: o.fld } : a; }) ?? e.att }; };
+    const relink = <T extends InsertS>(e: T, d: BlockDef): T => { const n = { ...e, def: d }, o = tagsOf(e.def), w = tagsOf(d);
+      if (o.length === w.length && o.every((x, i) => x === w[i]) && e.def.base.x === d.base.x && e.def.base.y === d.base.y) return n; // định nghĩa thuộc tính không đổi: giữ nguyên chữ của từng chỗ chèn, kể cả chỗ đã dời
+      return { ...n, att: makeAtts(n, (t, v) => e.att?.find(a => a.tag === t)?.s ?? v)?.map(a => { const o = e.att?.find(x => x.tag === a.tag); return o?.fld ? { ...a, fld: o.fld } : a; }) ?? e.att }; };
     const go = (d: BlockDef): BlockDef => {
       const k = d.tab ? d : d.name.toLowerCase(), hit = memo.get(k);
       if (hit) return hit;

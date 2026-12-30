@@ -7,7 +7,7 @@ export interface Cfg {
   /** Màu nền và màu con trỏ; rỗng là theo giao diện. */ bg: string; cross: string;
   /** SELECTIONCYCLING: 1 báo có đối tượng chồng nhau, 2 thêm danh sách khi bấm; 0 hoặc âm là tắt. */ selCycle: number;
   /** LAYLOCKFADECTL: độ mờ của layer khóa, %; số âm là tắt nhưng nhớ giá trị. */ lockFade: number;
-  badge: boolean; hover: boolean; pickAdd: boolean; dblEdit: boolean;
+  badge: boolean; hover: boolean; pickAdd: boolean; dblEdit: boolean; /** FIELDDISPLAY: nền xám dưới chữ của trường, chỉ trên màn hình. */ fieldBack: boolean;
   polar: number; snapStep: number; wheel: number; wheelFlip: boolean;
   rclick: 'enter' | 'menu'; saveMin: number; backup: boolean; /** Loại file gợi ý cho bản vẽ mới, và đời DWG khi ghi. */ saveAs: 'dxf' | 'dwg'; dwgVer: string;
   textH: number; dimH: number; dimDec: number; dimCen: number;
@@ -15,7 +15,7 @@ export interface Cfg {
   /** Cho trợ lý AI trên máy này đọc và sửa bản vẽ qua MCP. */ mcp: boolean;
 }
 export const DEFAULTS: Readonly<Cfg> = {
-  cursor: 5, pickbox: 6, grip: 4, grips: true, gripMax: 200, bg: '', cross: '', selCycle: -2, lockFade: 50, badge: true, hover: true, pickAdd: true, dblEdit: true,
+  cursor: 5, pickbox: 6, grip: 4, grips: true, gripMax: 200, bg: '', cross: '', selCycle: -2, lockFade: 50, badge: true, hover: true, pickAdd: true, dblEdit: true, fieldBack: true,
   polar: 15, snapStep: 0, wheel: 60, wheelFlip: false, rclick: 'enter', saveMin: 10, backup: true, saveAs: 'dxf', dwgVer: '2018', textH: 3.5, dimH: 2.5, dimDec: 2, dimCen: 2.5,
   grid: true, gsnap: false, ortho: false, polarOn: true, otrack: true, dyn: true, lw: false, gpu: true, mcp: true,
 };
@@ -49,7 +49,7 @@ export function saveCfg(p: Partial<Cfg>) {
   try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* không lưu được thì bỏ qua */ }
 }
 /** Biến hệ thống gõ được ở dòng lệnh, cùng tên với AutoCAD. */
-export const VARS: [string, NumKey | 'pickAdd' | 'dblEdit' | 'grips' | 'backup', string][] = [
+export const VARS: [string, NumKey | 'pickAdd' | 'dblEdit' | 'grips' | 'backup' | 'fieldBack', string][] = [
   ['CURSORSIZE', 'cursor', tr('Cỡ dấu thập (%)')], ['PICKBOX', 'pickbox', tr('Cỡ ô chọn')], ['GRIPSIZE', 'grip', tr('Cỡ điểm nắm')], ['GRIPS', 'grips', tr('Hiện điểm nắm (0, 1)')], ['GRIPOBJLIMIT', 'gripMax', tr('Số đối tượng tối đa còn hiện điểm nắm')],
-  ['POLARANG', 'polar', tr('Bước dò góc (độ)')], ['ZOOMFACTOR', 'wheel', tr('Tốc độ lăn chuột')], ['SAVETIME', 'saveMin', tr('Tự lưu sau mỗi (phút), 0 là tắt')], ['LAYLOCKFADECTL', 'lockFade', tr('Độ mờ của layer khóa (%), 0 hoặc số âm là tắt')], ['PICKADD', 'pickAdd', tr('Bấm thêm vào phần đang chọn (0, 1)')], ['SELECTIONCYCLING', 'selCycle', tr('Chọn đối tượng chồng nhau: 0 tắt, 1 báo hiệu, 2 hiện danh sách')], ['DBLCLKEDIT', 'dblEdit', tr('Bấm đúp để sửa (0, 1)')], ['ISAVEBAK', 'backup', tr('Giữ bản .bak khi lưu (0, 1)')],
+  ['POLARANG', 'polar', tr('Bước dò góc (độ)')], ['ZOOMFACTOR', 'wheel', tr('Tốc độ lăn chuột')], ['SAVETIME', 'saveMin', tr('Tự lưu sau mỗi (phút), 0 là tắt')], ['LAYLOCKFADECTL', 'lockFade', tr('Độ mờ của layer khóa (%), 0 hoặc số âm là tắt')], ['PICKADD', 'pickAdd', tr('Bấm thêm vào phần đang chọn (0, 1)')], ['SELECTIONCYCLING', 'selCycle', tr('Chọn đối tượng chồng nhau: 0 tắt, 1 báo hiệu, 2 hiện danh sách')], ['DBLCLKEDIT', 'dblEdit', tr('Bấm đúp để sửa (0, 1)')], ['FIELDDISPLAY', 'fieldBack', tr('Nền xám dưới chữ của trường (0, 1)')], ['ISAVEBAK', 'backup', tr('Giữ bản .bak khi lưu (0, 1)')],
 ];

@@ -10,6 +10,7 @@ import { Box, Pt, add, boxOf, dist, mul, pt, polar, sub, unit } from './geom';
 import { Entity, Shape, TextS, hitDist, bbox, inWindow, nearest } from './entities';
 import { isWide } from './width';
 import { overlap } from './geom';
+import type { RefEdit } from './refedit';
 import { Doc } from './doc';
 import { Mat, OpError } from './ops';
 import { SNAP_MODES, SnapMode } from './snap';
@@ -19,8 +20,8 @@ import { boundsOf } from './ops';
 
 type Opts = Record<string, string>;
 export type Req =
-  | { kind: 'point'; msg: string; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean }
-  | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
+  | { kind: 'point'; msg: string; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean; /** Chữ hiện cạnh con trỏ, như địa chỉ ô bảng đang trỏ. */ tag?: (p: Pt) => string | undefined }
+  | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean; /** Chọn trong bản vẽ khác với bản đang sửa: phần nền lúc sửa khối tại chỗ. */ from?: Doc }
   | { kind: 'pick'; msg: string; /** Nhận nét nằm trong khối, tô riêng nét đó. */ deep?: boolean; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
   | { kind: 'text'; msg: string; def?: string; /** Nội dung tự do: trong file lệnh, dấu cách là ký tự chứ không phải Enter. */ free?: boolean; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
@@ -88,6 +89,10 @@ export class Runner {
     return this.commands.get(w) ?? [...this.commands.values()].find(c => c.aliases.includes(w));
   }
   get req() { return this.active?.req ?? null; }
+  /** Đang sửa khối tại chỗ. */
+  ref: RefEdit | null = null;
+  /** Bản vẽ mà việc chọn đang nhắm tới. */
+  get pool(): Doc { const r = this.req; return r?.kind === 'select' && r.from ? r.from : this.doc; }
 
   start(word: string) {
     const c = this.find(word);
@@ -149,6 +154,7 @@ export class Runner {
   go(tab: number, vp = 0) {
     const d = this.doc;
     if (d.tab === tab && d.vp === vp) return;
+    if (this.ref) { this.log(tr('Đang sửa khối tại chỗ: lưu hoặc bỏ (REFCLOSE) rồi mới chuyển layout.'), true); return; }
     d.go(tab, vp); this.sel.clear();
     const l = d.layout;
     if (!l?.fresh) return;
@@ -177,11 +183,11 @@ export class Runner {
       if (q) {
         this.last = q; const f = this.frame, take = (es: (Entity | null)[], box?: Box) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); this.take(l.flatMap(e => this.kin(e.id)), box); this.selected(); };
         if (!f) return take([this.hit(q, this.aper())]); if (!f.a) { f.a = q; return this.log(tr('Góc đối diện')); }
-        this.frame = null; const b = boxOf([f.a, q]); return take(this.doc.near(b).filter(e => this.doc.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
+        this.frame = null; const b = boxOf([f.a, q]); return take(this.pool.near(b).filter(e => this.pool.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
       }
       if (/^R(EMOVE)?$/.test(up) || /^A(DD)?$/.test(up)) { this.dropping = up[0] === 'R'; return this.log(this.dropping ? tr('Chọn đối tượng cần bỏ ra. Gõ A để thêm lại.') : tr('Chọn đối tượng cần thêm.')); }
-      if (up === 'ALL') { this.take(this.doc.list().filter(e => this.doc.isEditable(e)).map(e => e.id)); return this.selected(); }
-      const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
+      if (up === 'ALL') { this.take(this.pool.list().filter(e => this.pool.isEditable(e)).map(e => e.id)); return this.selected(); }
+      const free = (id: number) => { const e = this.pool.get(id); return !!e && this.pool.isEditable(e); };
       if (up === 'L') { const e = this.newest(); if (e) this.take(this.kin(e.id)); return this.selected(); }
       if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); this.take(ids); return this.selected(); }
       return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước), W hoặc C rồi hai góc khung.'), true);
@@ -210,8 +216,8 @@ export class Runner {
 
   /** Đối tượng tạo ra sau cùng (L), không theo thứ tự trước sau: hatch nằm dưới đường biên vẫn là cái mới nhất. */
   private newest(): Entity | undefined {
-    const b = this.sunk.get(this.doc); let m: Entity | undefined, top = -Infinity;
-    for (const e of this.doc.visible()) { const k = (e.type === 'hatch' ? b?.get(e.id) : undefined) ?? e.id; if (k > top && this.doc.isEditable(e)) { m = e; top = k; } }
+    const b = this.sunk.get(this.pool); let m: Entity | undefined, top = -Infinity;
+    for (const e of this.pool.visible()) { const k = (e.type === 'hatch' ? b?.get(e.id) : undefined) ?? e.id; if (k > top && this.pool.isEditable(e)) { m = e; top = k; } }
     return m;
   }
   /** Hatch vừa vẽ được đưa xuống dưới nên đổi id; nhớ id lúc tạo để biết cái nào mới hơn. */
@@ -227,14 +233,14 @@ export class Runner {
   /** id cùng những đối tượng phải được chọn chung với nó. */
   kin(id: number): number[] {
     if (!Runner.groupPick || this.solo) return [id];
-    return [id, ...this.doc.groupsOf(id).filter(g => !g.off).flatMap(g => g.ids).filter(i => { const e = this.doc.get(i)!; return this.doc.isEditable(e) && (e.sp ?? 0) === this.doc.space; })];
+    return [id, ...this.pool.groupsOf(id).filter(g => !g.off).flatMap(g => g.ids).filter(i => { const e = this.pool.get(i)!; return this.pool.isEditable(e) && (e.sp ?? 0) === this.pool.space; })];
   }
 
   /** Đối tượng gần q nhất trong dung sai. */
   hit(q: Pt, tol: number, editable = true): Entity | null {
     let best: Entity | null = null, under: Entity | null = null, bd = tol;
-    for (const e of this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
-      if ((editable && !this.doc.isEditable(e)) || !this.doc.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
+    for (const e of this.pool.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol)) {
+      if ((editable && !this.pool.isEditable(e)) || !this.pool.framed(e)) continue; // khung ẩn thì không bấm trúng được, như AutoCAD
       const d = hitDist(e, q);
       if (e.type === 'hatch') { if (d === 0) under = e; continue; } // gạch chỉ được chọn khi không có gì khác
       if (d === 0 && isWide(e) && nearest(e, q)!.d > bd) { under = e; continue; } // trong lòng nét rộng: nhường đối tượng nằm gần con trỏ hơn
@@ -246,8 +252,8 @@ export class Runner {
   hits(q: Pt, tol: number, editable = true): Entity[] {
     const first = this.hit(q, tol, editable); if (!first) return [];
     const near: { e: Entity; d: number; i: number }[] = [];
-    this.doc.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).forEach((e, i) => {
-      if (e.id === first.id || (editable && !this.doc.isEditable(e)) || !this.doc.framed(e)) return;
+    this.pool.near({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol).forEach((e, i) => {
+      if (e.id === first.id || (editable && !this.pool.isEditable(e)) || !this.pool.framed(e)) return;
       const d = hitDist(e, q); if (d <= tol) near.push({ e, d: e.type === 'hatch' || (d === 0 && isWide(e) && nearest(e, q)!.d > tol) ? Infinity : d, i });
     });
     const seen = new Set(this.kin(first.id)), out = [first];

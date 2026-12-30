@@ -16,7 +16,7 @@ export function decodeScr(buf: ArrayBuffer, ansi = 'windows-1252'): string {
 /** Lệnh đọc hoặc ghi file: chỉ chạy khi người dùng đồng ý. */
 const FILES = new Set('SAVE SAVEAS PLOT PUBLISH MULTIPLOT PNGOUT JPGOUT WBLOCK ETRANSMIT XREF -XREF IMAGE -IMAGE XATTACH IMAGEATTACH DATAEXTRACTION DATALINKUPDATE BLOCKSPALETTE'.split(' '));
 /** Lệnh rời bản vẽ đang chạy, hoặc tự chạy riêng nên file lệnh không đợi được. */
-const BLOCKED = new Set('NEW OPEN CLOSE CLOSEALL RECOVER QUIT BEDIT BCLOSE SCRIPT RESUME MYCOMMANDS AICHAT LANGUAGE MULTIPLE'.split(' '));
+const BLOCKED = new Set('NEW OPEN CLOSE CLOSEALL RECOVER QUIT BEDIT BCLOSE REFEDIT REFSET REFCLOSE SCRIPT RESUME MYCOMMANDS AICHAT LANGUAGE MULTIPLE'.split(' '));
 /** Biến của AutoCAD về hộp thoại, tiếng vọng: HeronCAD không có, bỏ qua thì kết quả không đổi. */
 const IDLE = new Set('FILEDIA CMDDIA CMDECHO ATTDIA EXPERT BLIPMODE MENUECHO NOMUTT REGENMODE HIGHLIGHT'.split(' '));
 export type Step = { at: 'next' | 'end' | 'again' } | { at: 'stop'; why: string } | { at: 'delay'; ms: number } | /** Lệnh của giao diện, hoặc lệnh cần hỏi trước; go() chạy nó. */ { at: 'act'; cmd: Command; ask: boolean; go: () => unknown };

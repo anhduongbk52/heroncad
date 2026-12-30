@@ -5,7 +5,7 @@ import { Color, DimS, Entity, InsertS, LINE_GAP, Shape, TextS, bbox, metrics, li
 import { TextStyle } from './style';
 import { layout, most, runsOf } from './mtext';
 import { BlockDef, insertMat, makeAtts } from './blocks';
-import { Fld, FldEnv, BAD, CellVal, Res, evalTpl, exactOf, fldOf, mapRefs, formula, hasCode, num, rawFld, refsIn, shiftRefs, toFormula } from './field';
+import { Fld, FldEnv, BAD, CellVal, Res, fmtOf, refText, evalTpl, exactOf, fldOf, mapRefs, formula, hasCode, num, rawFld, refsIn, shiftRefs, toFormula } from './field';
 import { mkHatch } from './hatch';
 import { apply, invert } from './ops';
 import { G, askPt, isPt, askDist } from './ask';
@@ -132,12 +132,13 @@ export const withTab = <T extends InsertS>(e: T, t: Tab): T => ({ ...e, def: tab
 export const emptyCell = (): Cell => ({ s: '' });
 export const setCell = (t: Tab, i: number, j: number, c: Partial<Cell>): Tab => ({ ...t, cells: t.cells.map((r, a) => (a === i ? r.map((x, b) => (b === j ? { ...x, ...c } : x)) : r)) });
 /** Thêm (n > 0) trước vị trí at hoặc xóa (n < 0) từ at. Ô gộp và công thức đi theo. */
-export function resize(t: Tab, row: boolean, at: number, n: number): Tab {
+/** id: bảng này trong bản vẽ, để dời cả những ô tự viết đầy đủ Table(id).A1. */
+export function resize(t: Tab, row: boolean, at: number, n: number, id?: number): Tab {
   const size = row ? t.rows : t.cols, cells = t.cells.map(r => r.map(c => ({ ...c })));
   if (n < 0 && size.length + n < 1) return t;
   const k = row ? 0 : 1, end = at - n;
   cells.forEach((r, i) => r.forEach((c, j) => {
-    if (c.fld) { const f = fldOf(c), x = f && shiftRefs(f.t, row, at, n); if (f && x !== f.t) c.fld = { ...f, t: x! }; }
+    if (c.fld) { const f = fldOf(c), own = f && shiftRefs(f.t, row, at, n), x = own && id !== undefined ? shiftRefs(own, row, at, n, id) : own; if (f && x !== f.t) c.fld = { ...f, t: x! }; }
     if (!c.span) return;
     const p = row ? i : j, q = p + c.span[k], sp: [number, number] = [...c.span];
     if (n > 0) { if (at > p && at < q) sp[k] += n; } else {
@@ -174,7 +175,7 @@ const spoils = (v: string, old: string) => v.includes(BAD) && !old.includes(BAD)
 const later = (f: Fld, auto: boolean) => auto && /\\AcVar\s+Date\b/i.test(f.t);
 /** Bộ tính dùng chung cho nhiều bảng: ô trỏ sang bảng khác được tính theo giá trị mới của bảng đó, vòng tròn thì dừng. */
 function calculator(env: FldEnv, auto: boolean) {
-  const done = new Map<Cell, { c: Cell; n?: Res }>(), busy: Cell[] = [], loop = new Set<Cell>(), cov = new Map<Tab, ReturnType<typeof covers>>(), tabs = new Map<number, Tab | undefined>();
+  const done = new Map<Cell, { c: Cell; n?: Res }>(), busy: Cell[] = [], loop = new Set<Cell>(), rings: Cell[][] = [], cov = new Map<Tab, ReturnType<typeof covers>>(), tabs = new Map<number, Tab | undefined>();
   const at = (t: Tab, i: number, j: number): CellVal | null => {
     const x = t.cells[i]?.[j]; if (!x) return null;
     let k = cov.get(t); if (!k) cov.set(t, (k = covers(t)));
@@ -188,7 +189,7 @@ function calculator(env: FldEnv, auto: boolean) {
   const go = (t: Tab, c: Cell): { c: Cell; n?: Res } => {
     const f = fldOf(c), old = done.get(c);
     if (old || !f || later(f, auto)) return old ?? { c };
-    const k = busy.indexOf(c); if (k >= 0) { busy.slice(k).forEach(x => loop.add(x)); return { c: { ...c, s: BAD } }; } // mọi ô trên vòng đều sai, không ô nào được tính theo chữ cũ của ô kia
+    const k = busy.indexOf(c); if (k >= 0) { rings.push(busy.slice(k)); busy.slice(k).forEach(x => loop.add(x)); return { c: { ...c, s: BAD } }; } // mọi ô trên vòng đều sai, không ô nào được tính theo chữ cũ của ô kia
     busy.push(c);
     const E: FldEnv = { ...env, other, cell: (i, j) => at(t, i, j) }, got = evalTpl(f.t, E), v = got !== null && loop.has(c) ? BAD : got, keep = v === null || (auto && spoils(v, c.s));
     const n = keep || v === BAD ? null : exactOf(f.t, E);
@@ -198,13 +199,14 @@ function calculator(env: FldEnv, auto: boolean) {
     const r = { c: keep || v === c.s ? c : next(), ...(n !== null && { n }) };
     done.set(c, r); return r;
   };
-  const run = (t: Tab, id?: number): Tab => {
+  /** mine: t là nội dung mới của bảng id, chưa ghi vào bản vẽ. */
+  const run = (t: Tab, id?: number, mine = false): Tab => {
     if (!t.cells.some(r => r.some(c => c.fld))) return t;
-    if (id !== undefined) t = tab(id) ?? t;
+    if (id !== undefined) { if (mine) tabs.set(id, t); else t = tab(id) ?? t; }
     const cells = t.cells.map(r => { const n = r.map(c => go(t, c).c); return n.some((c, j) => c !== r[j]) ? n : r; });
     return cells.some((r, i) => r !== t.cells[i]) ? { ...t, cells } : t;
   };
-  return { run, env: { ...env, other } };
+  return { run, env: { ...env, other }, rings, tabs };
 }
 /** Môi trường tính theo chữ đang hiện trong các ô, không tính lại ô nào. */
 export function seenEnv(env: FldEnv): (t?: Tab) => FldEnv {
@@ -217,7 +219,26 @@ export function seenEnv(env: FldEnv): (t?: Tab) => FldEnv {
   return t => ({ ...env, other, ...(t && { cell: (i, j) => at(t, i, j) }) });
 }
 /** Tính lại mọi ô có trường; công thức vòng tròn hoặc sai cho ####, mã không hiểu thì giữ chữ cũ. auto: không thay chữ đang có bằng ####. */
-export const calcTab = (t: Tab, env: FldEnv, auto = false): Tab => calculator(env, auto).run(t);
+/** id: bảng t sẽ thay trong bản vẽ, để bảng khác trỏ về nó thấy nội dung mới. */
+export const calcTab = (t: Tab, env: FldEnv, auto = false, id?: number): Tab => calculator(env, auto).run(t, id, true);
+/** Các ô tạo thành vòng tròn, theo thứ tự trỏ tới nhau; ô của bảng khác có dấu * ở sau. null: không có vòng nào. */
+export function circleIn(t: Tab, env: FldEnv, id?: number): string[] | null {
+  const k = calculator(env, false); k.run(t, id, true); if (!k.rings.length) return null;
+  const name = (c: Cell) => { for (const o of new Set([t, ...k.tabs.values()])) if (o) for (let i = 0; i < o.cells.length; i++) { const j = o.cells[i].indexOf(c); if (j >= 0) return refText([i, j]) + (o === t ? '' : '*'); } return '?'; };
+  const r = k.rings.find(r => r.some(c => t.cells.some(l => l.includes(c)))) ?? k.rings[0]; return [...r, r[0]].map(name);
+}
+/** Một lần thêm (n > 0) hoặc xóa hàng, cột của bảng. */
+export interface Resized { row: boolean; at: number; n: number }
+/** Bảng id vừa đổi hàng, cột: dời địa chỉ trong mọi trường của bản vẽ trỏ tới nó. Bảng id tự lo phần của nó. Trả về số đối tượng được sửa. */
+export function shiftOthers(d: Doc, id: number, ops: readonly Resized[]): number {
+  let k = 0; if (!ops.length) return 0;
+  const fix = <T extends Shape>(e: T): T => mapFld(e, f => { if (!refsIn(f.t).includes(id)) return f; const t = ops.reduce((t, o) => shiftRefs(t, o.row, o.at, o.n, id), f.t); return t === f.t ? f : { ...f, t }; });
+  d.run(() => {
+    for (const e of d.every()) if (e.id !== id) { const n = fix(e); if (n !== e) { d.replace(e.id, n); k++; } }
+    for (const b of d.blocks) if (!b.xref && !b.tol) { const ents = b.ents.map(fix); if (ents.some((e, i) => e !== b.ents[i])) { d.redefine(b.name, ents); k++; } }
+  });
+  return k;
+}
 /** Chữ gõ của kích thước kèm trường, để dùng chung cách làm với chữ thường. */
 export const dimTxt = (e: DimS) => ({ s: e.text ?? '', ...(e.fld && { fld: e.fld }) });
 /** Mọi trường còn hiệu lực trong một đối tượng. */
@@ -266,9 +287,27 @@ export function updateFields(d: Doc, auto = false, es?: Entity[]): { found: numb
 /** Ô chứa điểm q của bản vẽ. */
 export function cellAt(e: InsertS & { def: { tab: Tab } }, q: Pt): [number, number] | null {
   const m = invert(insertMat(e)); if (!m) return null;
-  const p = apply(m, q), t = e.def.tab, R = heights(t), up = t.up ?? t.style.up; let x = 0, y = 0, i = -1, j = -1;
-  t.cols.forEach((w, k) => { if (p.x >= x && p.x < x + w) j = k; x += w; }); R.forEach((h, k) => { const v = up ? p.y : -p.y; if (v >= y && v < y + h) i = k; y += h; });
+  return cellIn(e.def, apply(m, q));
+}
+/** Chiều cao các hàng như hình đang vẽ: hình lấy nguyên từ file thì theo số ghi trong file. */
+const drawn = (d: BlockDef & { tab: Tab }) => (d.asis ? d.tab.rows : heights(d.tab));
+/** Ô chứa điểm p trong tọa độ của khối bảng. */
+function cellIn(d: BlockDef & { tab: Tab }, p: Pt): [number, number] | null {
+  const t = d.tab, R = drawn(d), up = t.up ?? t.style.up, X = p.x - d.base.x, Y = up ? p.y - d.base.y : d.base.y - p.y; let x = 0, y = 0, i = -1, j = -1;
+  t.cols.forEach((w, k) => { if (X >= x && X < x + w) j = k; x += w; }); R.forEach((h, k) => { if (Y >= y && Y < y + h) i = k; y += h; });
   return i < 0 || j < 0 ? null : covers(t).get(`${i},${j}`) ?? [i, j];
+}
+/** Bốn góc của vùng ô a tới b (đã kể ô gộp ở hai góc) trong tọa độ của khối bảng. */
+export function cellBox(d: BlockDef & { tab: Tab }, a: [number, number], b = a): Pt[] {
+  const t = d.tab, R = drawn(d), s = (t.up ?? t.style.up) ? 1 : -1, end = ([i, j]: [number, number]) => { const [r, c] = spanOf(t.cells[i][j]); return [i + r, j + c]; }, A = end(a), B = end(b), { x, y } = d.base;
+  const x0 = x + sum(t.cols, 0, Math.min(a[1], b[1])), x1 = x + sum(t.cols, 0, Math.max(A[1], B[1])), y0 = y + s * sum(R, 0, Math.min(a[0], b[0])), y1 = y + s * sum(R, 0, Math.max(A[0], B[0]));
+  return [pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1)];
+}
+/** Tìm ô của một khối chữ trong hình bảng theo chỗ đặt và nội dung (s: chữ đã bỏ khoảng trắng). Hình lấy từ file có thể lệch hàng chút ít nên chữ giống nhau được ưu tiên. */
+export function cellNear(d: BlockDef & { tab: Tab }): (p: Pt, s: string) => Cell | null {
+  const t = d.tab, flat = (c: Cell) => c.s.replace(/\s+/g, ''), by = new Map<string, { c: Cell; p: Pt }[]>(), cov = covers(t);
+  t.cells.forEach((r, i) => r.forEach((c, j) => { if (cov.has(`${i},${j}`) || !c.s) return; const k = flat(c), v = by.get(k), [a, , b] = cellBox(d, [i, j]), o = { c, p: pt((a.x + b.x) / 2, (a.y + b.y) / 2) }; if (v) v.push(o); else by.set(k, [o]); }));
+  return (p, s) => { const q = cellIn(d, p), c = q && t.cells[q[0]][q[1]]; if (c && flat(c) === s) return c; const far = (o: { p: Pt }) => Math.hypot(o.p.x - p.x, o.p.y - p.y), l = by.get(s); return l ? l.reduce((m, o) => (far(o) < far(m) ? o : m)).c : c; };
 }
 /** Điểm nắm: góc đặt bảng, mép phải từng cột, mép dưới bảng. */
 export function tabGrips(e: InsertS): Pt[] {
@@ -333,10 +372,11 @@ function oldTable(e: Shape | undefined): TableData | null {
 }
 
 /** Đặt bảng mới, hoặc thay nội dung bảng edit. */
-export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number): G<void> {
-  const d = h.doc, old = edit === undefined ? undefined : d.get(edit), t = calcTab('cells' in data ? data : fromData(data, d.textStyle), d.env()), n = t.rows.length - (kindOf(t, 0) === 'title' ? 1 : 0);
+/** ops: những lần thêm, xóa hàng cột đã làm trong lúc sửa, để dời địa chỉ ở nơi khác trỏ tới bảng này. */
+export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number, ops: readonly Resized[] = []): G<void> {
+  const d = h.doc, old = edit === undefined ? undefined : d.get(edit), t = calcTab('cells' in data ? data : fromData(data, d.textStyle), d.env(), false, edit), n = t.rows.length - (kindOf(t, 0) === 'title' ? 1 : 0);
   if (old?.type === 'insert') {
-    d.replace(old.id, withTab(old, t)); if (!old.def.tab && !d.blockCount(old.def.name)) d.removeBlock(old.def.name);
+    d.run(() => { d.replace(old.id, withTab(old, t)); const k = shiftOthers(d, old.id, ops); if (k) h.log(tr`Đã dời địa chỉ ô trong ${k} đối tượng khác trỏ tới bảng này.`); }); if (!old.def.tab && !d.blockCount(old.def.name)) d.removeBlock(old.def.name);
     h.log(tr`Đã cập nhật bảng ${n} hàng, ${t.cols.length} cột.`);
     return;
   }
@@ -347,7 +387,7 @@ export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number): G<vo
 export function typed(c: Cell, s: string): Cell {
   if (s === (c.fld && fldOf(c) ? toFormula(c.fld.t) ?? c.s : c.s)) return c;
   const { fld, num: _, mt, blk, ...o } = c, keep = blk && !s.trim() ? { blk } : {};
-  if (/^\s*=\s*\S/.test(s)) { const t = formula(s); return { ...o, s: BAD, fld: { t, v: BAD } }; }
+  if (/^\s*=\s*\S/.test(s)) { const t = formula(s, c.fld && fldOf(c) ? fmtOf(c.fld.t) : undefined); return { ...o, s: BAD, fld: { t, v: BAD } }; }
   const p = mt && mt.v === c.s ? /^\{?((?:\\[fFHCWQTAcp][^;\\]*;|\\[LOKlok])+)/.exec(mt.t)?.[1] : undefined;
   return { ...o, ...keep, s, ...(p && s && { mt: { t: `{${p}${s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P')}}`, v: s } }) };
 }
