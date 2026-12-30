@@ -3,10 +3,11 @@
  * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
  */
 import type { ImgDef } from './image';
-import { tr } from './lang';
+import { lang, tr } from './lang';
+import { EN } from './en';
 import { DimOver, DimStyle, textH } from './dimstyle';
-import { Box, Pt, add, dist, mul, pt, polar, sub, unit } from './geom';
-import { Entity, Shape, TextS, hitDist, bbox, nearest } from './entities';
+import { Box, Pt, add, boxOf, dist, mul, pt, polar, sub, unit } from './geom';
+import { Entity, Shape, TextS, hitDist, bbox, inWindow, nearest } from './entities';
 import { isWide } from './width';
 import { overlap } from './geom';
 import { Doc } from './doc';
@@ -22,7 +23,7 @@ export type Req =
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean }
   | { kind: 'pick'; msg: string; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
-  | { kind: 'text'; msg: string; def?: string; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
+  | { kind: 'text'; msg: string; def?: string; /** Nội dung tự do: trong file lệnh, dấu cách là ký tự chứ không phải Enter. */ free?: boolean; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
 /** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
 export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
@@ -43,6 +44,11 @@ export function parsePoint(s: string, last: Pt): Pt | null {
 }
 export const parseNum = (s: string) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s.trim()) ? +s : null);
 
+/** Chữ gõ ứng với lựa chọn nào: mã của nó, hoặc phần đầu tên tiếng Anh dài hơn mã (Close, WINDOW). Dấu _ ở đầu là cách AutoCAD ghi tên gốc. */
+export function optOf(opts: Opts | undefined, s: string): string | null {
+  const w = s.trim().toUpperCase().replace(/^_/, ''); if (!opts || !w) return null; if (Object.hasOwn(opts, w)) return w;
+  return w.length > 2 && /^[A-Z ]+$/.test(w) ? Object.keys(opts).filter(k => w.startsWith(k) && (lang === 'en' ? opts[k] : EN[opts[k]] ?? '').toUpperCase().startsWith(w)).sort((a, b) => b.length - a.length)[0] ?? null : null;
+}
 /** Nơi đọc được file: gắn, nạp lại, đổi đường dẫn bản vẽ tham chiếu. */
 export interface RefHost { attachImage(path?: string): void; reloadImages(defs: ImgDef[]): void; attach(o: { overlay?: boolean; path?: string }): void; reload(names: string[]): void; relink(name: string, path: string): void }
 export class Runner {
@@ -52,6 +58,8 @@ export class Runner {
   prevSel = new Set<number>();
   active: { cmd: Command; gen: Cmd; req: Req } | null = null;
   lastCmd = '';
+  /** File lệnh đang chạy: vài lệnh hỏi ngắn hơn, đúng như AutoCAD khi đọc .scr. */
+  scripted = false;
   /** Điểm nhập gần nhất, gốc cho tọa độ @. */
   last: Pt = pt(0, 0);
   /** Vị trí con trỏ sau khi bắt điểm/vuông góc. */
@@ -76,7 +84,7 @@ export class Runner {
 
   register(cs: Command[]) { for (const c of cs) this.commands.set(c.name, c); }
   find(word: string): Command | undefined {
-    const w = word.trim().toUpperCase();
+    const w = word.trim().toUpperCase().replace(/^['._]+(?=.)/, ''); // '_ZOOM, _.LINE: tiền tố của AutoCAD
     return this.commands.get(w) ?? [...this.commands.values()].find(c => c.aliases.includes(w));
   }
   get req() { return this.active?.req ?? null; }
@@ -98,7 +106,7 @@ export class Runner {
   private step(a: Ans, first = false) {
     const cur = this.active;
     if (!cur) return;
-    this.snapOnce = null;
+    this.snapOnce = null; this.frame = null;
     if (cur.req?.kind === 'select' && this.sel.size) this.prevSel = new Set(this.sel);
     try {
       const r = first ? cur.gen.next() : cur.gen.next(a);
@@ -110,7 +118,9 @@ export class Runner {
     }
     this.onChange();
   }
-  private finish() { this.active = null; this.show = null; this.doc.commit(); this.prune(); }
+  /** Đang gõ khung chọn W hoặc C ở dòng lệnh; a là góc đầu. */
+  private frame: { cross: boolean; a?: Pt } | null = null;
+  private finish() { this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.prune(); }
   prune() { for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
@@ -144,20 +154,29 @@ export class Runner {
 
   /** Xử lý một dòng nhập từ bàn phím. */
   submit(raw: string) {
-    const s = raw.trim(), up = s.toUpperCase(), r = this.req;
+    const s = raw.trim(), up = s.toUpperCase().replace(/^_/, ''), r = this.req, op = r && 'opts' in r ? optOf(r.opts, s) : null;
     if (!r) { if (s) this.start(s); else if (this.lastCmd) this.start(this.lastCmd); return; }
     if (r.kind === 'text') return this.step({ text: raw === '' && r.def !== undefined ? r.def : raw });
     if (r.kind === 'select') {
       if (!s) return this.step(null);
-      if (r.opts && up in r.opts) return this.step({ opt: up });
+      if (op && !this.frame) return this.step({ opt: op });
+      if (!this.frame && /^(W(INDOW)?|C(ROSSING)?)$/.test(up)) { this.frame = { cross: up[0] === 'C' }; return this.log(tr('Góc thứ nhất của khung chọn, dạng x,y')); }
+      const q = parsePoint(s, this.last);
+      if (q) {
+        this.last = q; const f = this.frame, take = (es: (Entity | null)[]) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); l.forEach(e => this.kin(e.id).forEach(i => this.sel.add(i))); this.selected(); };
+        if (!f) return take([this.hit(q, this.aper())]); if (!f.a) { f.a = q; return this.log(tr('Góc đối diện')); }
+        this.frame = null; const b = boxOf([f.a, q]); return take(this.doc.near(b).filter(e => this.doc.isEditable(e) && inWindow(e, b, f.cross)).sort((x, y) => y.id - x.id)); // cái mới vẽ đứng trước, như AutoCAD
+      }
       if (up === 'ALL') { for (const e of this.doc.list()) if (this.doc.isEditable(e)) this.sel.add(e.id); return this.selected(); }
       const free = (id: number) => { const e = this.doc.get(id); return !!e && this.doc.isEditable(e); };
-      if (up === 'L') { const e = this.doc.visible().filter(e => this.doc.isEditable(e)).at(-1); if (e) this.kin(e.id).forEach(i => this.sel.add(i)); return this.selected(); }
+      if (up === 'L') { const e = this.newest(); if (e) this.kin(e.id).forEach(i => this.sel.add(i)); return this.selected(); }
       if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); ids.forEach(i => this.sel.add(i)); return this.selected(); }
-      return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước).'), true);
+      return this.log(tr('Hãy chọn đối tượng rồi nhấn Enter. Có thể gõ ALL (tất cả), L (cuối cùng), P (nhóm trước), W hoặc C rồi hai góc khung.'), true);
     }
     if (!s) return this.step(null);
-    if (r.opts && up in r.opts) return this.step({ opt: up });
+    if (op) return this.step({ opt: op });
+    if (r.kind === 'pick') { if (up === 'L') { const e = this.newest(); return e ? this.step({ id: e.id, p: nearest(e, this.cursor)?.p ?? this.cursor, shift: false }) : this.log(tr('Không có đối tượng nào ở đó.'), true); }
+      const q = parsePoint(s, this.last); if (q) { this.last = q; const e = this.hit(q, this.aper()); return e ? this.step({ id: e.id, p: q, shift: false }) : this.log(tr('Không có đối tượng nào ở đó.'), true); } }
     const n = parseNum(s);
     if (r.kind === 'point') {
       const p = parsePoint(s, this.last);
@@ -175,6 +194,19 @@ export class Runner {
     if (n !== null && r.num) return this.step({ num: n });
     this.log(tr`Giá trị "${s}" không hợp lệ.`, true);
   }
+
+  /** Đối tượng tạo ra sau cùng (L), không theo thứ tự trước sau: hatch nằm dưới đường biên vẫn là cái mới nhất. */
+  private newest(): Entity | undefined {
+    const b = this.sunk.get(this.doc); let m: Entity | undefined, top = -Infinity;
+    for (const e of this.doc.visible()) { const k = (e.type === 'hatch' ? b?.get(e.id) : undefined) ?? e.id; if (k > top && this.doc.isEditable(e)) { m = e; top = k; } }
+    return m;
+  }
+  /** Hatch vừa vẽ được đưa xuống dưới nên đổi id; nhớ id lúc tạo để biết cái nào mới hơn. */
+  private sunk = new WeakMap<Doc, Map<number, number>>();
+  addUnder(s: Shape) { const id = this.doc.add(s), [to] = this.doc.order([id], 'back'); let m = this.sunk.get(this.doc); if (!m) this.sunk.set(this.doc, m = new Map()); m.set(to, id); }
+
+  /** Ô chọn khi gõ tọa độ thay cho bấm chuột: 1/200 bề rộng khung nhìn. */
+  private aper() { const b = this.view.box(); return (b.x1 - b.x0) / 200; }
 
   /** PICKSTYLE: bấm một đối tượng thì chọn cả nhóm chứa nó. solo tạm tắt việc đó khi sửa chính nhóm. */
   static groupPick = true;

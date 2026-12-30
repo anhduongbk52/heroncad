@@ -11,6 +11,7 @@ import { flatten, inside, mkHatch } from './hatch';
 import { buildRegions } from './region';
 import type { Cmd, Command, Runner } from './runner';
 
+function* askFree(msg: string): G<string | null> { const a = yield { kind: 'text', msg, free: true }; return a && 'text' in a ? a.text : null; }
 function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text : null; }
 const label = (p: Pt, s: string, h: number): Shape => ({ type: 'text', p, h, rot: 0, s, ha: 1, va: 2 });
 const arrow = (a: Pt, b: Pt, z: number): Shape => { const u = unit(sub(b, a)), n = mul(perp(u), z / 6), q = add(a, mul(u, z)); return mkHatch([poly([a, add(q, n), sub(q, n)], true).v], 'SOLID', 1, 0); };
@@ -79,7 +80,7 @@ export function textAlong(e: Shape, q: Pt, s: string, h: number, st: ReturnType<
   return chars.flatMap((ch, k) => { const m = x + (dir * w[k]) / 2; x += dir * w[k]; return ch.trim() ? [put(m, ch)] : []; });
 }
 function* cTextAlong(h: Runner): Cmd {
-  const s = (yield* askText(tr('Nội dung chữ')))?.trim();
+  const s = (yield* askFree(tr('Nội dung chữ')))?.trim();
   if (!s) return;
   h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), h.mem.textH, v => v > 0))!;
   const mk = (e: Shape, p: Pt) => textAlong(e, p, s, h.mem.textH, styled(h.doc.textStyle));

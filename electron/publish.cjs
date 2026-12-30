@@ -1,7 +1,7 @@
 /** Ghi PDF hàng loạt và ảnh xuất ra. Chỉ ghi vào file hoặc thư mục người dùng vừa chọn qua hộp thoại. */
 const { tr } = require('./lang.cjs');
 const { app, ipcMain, dialog, BrowserWindow } = require('electron');
-const fs = require('node:fs/promises'), path = require('node:path');
+const fs = require('node:fs/promises'), path = require('node:path'), zip = require('./zip.cjs');
 
 const plain = n => typeof n === 'string' && n.length < 240 && n === path.basename(n) && !/[<>:"/\\|?*\0-\x1f]/.test(n) && /^[^.\s].*\.pdf$/i.test(n);
 /** Các file .ctb của AutoCAD trên máy, chỉ đọc; trùng tên giữa nhiều phiên bản thì lấy file sửa sau cùng. */
@@ -40,6 +40,18 @@ module.exports = function publish({ winOf }) {
     } finally { if (jobs.get(id) === job) jobs.delete(id); if (!win.isDestroyed()) win.destroy(); await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 }).catch(() => {}); }
   });
   ipcMain.on('publish-stop', e => jobs.get(e.sender.id)?.end?.());
+  // Bảng số liệu: parts là các file trong XLSX, text là CSV. comma: máy viết số bằng dấu phẩy thập phân
+  ipcMain.handle('sheet-to', async (e, name) => {
+    const x = /\.xlsx$/i.test(name) ? ['Excel', ['xlsx']] : ['CSV', ['csv']], r = await dialog.showSaveDialog(winOf(e), { filters: [{ name: x[0], extensions: x[1] }], defaultPath: name }); if (r.canceled) return null;
+    let comma = false; try { comma = (1.5).toLocaleString(app.getSystemLocale()).includes(','); } catch { /* máy không báo vùng */ } outs.add(r.filePath); return { path: r.filePath, comma };
+  });
+  ipcMain.handle('sheet-write', async (_, { to, parts, text }) => {
+    if (!outs.has(to) || !/\.(xlsx|csv)$/i.test(to)) throw new Error(tr('Nơi lưu chưa được chọn qua hộp thoại.'));
+    const tmp = `${to}.${process.pid}.tmp`;
+    try { if (/\.csv$/i.test(to)) await fs.writeFile(tmp, String(text), 'utf8'); else await zip(tmp, parts.map(p => ({ name: String(p.name), data: async () => Buffer.from(String(p.text), 'utf8') })), new Date()); await fs.rename(tmp, to); }
+    catch (x) { await fs.rm(tmp, { force: true }).catch(() => {}); throw ['EPERM', 'EBUSY', 'EACCES'].includes(x.code) ? new Error(tr('File đang mở ở chương trình khác hoặc không có quyền ghi. Hãy đóng nó hoặc lưu sang tên khác.')) : x; }
+    return path.basename(to);
+  });
   ipcMain.handle('image-to', async (e, name) => { const x = /\.png$/i.test(name) ? ['PNG', ['png']] : ['JPEG', ['jpg', 'jpeg']], r = await dialog.showSaveDialog(winOf(e), { filters: [{ name: x[0], extensions: x[1] }], defaultPath: name }); if (r.canceled) return null; outs.add(r.filePath); return r.filePath; });
   ipcMain.handle('image-write', async (_, { to, data }) => { if (!outs.has(to) || !/\.(png|jpe?g)$/i.test(to)) throw new Error(tr('Nơi lưu chưa được chọn qua hộp thoại.')); await fs.writeFile(to, Buffer.from(data)); return path.basename(to); });
 };

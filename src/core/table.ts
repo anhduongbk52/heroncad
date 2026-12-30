@@ -36,7 +36,7 @@ export interface Cell {
 /** Kiểu của một loại hàng. bd theo thứ tự: trên, ngang trong, dưới, trái, dọc trong, phải. */
 export interface RowStyle { h: number; al: Al9; color?: Color; bg?: Color | null; st?: TextStyle; bd?: Edge[] }
 export interface TabStyle { name: string; mh: number; mv: number; up?: boolean; noTitle?: boolean; noHead?: boolean; data: RowStyle; title: RowStyle; head: RowStyle }
-export interface Tab { style: TabStyle; mh?: number; mv?: number; up?: boolean; noTitle?: boolean; noHead?: boolean; cols: number[]; rows: number[]; cells: Cell[][] }
+export interface Tab { style: TabStyle; mh?: number; mv?: number; up?: boolean; noTitle?: boolean; noHead?: boolean; cols: number[]; rows: number[]; cells: Cell[][]; /** Cách trích số liệu đã sinh ra bảng (dataex.ts). */ ex?: string }
 export type RowKind = 'title' | 'head' | 'data';
 
 /** Kiểu Standard của AutoCAD hệ mét, co giãn theo cỡ chữ. */

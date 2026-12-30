@@ -1,6 +1,6 @@
 /** Nhóm đối tượng, ẩn tạm, và các lệnh AutoCAD bổ sung cho sửa hình, layer, chữ, kích thước, khối. */
 import { tr } from './lang';
-import { G, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap } from './ask';
+import { G, askNum, askOpt, askPt, askFree, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap } from './ask';
 import { Pt, add, ang, cross, dist, dot, mid, mul, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
 import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly, prims, readable, textBox, textCorners, uTol } from './entities';
 import { isPick, pickOne } from './commands2';
@@ -34,7 +34,7 @@ function* cGroup(h: Runner): Cmd {
   while (!h.sel.size || name || desc) {
     const a = yield { kind: 'select', msg: name ? tr`Chọn đối tượng cho nhóm "${name}", Enter để tạo` : tr('Chọn đối tượng cần gộp nhóm, Enter để tạo'), opts: { N: tr('Đặt tên'), D: tr('Mô tả') } };
     if (!a || !('opt' in a)) break;
-    if (a.opt === 'N') { const n = yield* askText(tr('Tên nhóm')); if (n) name = badGroup(h, n); } else desc = (yield* askText(tr('Mô tả nhóm'), desc)) ?? desc;
+    if (a.opt === 'N') { const n = yield* askText(tr('Tên nhóm')); if (n) name = badGroup(h, n); } else desc = (yield* askFree(tr('Mô tả nhóm'), desc)) ?? desc;
   }
   const es = [...h.sel].sort((a, b) => a - b);
   if (!es.length) return;
@@ -185,16 +185,17 @@ function* cMline(h: Runner): Cmd {
 // ---------- Thuộc tính và layer ----------
 const layerNamed = (d: Doc, n: string) => d.layers.find(l => l.name.toLowerCase() === n.toLowerCase())?.name ?? err(tr`Không có layer "${n}".`);
 const NONE = 'BYLAYER';
-function* askColor(def?: string): G<{ v?: number | string } | null> {
+export function* askColor(def?: string): G<{ v?: number | string } | null> {
   const s = (yield* askText(tr('Màu: số 1-255, #rrggbb hoặc BYLAYER'), def ?? NONE))?.toUpperCase(); if (!s) return null;
   if (s === NONE) return {}; if (s === 'BYBLOCK') return { v: 0 };
+  const named = ['RED', 'YELLOW', 'GREEN', 'CYAN', 'BLUE', 'MAGENTA', 'WHITE'].indexOf(s) + 1; if (named) return { v: named };
   return /^\d+$/.test(s) && +s >= 1 && +s <= 255 ? { v: +s } : /^#[0-9A-F]{6}$/.test(s) ? { v: s.toLowerCase() } : err(tr`Màu "${s}" không hợp lệ.`);
 }
-function* askLtype(d: Doc, def?: string): G<{ v?: string } | null> {
+export function* askLtype(d: Doc, def?: string): G<{ v?: string } | null> {
   const s = (yield* askText(tr`Kiểu nét (${[NONE, ...Object.keys(d.ltypes)].join(', ')})`, def ?? NONE))?.toUpperCase(); if (!s) return null;
   return s === NONE ? {} : s === 'BYBLOCK' ? { v: s } : { v: Object.keys(d.ltypes).find(k => k.toUpperCase() === s) ?? err(tr`Không có kiểu nét "${s}".`) };
 }
-function* askLw(def?: number): G<{ v?: number } | null> {
+export function* askLw(def?: number): G<{ v?: number } | null> {
   const s = (yield* askText(tr`Bề dày nét theo mm (${LWEIGHTS.map(v => (v / 100).toFixed(2)).join(', ')}) hoặc BYLAYER`, def === undefined || def < 0 ? NONE : String(def / 100)))?.toUpperCase(); if (!s) return null;
   const v = parseFloat(s); return s === NONE ? {} : v >= 0 && v <= 2.11 ? { v: nearLw(Math.round(v * 100)) } : err(tr`Giá trị "${s}" không hợp lệ.`);
 }
@@ -202,7 +203,9 @@ function* cColor(h: Runner): Cmd { const c = yield* askColor(h.doc.color === und
 function* cLinetype(h: Runner): Cmd { const c = yield* askLtype(h.doc, h.doc.ltype); if (c) h.doc.ltype = c.v; }
 function* cLweight(h: Runner): Cmd { const c = yield* askLw(h.doc.lw); if (c) h.doc.lw = c.v; }
 function* cChprop(h: Runner): Cmd {
-  const es = yield* select(h); if (!es.length) return;
+  const es = yield* select(h); if (es.length) yield* props(h, es);
+}
+export function* props(h: Runner, es: Entity[]): Cmd {
   for (;;) {
     const o = yield* askOpt(tr('Thuộc tính cần đổi'), { C: tr('Màu'), LA: 'Layer', LT: tr('Kiểu nét'), LW: tr('Bề dày nét'), X: tr('Xong') }, 'X');
     if (o === 'X') return;
@@ -287,7 +290,7 @@ function* cDimTedit(h: Runner): Cmd {
 }
 function* cDimEdit(h: Runner): Cmd {
   const o = yield* askOpt(tr('Sửa kích thước'), { H: tr('Chữ về chỗ cũ'), N: tr('Chữ mới'), R: tr('Xoay chữ'), O: tr('Nghiêng đường gióng') }, 'H');
-  const s = o === 'N' ? yield* askText(tr('Chữ kích thước (<> là giá trị đo)'), '<>') : null, v = o === 'R' ? yield* askNum(tr('Góc chữ (độ)'), 0) : o === 'O' ? yield* askNum(tr('Góc đường gióng so với trục X (độ), 0 để trở lại vuông góc'), 0) : null;
+  const s = o === 'N' ? yield* askFree(tr('Chữ kích thước (<> là giá trị đo)'), '<>') : null, v = o === 'R' ? yield* askNum(tr('Góc chữ (độ)'), 0) : o === 'O' ? yield* askNum(tr('Góc đường gióng so với trục X (độ), 0 để trở lại vuông góc'), 0) : null;
   for (const e of yield* dims(h)) {
     if (o === 'H') h.doc.replace(e.id, home(e)); else if (o === 'N') { const { text, ...g } = e; h.doc.replace(e.id, s && s !== '<>' ? { ...g, text: s } : (g as DimS)); }
     else if (o === 'R') h.doc.replace(e.id, { ...e, ta: readable(v! * deg) }); else if (straightDim(e)) { const { ob, ...g } = e; h.doc.replace(e.id, v ? { ...g, ob: v * deg } : (g as DimS)); }
@@ -370,7 +373,7 @@ export const MORE8: Command[] = [
   c('HIDEOBJECTS', ['HIDE'], tr('Ẩn đối tượng'), T, cHide), c('ISOLATEOBJECTS', ['ISOLATE'], tr('Cô lập đối tượng'), T, cIsolate), c('UNISOLATEOBJECTS', ['UNISOLATE', 'UNHIDE'], tr('Hiện lại đối tượng'), T, cUnisolate),
   c('REVERSE', [], tr('Đảo chiều đường'), M, cReverse), c('BLEND', ['BLE'], tr('Nối cong trơn'), M, cBlend), c('BREAKATPOINT', [], tr('Ngắt tại một điểm'), M, cBreakPoint), c('EXTRIM', [], tr('Cắt mọi thứ ở một phía'), M, cExtrim),
   c('MOCORO', [], tr('Dời, chép, xoay, tỷ lệ'), M, cMocoro), c('OOPS', [], tr('Trả lại phần vừa xóa'), M, cOops), c('ADDSELECTED', [], tr('Vẽ thêm như mẫu'), D, cAddSelected), c('MLINE', ['ML'], tr('Nét đôi'), D, cMline),
-  c('CHPROP', ['CHANGE'], tr('Đổi thuộc tính'), M, cChprop), c('SETBYLAYER', [], tr('Đưa về theo layer'), M, cByLayer), c('COLOR', ['COL', 'COLOUR', 'DDCOLOR'], tr('Màu hiện hành'), T, cColor), c('LINETYPE', ['LT', 'LTYPE'], tr('Kiểu nét hiện hành'), T, cLinetype), c('LWEIGHT', ['LW', 'LINEWEIGHT'], tr('Bề dày nét hiện hành'), T, cLweight),
+  c('CHPROP', [], tr('Đổi thuộc tính'), M, cChprop), c('SETBYLAYER', [], tr('Đưa về theo layer'), M, cByLayer), c('COLOR', ['COL', 'COLOUR', 'DDCOLOR', '-COLOR', 'CECOLOR'], tr('Màu hiện hành'), T, cColor), c('LINETYPE', ['LT', 'LTYPE', 'CELTYPE'], tr('Kiểu nét hiện hành'), T, cLinetype), c('LWEIGHT', ['LW', 'LINEWEIGHT'], tr('Bề dày nét hiện hành'), T, cLweight),
   c('COPYTOLAYER', [], tr('Chép sang layer'), L, cCopyToLayer), c('LAYERP', [], tr('Trả layer về trước'), L, cLayerP),
   c('TJUST', ['JUSTIFYTEXT'], tr('Đổi cách căn chữ'), M, cTjust), c('TXT2MTXT', [], tr('Gộp chữ thành đoạn'), M, cTxt2Mtxt), c('TORIENT', [], tr('Xoay chữ dễ đọc'), M, cTorient), c('TCOUNT', [], tr('Đánh số chữ'), M, cTcount), c('TCIRCLE', [], tr('Khung quanh chữ'), M, cTcircle), c('TEXTFIT', [], tr('Co giãn chữ'), M, cTextFit),
   c('DIMARC', ['DAR'], tr('Chiều dài cung'), K, cDimArc), c('DIMSPACE', [], tr('Giãn đều kích thước'), K, cDimSpace), c('DIMTEDIT', ['DIMTED'], tr('Dời chữ kích thước'), K, cDimTedit), c('DIMEDIT', ['DED', 'DIMED'], tr('Sửa kích thước', 'lệnh'), K, cDimEdit), c('DIMOVERRIDE', ['DOV', 'DIMOVER'], tr('Đặt riêng biến kích thước'), K, cDimOverride), c('DIMUPDATE', [], tr('Cập nhật theo kiểu'), K, cDimUpdate),

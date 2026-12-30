@@ -13,7 +13,7 @@ import { boundsOf, grips } from '../core/ops';
 import { Clip, PasteMode, extract, generated, makeClip, openBlock, pack, pasteCmd, saveBlock, unpack } from '../core/clip';
 import { BlockDef } from '../core/blocks';
 import { askPt, isPt, select } from '../core/ask';
-import { tableCmd, tableOf } from '../core/table';
+import { type Tab as TableTab, isTab, tableCmd, tableOf, withTab } from '../core/table';
 import { tolCmd } from '../core/tol';
 import { layerManager } from './layers';
 import { layerStates } from './lstates';
@@ -51,6 +51,14 @@ import { Chat } from './chat';
 import { runCode } from './sandbox';
 import { Script } from '../core/script';
 import { Args, UserCmd, gather } from '../core/usercmd';
+import { DataFile, dataDialog } from './dataex';
+import { libraryPane } from './library';
+import { partDialog } from './parts';
+import { Scr, decodeScr } from '../core/scr';
+import { MINE } from '../core/usercmd';
+import { changeParts, partCmd, partOf, partSize } from '../core/parts';
+import { type Clash, type LibItem, bringBlock, clashes, libScale } from '../core/library';
+import { collect, extractTab, extracts, tabulate, toRefresh } from '../core/dataex';
 import { applyPrefs, paneOn, prefs, setPane, setSide, sideOn, splitter } from './prefs';
 import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
@@ -347,6 +355,7 @@ over.addEventListener('dblclick', e => {
   if (frameOf(x as Shape)) go('KHUNGTEN');
   else if (tableOf(x as Shape)) go('TABLE');
   else if (x.type === 'insert' && x.def.tol) go('TOLERANCE');
+  else if (partOf(x as Shape)) go('PARTS');
   else if (x.type === 'hatch') go('HATCHEDIT');
   else if (x.type === 'insert' && x.def.xref) go('XREF');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
@@ -832,6 +841,89 @@ function publishCmd(multi = false) {
     wait(null); if (bad.length) await ask(tr('Có file không đọc được'), bad.join('\n'), [['ok', tr('Đã hiểu')]]); return out;
   }, log, () => input.focus());
 }
+// ---------- File lệnh SCRIPT ----------
+let scr: Scr | null = null, scrText: { name: string; text: string } | null = null, running = false, halt = false;
+const scrStop = el('button', { type: 'button', onclick: () => { halt = true; } }, tr('Dừng (Esc)')), scrMsg = el('span', { role: 'status' }), scrBar = el('div', { id: 'scr', hidden: true }, scrMsg, scrStop); $('stage').append(scrBar);
+// Trong lúc file lệnh chạy, chuột và phím không được chen vào; Esc để dừng. Hộp thoại do lệnh mở ra thì vẫn dùng bình thường
+for (const t of ['keydown', 'keypress', 'beforeinput', 'pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'drop'] as const) window.addEventListener(t, e => { if (!running || document.querySelector('dialog[open]')) return; if (t === 'keydown' && (e as KeyboardEvent).key === 'Escape') halt = true; if (scrBar.contains(e.target as Node)) return; e.preventDefault(); e.stopImmediatePropagation(); }, true);
+const nap = (ms: number) => new Promise(r => setTimeout(r, ms));
+function scriptCmd() {
+  if (running) return; const i = el('input', { type: 'file', accept: '.scr' });
+  i.onchange = async () => { const f = i.files?.[0]; if (!f) return; try { scrText = { name: f.name, text: decodeScr(await f.arrayBuffer(), nextLang() === 'vi' ? 'windows-1258' : 'windows-1252') }; await runScr(new Scr(h, scrText.text, f.name, MINE)); } catch (e) { h.log(tr`Không đọc được ${f.name}: ${errText(e)}`, true); } }; i.click();
+}
+async function runScr(s: Scr) {
+  if (running) return; h.cancel(true); running = true; halt = false; scr = s; h.onChange = () => {}; s.begin(); const t0 = performance.now(); let why: string | null = null, last = performance.now(), n = 0;
+  const show = () => { scrMsg.textContent = tr`${s.name}: dòng ${s.line}/${s.total} ${h.active?.cmd.name ?? s.word}`; scrBar.hidden = false; draw(true); };
+  try {
+    show();
+    for (;;) {
+      if (halt) { why = tr('đã dừng theo yêu cầu'); break; }
+      const r = s.step(); n++; if (r.at === 'end') break; if (r.at === 'stop') { why = r.why; break; }
+      if (r.at === 'delay') { show(); for (const end = performance.now() + r.ms; !halt && performance.now() < end; ) await nap(Math.min(50, end - performance.now())); last = performance.now(); }
+      else if (r.at === 'act') {
+        show(); if (r.ask && (await ask(tr('File lệnh muốn dùng file'), tr`Dòng ${s.line} của ${s.name} chạy lệnh ${r.cmd.name} (${r.cmd.label}), lệnh này đọc hoặc ghi file. Chỉ đồng ý nếu bạn biết file lệnh này làm gì.`, [['', tr('Dừng file lệnh')], ['yes', tr('Cho chạy lệnh này')]])) !== 'yes') { why = tr`không được phép chạy ${r.cmd.name}`; break; }
+        await r.go(); do await nap(20); while (document.querySelector('dialog[open]')); last = performance.now();
+      } else if (r.at === 'again' || performance.now() - last > 60) { show(); await nap(0); last = performance.now(); }
+    }
+  } catch (e) { why = errText(e); console.error(e); }
+  finally {
+    if (!why && h.active) h.log(tr`Hết file lệnh khi lệnh ${h.active.cmd.name} còn đang hỏi, nên lệnh được kết thúc.`);
+    s.finish(); running = false; scrBar.hidden = true; h.onChange = refresh; h.lastCmd = 'SCRIPT';
+  }
+  if (why) h.log(tr`${s.name} dừng ở dòng ${s.line} ("${s.word}"): ${why}.${s.left ? tr(' RESUME để chạy tiếp từ sau chỗ này.') : ''}`.replace(/\.\./g, '.'), true);
+  else { h.log(tr`Đã chạy xong ${s.name}: ${s.total} dòng, ${((performance.now() - t0) / 1000).toFixed(1)} giây. Ctrl+Z hoàn tác cả lượt.`); scr = null; }
+  refresh(); draw(true); input.focus();
+}
+function resumeCmd() { if (!scr?.left) h.log(tr('Không có file lệnh nào đang dừng.'), true); else if (!scr.here) h.log(tr('Hãy mở lại bản vẽ mà file lệnh đang chạy dở.'), true); else void runScr(scr); }
+function rscriptCmd() { if (!scrText) h.log(tr('Chưa chạy file lệnh nào.'), true); else void runScr(new Scr(h, scrText.text, scrText.name, MINE)); }
+// ---------- Chi tiết theo tham số ----------
+/** Đang chọn chi tiết đã đặt thì sửa chúng, không thì đặt chi tiết mới. */
+function partsCmd() {
+  if (busy()) return; const doc = h.doc, es = [...h.sel].flatMap(i => { const e = doc.get(i); return partOf(e) ? [e!] : []; }), ids = es.map(e => e.id); h.cancel(true);
+  partDialog(es.length ? partOf(es[0]) : null, es.length, p => { if (h.doc !== doc) return; if (ids.length) { const n = changeParts(doc, ids, p); h.log(tr`Đã đổi ${n} chi tiết thành ${partSize(p)}.`); } else { h.sel.clear(); h.exec(h.find('INSERT')!, partCmd(h, p)); } h.prune(); refresh(); draw(true); }, () => input.focus());
+}
+// ---------- Trích số liệu ----------
+const dataDoc = (d: Doc) => { updateFields(d, true); return d; };
+async function dataFiles(l: Picked[], bad: string[]): Promise<DataFile[]> {
+  const out: DataFile[] = [];
+  for (const f of l) try { await wait(tr`Đang đọc ${f.name}...`); const r = await readFile(f); r.doc.path = f.path ?? f.name; out.push({ name: f.name, path: f.path, doc: dataDoc(r.doc) }); for (const x of r.refs?.fails ?? []) bad.push(`${f.name}: ${x.name} (${x.why ?? STATE[x.state]})`); } catch (e) { bad.push(`${f.name}: ${errText(e)}`); }
+  wait(null); return out;
+}
+/** Đọc lại các file ghi trong bảng; hỏi người dùng trước khi vào thư mục lạ. */
+async function dataLoad(paths: string[], bad: string[]) {
+  if (!hasDesktop) { bad.push(tr('Chỉ bản cài trên máy mới đọc được file tham chiếu.')); return []; }
+  const at = await refFind(hostOf(h.doc), paths, 'dwg', true); paths.forEach((p, i) => { if (!at[i]) bad.push(`${p}: ${STATE.missing}`); });
+  return dataFiles(at.flatMap(p => (p ? [{ name: baseOf(p), path: p, dwg: !isDxf(p), read: async () => ({ data: await refRead(p) }) }] : [])), bad);
+}
+const tellBad = async (bad: string[]) => { if (bad.length) await ask(tr('Có file không đọc được'), bad.join('\n'), [['ok', tr('Đã hiểu')]]); };
+async function dataCmd() {
+  if (busy()) return; const doc = h.doc, es = [...h.sel].flatMap(i => doc.get(i) ?? []), tabsIn = extracts(es), had = tabsIn.length === 1 ? tabsIn[0] : undefined; h.cancel(true); updateFields(doc, true);
+  await dataDialog(doc, file.name, had ? es.filter(e => e.id !== had.e.id) : es, {
+    pick: async have => { let l: Picked[] = []; const bad: string[] = []; try { l = await pickFiles(); } catch (e) { bad.push(errText(e)); } const out = await dataFiles(l.filter(f => !f.path || !have.includes(f.path.toLowerCase())), bad); await tellBad(bad); return out; },
+    load: async p => { const bad: string[] = [], out = await dataLoad(p, bad); await tellBad(bad); return out; },
+    place: (g, s) => {
+      if (h.doc !== doc) return; const t = extractTab(g, s, h.mem.textH, doc.textStyle.name === 'Standard' ? undefined : doc.textStyle, had?.e.def.tab); h.sel.clear();
+      if (had && doc.get(had.e.id)) { doc.run(() => doc.replace(had.e.id, withTab(had.e, t))); log(tr`Đã cập nhật bảng ${g.rows.length} hàng, ${g.cols.length} cột.`); h.prune(); refresh(); draw(true); return; }
+      h.exec(h.find('TABLE')!, tableCmd(h, t)); refresh();
+    }, log, done: () => input.focus(),
+  }, had?.s);
+}
+/** Tính lại mọi bảng trích số liệu, hoặc chỉ những bảng đang chọn. */
+async function dataUpdate() {
+  if (busy()) return; const doc = h.doc, l = toRefresh(doc.every(), h.sel).filter(x => doc.isEditable(x.e)); h.cancel(true);
+  if (!l.length) { log(tr('Không có bảng trích số liệu nào để cập nhật.'), true); return; } updateFields(doc, true);
+  const bad: string[] = [], out: [number, TableTab][] = []; let sel = 0;
+  for (const { e, s } of l) {
+    if (s.src === 'sel') { sel++; continue; } let objs;
+    try {
+      if (s.src === 'files') { const lost: string[] = [], f = await dataLoad(s.files!, lost); if (lost.length) { bad.push(...lost); continue; } objs = f.flatMap(f => collect(f.doc, s, f.name, undefined, doc.units)); } else objs = collect(doc, s, file.name, s.space === 'here' ? doc.list(e.sp ?? 0) : undefined); // trang đang mở: trang có bảng
+      out.push([e.id, extractTab(tabulate(objs, s), s, 0, undefined, e.def.tab)]);
+    } catch (x) { bad.push(errText(x)); }
+  }
+  if (h.doc !== doc) return; let n = 0; doc.run(() => { for (const [id, t] of out) { const e = doc.get(id); if (isTab(e)) { doc.replace(id, withTab(e, t)); n++; } } });
+  h.prune(); refresh(); draw(true); if (n) log(tr`Đã cập nhật ${n} bảng trích số liệu.`); if (sel) log(tr`${sel} bảng lấy từ phần chọn: hãy chọn lại các đối tượng cùng với bảng rồi gõ DATAEXTRACTION.`, true);
+  if (bad.length) { bad.forEach(b => log(b, true)); await ask(tr('Bảng chưa được cập nhật'), bad.join('\n'), [['ok', tr('Đã hiểu')]]); }
+}
 function plotCmd() { updateFields(h.doc, true); plotDialog(h.doc, view.box, file.name, pickPlotWindow, h.log); }
 function pickPlotWindow() { pickArea('PLOT', setPlotWindow, plotCmd); }
 const act = (name: string, label: string, key: string, fn: () => void, aliases: string[] = [], group = tr('Tệp')): Command => ({ name, label, key, aliases, group, act: fn });
@@ -899,6 +991,10 @@ h.register([
   act('LAYERSTATE', tr('Bộ thiết lập layer...'), '', () => openStates(), ['LAS', 'LMAN'], 'Layer'),
   act('PROPERTIES', tr('Bảng thuộc tính'), 'Ctrl+1', () => { setPane('inspector', true); ui(); }, ['PR', 'CH', 'MO', 'PROPS'], tr('Xem')),
   act('PROPERTIESCLOSE', tr('Đóng bảng thuộc tính'), '', () => { setPane('inspector', false); ui(); }, ['PRCLOSE'], tr('Xem')),
+  act('DATAEXTRACTION', tr('Trích số liệu...'), '', () => void dataCmd(), ['DX', 'EATTEXT', 'TRICHSOLIEU'], tr('Công cụ')), act('DATALINKUPDATE', tr('Cập nhật bảng trích số liệu'), '', () => void dataUpdate(), ['DLU'], tr('Công cụ')),
+  act('BLOCKSPALETTE', tr('Thư viện khối...'), '', () => showLib(true), ['ADCENTER', 'ADC', 'DC', 'THUVIEN'], tr('Chèn')), act('BLOCKSPALETTECLOSE', tr('Đóng thư viện khối'), '', () => showLib(false), ['ADCCLOSE'], tr('Chèn')),
+  act('PARTS', tr('Chi tiết tiêu chuẩn...'), '', partsCmd, ['PART', 'BULONG', 'THEPHINH'], tr('Chèn')),
+  act('SCRIPT', tr('Chạy file lệnh...'), '', scriptCmd, ['SCR'], tr('Công cụ')), act('RESUME', tr('Chạy tiếp file lệnh'), '', resumeCmd, [], tr('Công cụ')), act('RSCRIPT', tr('Chạy lại file lệnh'), '', rscriptCmd, [], tr('Công cụ')),
   act('REGEN', tr('Vẽ lại màn hình'), '', () => { updateFields(h.doc, true); draw(true); }, ['RE', 'R', 'REA', 'REDRAW'], tr('Xem')),
   act('WBLOCK', tr('Ghi phần chọn ra file'), '', wblock, ['W'], tr('Tệp')),
   act('ORTHO', tr('Bật/tắt vuông góc'), 'F8', () => flip('ortho'), [], tr('Xem')), act('GRID', tr('Bật/tắt lưới'), 'F7', () => flip('grid'), [], tr('Xem')), act('SNAP', tr('Bật/tắt bắt lưới'), 'F9', () => flip('gsnap'), ['SN'], tr('Xem')),
@@ -981,8 +1077,8 @@ async function launch(c: UserCmd, a: Args) {
 const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
 chat = new Chat($('chat'), () => ({ drawing: file.name, selected: host ? [] : [...h.sel] }), () => input.focus(), () => { prefs.chat = false; ui(); input.focus(); });
 $('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, rb.min, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
-$('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
-  const b = el('button', { type: 'button', title: tr`Hiện hoặc ẩn: ${l}`, onclick: () => { b.blur(); if (p === 'chat') go(h.find('AICHAT')!); else { setPane(p, !paneOn(p)); ui(); } } }, l); b.dataset.pane = p; return b;
+$('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['library', tr('Thư viện')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
+  const b = el('button', { type: 'button', title: tr`Hiện hoặc ẩn: ${l}`, onclick: () => { b.blur(); if (p === 'chat') go(h.find('AICHAT')!); else if (p === 'library') showLib(!paneOn(p)); else { setPane(p, !paneOn(p)); ui(); } } }, l); b.dataset.pane = p; return b;
 }));
 splitter('split-c', 'chatW', 260, () => Math.min(640, innerWidth * 0.5)); splitter('split-v', 'sideW', 200, () => Math.min(560, innerWidth * 0.5)); splitter('split-h', 'layerH', 150, () => $('side').clientHeight - 90);
 document.addEventListener('pointerdown', e => { if (!(e.target as HTMLElement).closest('#modes, #once, #mode-btn')) closeMenus(); });
@@ -1003,6 +1099,20 @@ function status() { document.querySelectorAll<HTMLElement>('#status [data-k]').f
 
 // ---------- Đồng bộ giao diện ----------
 const insertBlock = (name: string) => { h.cancel(true); const c = h.find('INSERT')!; h.lastCmd = 'INSERT'; h.exec(c, insertCmd(h, name)); };
+// ---------- Thư viện khối ----------
+/** Chèn khối từ thư viện; trùng tên mà khác hình thì hỏi, không tự thay khối đang có. */
+async function insertLib(it: LibItem, o: { k: number; rot: number; at?: Pt }) {
+  if (host && it.def.name.toLowerCase() === host.name.toLowerCase()) { log(tr('Khối không thể chứa chính nó.'), true); return; }
+  h.cancel(true); const doc = h.doc, bad = clashes(doc, it), l = bad.slice(0, 8).join(', ') + (bad.length > 8 ? '...' : ''); let how: Clash = 'use';
+  if (bad.length) { const a = await ask(tr('Trùng tên khối'), tr`Bản vẽ đã có khối ${l} với hình khác. Khối trong thư viện sẽ:`, [['', tr('Hủy')], ['redefine', tr('Thay khối đang có')], ['use', tr('Dùng khối đang có')], ['rename', tr('Thêm với tên khác')]]); if (!a || h.doc !== doc) return; how = a as Clash; }
+  if (it.lost) log(tr`Bỏ lại ${it.lost} ảnh hoặc bản vẽ tham chiếu nằm trong khối.`, true);
+  const k = libScale(doc, it); if (k !== 1) log(tr`Đơn vị khác nhau, khối được nhân ${Number(k.toPrecision(6))}.`); h.lastCmd = 'INSERT';
+  h.exec(h.find('INSERT')!, insertCmd(h, undefined, { def: it.def, use: () => bringBlock(doc, it, how), k: o.k * k, rot: o.rot, at: o.at })); refresh(); draw(true); input.focus();
+}
+const library = libraryPane({ insert: (it, o) => void insertLib(it, o), wait, log, close: () => showLib(false), idle: () => !h.active && !document.querySelector('dialog[open]'), focus: () => input.focus() });
+function showLib(on: boolean) { setPane('library', on); ui(); if (on) void library.show(); }
+over.addEventListener('dragover', e => { if (library.dragging()) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; } });
+over.addEventListener('drop', e => { if (!library.dragging()) return; e.preventDefault(); library.drop(view.toW(local(e))); });
 let seen = { v: -1, doc: null as Doc | null, sel: [] as number[], spot: '', now: '' };
 function refresh() {
   chosenOf.v = -1; // phần chọn có thể đổi mà số lượng vẫn thế
@@ -1088,6 +1198,6 @@ new ResizeObserver(() => {
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
 for (const [id, l] of [['tools', tr('Công cụ vẽ')], ['split-v', tr('Đổi bề rộng bảng')], ['split-h', tr('Đổi chiều cao bảng layer')]]) $(id).ariaLabel = l;
-ui(); status(); refresh(); input.focus(); void scanCad(); reopen().then(rescue);
+ui(); status(); refresh(); input.focus(); if (paneOn('library')) void library.show(); void scanCad(); reopen().then(rescue);
 log(tr('Gõ lệnh như trong AutoCAD (L, C, REC, TR, O...). Enter hoặc chuột phải để kết thúc, Esc để hủy.'));
 if (import.meta.env.DEV) Object.assign(window, { heroncad: { h, view, load, readDxf, writeDxf, bbox, unit } });

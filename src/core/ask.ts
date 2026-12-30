@@ -47,4 +47,6 @@ export const erased = new WeakMap<object, Entity[]>();
 export function clone(h: Runner, es: Entity[], m: O.Mat): number[] { const to = es.map(e => h.doc.add(O.transform(e as Shape, m), strip(e))); h.doc.regroup(es.map(e => e.id), to); return to; }
 export const num = (v: number) => String(Number(v.toFixed(4)));
 
+/** Như askText nhưng là nội dung tự do, có dấu cách. */
+export function* askFree(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def, free: true }; return a && 'text' in a ? a.text.trim() : null; }
 export function* askText(msg: string, def?: string): G<string | null> { const a = yield { kind: 'text', msg, def }; return a && 'text' in a ? a.text.trim() : null; }

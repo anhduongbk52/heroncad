@@ -86,6 +86,8 @@ export class Doc {
   color?: Color;
   ltype?: string;
   lw?: number;
+  /** Số bước hoàn tác giữ lại; file lệnh tạm bỏ giới hạn để gộp được cả lượt chạy. */
+  limit = 300;
   private undos: Tx[] = [];
   private redos: Tx[] = [];
   private tx: Tx | null = null;
@@ -260,7 +262,7 @@ export class Doc {
     for (const [id, [a, b]] of t.ents) if (a === b) t.ents.delete(id);
     if (!t.ents.size && t.state[0] === t.state[1]) return;
     this.undos.push(t);
-    if (this.undos.length > 300) this.undos.shift();
+    if (this.undos.length > this.limit) this.undos.shift();
     this.redos = [];
   }
   rollback() { const t = this.tx; this.tx = null; if (t) this.play(t, 0); }

@@ -1,0 +1,119 @@
+/** Lệnh dạng dòng lệnh, hỏi đúng thứ tự của AutoCAD để file .scr viết cho AutoCAD chạy được: -LAYER, -INSERT, -BLOCK, -LINETYPE, CLAYER, TEXTSTYLE, SOLID, CHANGE, -MTEXT. */
+import { tr } from './lang';
+import { Layer, mkLayer } from './doc';
+import { InsertS, TextS, styled } from './entities';
+import { type Pt, same } from './geom';
+import { mkHatch } from './hatch';
+import { wrap } from './table';
+import { badName, makeAtts, tagsOf } from './blocks';
+import { generated } from './clip';
+import { G, askNum, askOpt, askPt, askText, deg, isPt, select } from './ask';
+import { askColor, askLtype, askLw, props } from './commands8';
+import { OpError } from './ops';
+import type { Cmd, Command, Runner } from './runner';
+
+const err = (s: string): never => { throw new OpError(s); };
+const find = (h: Runner, n: string) => h.doc.layers.find(l => l.name.toLowerCase() === n.trim().toLowerCase());
+/** Các layer theo danh sách tên cách nhau bằng dấu phẩy, có thể dùng * và ?. */
+function match(h: Runner, s: string): Layer[] {
+  const out = new Set<Layer>();
+  for (const p of s.split(',').map(p => p.trim()).filter(Boolean)) {
+    const re = new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i'), l = h.doc.layers.filter(l => re.test(l.name));
+    if (!l.length) err(tr`Không có layer "${p}".`); l.forEach(x => out.add(x));
+  }
+  return [...out];
+}
+function add(h: Runner, n: string) { if (/[<>/\\":;?*|=,`]/.test(n) || !n.trim()) err(tr`Tên layer "${n}" không hợp lệ.`); if (!find(h, n)) h.doc.addLayer(mkLayer(n.trim())); return find(h, n)!; }
+function use(h: Runner, n: string) { const l = find(h, n) ?? err(tr`Không có layer "${n}".`); if (l.frozen) err(tr`Layer "${l.name}" đang đóng băng nên không đặt làm hiện hành được.`); h.doc.setCurrent(l.name); }
+function* cLayer(h: Runner): Cmd {
+  const names = function* (def?: string): G<Layer[]> { const s = yield* askText(tr('Tên layer, cách nhau bằng dấu phẩy, * là tất cả'), def); return s ? match(h, s) : []; };
+  const set = (ls: Layer[], p: Partial<Layer>) => ls.forEach(l => h.doc.updateLayer(l.name, p));
+  for (;;) {
+    const a = yield { kind: 'value', msg: tr`Layer hiện hành ${h.doc.current}. Chọn việc, Enter để kết thúc`, opts: { M: tr('Tạo và dùng'), S: tr('Đặt hiện hành'), N: tr('Tạo mới'), R: tr('Đổi tên'), ON: tr('Bật'), OFF: tr('Tắt'), C: tr('Màu'), L: tr('Kiểu nét'), LW: tr('Bề dày nét'), P: tr('In'), F: tr('Đóng băng'), T: tr('Rã băng'), LO: tr('Khóa'), U: tr('Mở khóa') } };
+    if (!a || !('opt' in a)) return; const o = a.opt, cur = h.doc.current;
+    if (o === 'M' || o === 'S') { const n = yield* askText(tr('Tên layer'), cur); if (!n) continue; if (o === 'M') set([add(h, n)], { visible: true }); use(h, n); }
+    else if (o === 'N') ((yield* askText(tr('Tên layer mới, cách nhau bằng dấu phẩy'))) ?? '').split(',').filter(n => n.trim()).forEach(n => add(h, n));
+    else if (o === 'R') { const old = yield* askText(tr('Tên cũ')), l = find(h, old ?? '') ?? err(tr`Không có layer "${old ?? ''}".`), n = (yield* askText(tr('Tên mới'))) ?? ''; if (!n || /[<>/\\":;?*|=,`]/.test(n) || !h.doc.updateLayer(l.name, { name: n })) err(tr`Tên layer "${n}" không hợp lệ.`); }
+    else if (o === 'C') { const c = yield* askColor('7'); if (c) set(yield* names(cur), { color: c.v || 7 }); }
+    else if (o === 'L') { const c = yield* askLtype(h.doc, 'CONTINUOUS'); if (c) set(yield* names(cur), { ltype: c.v ?? 'CONTINUOUS' }); }
+    else if (o === 'LW') { const c = yield* askLw(); if (c) set(yield* names(cur), { lw: c.v ?? -3 }); }
+    else if (o === 'P') { const p = yield* askOpt(tr('In layer này?'), { P: tr('In'), N: tr('Không in') }, 'P'); set(yield* names(cur), { noPlot: p === 'N' || undefined }); }
+    else {
+      let ls = yield* names();
+      if (o === 'F' && ls.some(l => l.name === cur)) { if (ls.length === 1) err(tr('Không đóng băng được layer hiện hành.')); ls = ls.filter(l => l.name !== cur); }
+      if (o === 'OFF' && ls.some(l => l.name === cur) && (yield* askOpt(tr`"${cur}" đang là layer hiện hành. Vẫn tắt?`, { Y: tr('Có'), N: tr('Không') }, 'N')) !== 'Y') ls = ls.filter(l => l.name !== cur);
+      set(ls, o === 'ON' ? { visible: true } : o === 'OFF' ? { visible: false } : o === 'F' ? { frozen: true } : o === 'T' ? { frozen: undefined } : { locked: o === 'LO' });
+    }
+  }
+}
+function* cInsert(h: Runner): Cmd {
+  const n = yield* askText(tr('Tên khối'), h.mem.block || undefined); if (!n) return;
+  const def = h.doc.block(n) ?? err(tr`Không có khối "${n}".`); if (generated(def)) err(tr`Không có khối "${n}".`); h.mem.block = def.name;
+  let k: number | null = null, sx = 1, sy: number | null = null, rot: number | null = null, p;
+  for (;;) {
+    const a = yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), X: tr('Tỷ lệ X'), Y: tr('Tỷ lệ Y'), R: tr('Góc xoay') }, preview: q => [{ type: 'insert', def, p: q, sx, sy: sy ?? sx, rot: rot ?? 0 }] }); if (!a) return;
+    if (isPt(a)) { p = a; break; } if (!('opt' in a)) continue;
+    if (a.opt === 'R') { rot = (yield* askNum(tr('Góc xoay (độ)'), 0))! * deg; continue; }
+    const v = (yield* askNum(tr('Tỷ lệ'), 1, v => v !== 0))!; if (a.opt === 'S') k = sx = sy = v; else if (a.opt === 'X') k = sx = v; else sy = v;
+  }
+  if (k === null) { sx = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), 1, v => v !== 0))!; sy ??= (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), sx, v => v !== 0))!; }
+  rot ??= (yield* askNum(tr('Góc xoay (độ)'), 0))! * deg;
+  const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, string>();
+  for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: t.s }; vals.set(t.tag, r && 'text' in r ? r.text : t.s); }
+  h.doc.add({ ...e, att: makeAtts(e, (t, v) => vals.get(t) ?? v) });
+}
+function* cBlock(h: Runner): Cmd {
+  const n = yield* askText(tr('Tên khối')); if (!n) return; const bad = badName(n); if (bad) err(bad); const old = h.doc.block(n);
+  if (old?.xref) err(tr`"${old.name}" là bản vẽ tham chiếu. Hãy đặt tên khác.`);
+  if (old && (yield* askOpt(tr`Khối "${old.name}" đã có. Định nghĩa lại và cập nhật mọi chỗ đã chèn?`, { Y: tr('Có'), N: tr('Không') }, 'N')) === 'N') return;
+  const p = yield* askPt(tr('Điểm gốc của khối')); if (!isPt(p)) return; const es = yield* select(h, tr('Chọn đối tượng tạo khối, Enter để tiếp tục')); if (!es.length) return;
+  if (es.some(e => e.type === 'viewport')) err(tr('Khối không chứa được khung nhìn.')); const e = h.doc.defineBlock({ name: old?.name ?? n, base: p, ents: es }); if (e) err(e);
+  h.doc.remove(es.map(e => e.id)); h.sel.clear(); h.mem.block = old?.name ?? n; h.log(tr`Đã tạo khối "${h.mem.block}" từ ${es.length} đối tượng.`);
+}
+function* cLinetype(h: Runner): Cmd {
+  for (;;) {
+    const a = yield { kind: 'value', msg: tr('Chọn việc, Enter để kết thúc'), opts: { S: tr('Đặt hiện hành'), L: tr('Nạp') } }; if (!a || !('opt' in a)) return;
+    if (a.opt === 'S') { const c = yield* askLtype(h.doc, h.doc.ltype); if (c) h.doc.ltype = c.v; continue; }
+    for (const s of ((yield* askText(tr('Kiểu nét cần nạp'))) ?? '').split(',')) if (s.trim() && !Object.keys(h.doc.ltypes).some(k => k.toUpperCase() === s.trim().toUpperCase())) err(tr`Không có kiểu nét "${s}".`);
+    yield* askText(tr('File kiểu nét (HeronCAD dùng các kiểu có sẵn)'), 'acad.lin');
+  }
+}
+function* cClayer(h: Runner): Cmd { const n = yield* askText(tr('Tên layer'), h.doc.current); if (n) use(h, n); }
+function* cTextstyle(h: Runner): Cmd { const n = yield* askText(tr('Tên kiểu chữ'), h.doc.textStyle.name); if (n) h.doc.textStyle = h.doc.styles.find(s => s.name.toLowerCase() === n.toLowerCase()) ?? err(tr('Không có kiểu chữ này. Dùng ST để tạo.')); }
+const V = tr('Biến'), c = (name: string, label: string, group: string, run: (h: Runner) => Cmd, aliases: string[] = []): Command => ({ name, aliases, label, group, run });
+/** SOLID: tứ giác hoặc tam giác tô đặc. Điểm 3 nằm trên điểm 1, điểm 4 trên điểm 2; cặp cuối là cạnh đầu của hình sau. */
+function* cSolid(h: Runner): Cmd {
+  let a = yield* askPt(tr('Điểm thứ nhất')); if (!isPt(a)) return; let b = yield* askPt(tr('Điểm thứ hai'), { base: a }); if (!isPt(b)) return;
+  for (;;) {
+    const p: Pt = a, q: Pt = b, c = yield* askPt(tr('Điểm thứ ba, Enter để kết thúc'), { base: p }); if (!isPt(c)) return;
+    const d = yield* askPt(tr('Điểm thứ tư, Enter để vẽ tam giác'), { base: c });
+    const v = (isPt(d) ? [p, q, d, c] : [p, q, c]).filter((v, i, l) => !same(v, l[(i + 1) % l.length]));
+    if (v.length > 2) h.doc.add(mkHatch([v.map(v => ({ x: v.x, y: v.y, b: 0 }))], 'SOLID', 1, 0));
+    a = c; b = isPt(d) ? d : c; // bỏ trống điểm 4 thì vẫn hỏi tiếp điểm 3, như AutoCAD
+  }
+}
+/** CHANGE: chỉ làm phần thuộc tính (P). */
+function* cChange(h: Runner): Cmd {
+  const es = yield* select(h); if (!es.length) return;
+  const a = yield* askPt(tr('Gõ P để đổi thuộc tính'), { opts: { P: tr('Thuộc tính') } }); if (!a) return;
+  if (isPt(a)) err(tr('CHANGE của HeronCAD chỉ đổi thuộc tính (P), không đổi điểm.')); yield* props(h, es);
+}
+/** MTEXT hỏi ở dòng lệnh: hai góc khung (hoặc bề rộng), rồi từng dòng chữ tới khi gặp dòng trống. */
+function* cMtext(h: Runner): Cmd {
+  const a = yield* askPt(tr('Góc thứ nhất của khung chữ')); if (!isPt(a)) return;
+  let st = h.doc.textStyle, z = st.h || h.mem.textH, rot = 0, j = 'TL', w = 0, p = a; const J = 'TL TC TR ML MC MR BL BC BR'.split(' ');
+  for (;;) {
+    const b = yield* askPt(tr('Góc đối diện của khung chữ'), { box: a, opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
+    if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, x0 = Math.min(a.x, b.x), y1 = Math.max(a.y, b.y); w = Math.abs(a.x - b.x); p = { x: x0 + w * f, y: y1 - Math.abs(a.y - b.y) * g }; break; }
+    if (!('opt' in b)) continue;
+    if (b.opt === 'H') z = h.mem.textH = (yield* askNum(tr('Chiều cao chữ'), z, v => v > 0))!; else if (b.opt === 'R') rot = (yield* askNum(tr('Góc xoay (độ)'), 0))!;
+    else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askNum(tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }
+    else { const n = yield* askText(tr('Tên kiểu chữ'), st.name), s = h.doc.styles.find(s => s.name.toLowerCase() === (n ?? '').toLowerCase()); if (s) { st = h.doc.textStyle = s; z = s.h || z; } else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true); }
+  }
+  const ls: string[] = []; for (;;) { const r = yield { kind: 'text', free: true, msg: tr('Dòng chữ, để trống để kết thúc') }; if (!r || !('text' in r) || !r.text.trim()) break; ls.push(...r.text.trimEnd().split('\\P')); }
+  if (!ls.length) return;
+  const i = J.indexOf(j), t: TextS = { type: 'text', p, h: z, rot: rot * deg, s: '', ha: (i % 3) as 0 | 1 | 2, va: (3 - Math.floor(i / 3)) as 1 | 2 | 3 };
+  h.doc.add({ ...t, s: ls.flatMap(l => (w > 0 ? wrap(l, z, { ...t, ...styled(st) }, w) : [l])).join('\n') });
+}
+const D = tr('Vẽ');
+export const CMDLINE: Command[] = [c('SOLID', tr('Hình tô đặc'), D, cSolid, ['SO']), c('CHANGE', tr('Đổi thuộc tính (dòng lệnh)'), tr('Hiệu chỉnh'), cChange, ['-CH']), c('-MTEXT', tr('Chữ nhiều dòng (dòng lệnh)'), D, cMtext, ['-T']), c('-LAYER', tr('Layer (dòng lệnh)'), 'Layer', cLayer, ['-LA']), c('-INSERT', tr('Chèn khối (dòng lệnh)'), tr('Khối'), cInsert, ['-I']), c('-BLOCK', tr('Tạo khối (dòng lệnh)'), tr('Khối'), cBlock, ['-B']), c('-LINETYPE', tr('Kiểu nét (dòng lệnh)'), tr('Công cụ'), cLinetype, ['-LT']), c('CLAYER', tr('Layer hiện hành'), V, cClayer), c('TEXTSTYLE', tr('Kiểu chữ hiện hành'), V, cTextstyle)];

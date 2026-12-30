@@ -157,7 +157,7 @@ class Span implements Rec {
 }
 
 /** Xref đang tắt nạp: DXF không có chỗ ghi nên để trong dữ liệu mở rộng của bản ghi khối. */
-const OFF = 'XREF_UNLOADED';
+const OFF = 'XREF_UNLOADED', EXT = 'DATAEXTRACTION';
 /** soft: đối tượng nào dựng không được thì bỏ riêng nó và báo lại, không dừng cả file. */
 export function readDxf(text: string, soft = false): ImportResult {
   const { n: total, code, from, to } = lines(text), at = (i: number) => text.slice(from[i], to[i]);
@@ -607,7 +607,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     return off(back) < off(pic) ? back : pic;
   };
   const table = (r: Rec, ctx: Ctx) => {
-    const got = ex.table(r); mute = !!got;
+    const got = ex.table(r); mute = !!got; if (got) { const i = r.c.findIndex((p, i) => p[0] === 1000 && p[1].trim() === EXT && r.c[i - 1]?.[0] === 1001 && r.c[i - 1][1].trim() === 'HERONCAD'); if (i > 0) { let s = ''; for (let k = i + 1; r.c[k]?.[0] === 1000; k++) s += r.c[k][1].trim(); if (s) got.t.ex = s; } }
     const n = S(r, 2), own = defOf(n), d = P(r, 11); mute = false;
     const rot = dist(d, pt(0, 0)) > 1e-9 ? norm(ang(d)) : 0;
     if (got) {
@@ -983,7 +983,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
       case 'insert': {
         if (e.def.tol) { w(0, 'TOLERANCE'); common(p, owner); w(100, 'AcDbFcf', 3, esc(styleName(tolStyle(e)))); xy(10, e.p); w(1, esc(e.def.tol.s)); xy(11, polar(pt(0, 0), 1, e.rot)); return; }
         const id = hOf(p), tb = tabs.get(e), od = odd.get(e);
-        if (tb) { w(0, 'ACAD_TABLE'); common(p, owner, id); w(100, 'AcDbBlockReference', 2, tb.name); xy(10, e.p); xt.table(tb.def.tab!, id, tb.rec, e.rot, !!tb.def.asis); return; }
+        if (tb) { w(0, 'ACAD_TABLE'); common(p, owner, id); w(100, 'AcDbBlockReference', 2, tb.name); xy(10, e.p); xt.table(tb.def.tab!, id, tb.rec, e.rot, !!tb.def.asis); const x = tb.def.tab!.ex; if (x) { w(1001, 'HERONCAD', 1000, EXT); for (let i = 0; i < x.length; i += 240) w(1000, x.slice(i, i + 240)); } return; }
         w(0, 'INSERT'); common(p, owner, id); w(100, 'AcDbBlockReference'); if (e.att?.length) w(66, 1);
         w(2, nameOf((od ?? e.def).name)); xy(10, e.p); w(41, f(e.sx), 42, f(e.sy), 43, f(Math.abs(e.sx)), 50, f(e.rot * R));
         if (!e.att?.length) return;
@@ -1057,7 +1057,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   }));
   const exact = doc.states.some(s => s.layers.some(l => typeof l.color === 'string' && layerH.has(l.name)));
   table('VIEW', []); table('UCS', []);
-  table('APPID', ['ACAD', ...(doc.layers.some(l => l.desc) ? ['AcAecLayerStandard'] : []), ...(exact || mine.some(b => b.xref!.state === 'unloaded') ? ['HERONCAD'] : [])].map(n => o => { row('APPID', 'AcDbRegAppTableRecord', n)(o); w(70, 0); }));
+  table('APPID', ['ACAD', ...(doc.layers.some(l => l.desc) ? ['AcAecLayerStandard'] : []), ...(exact || mine.some(b => b.xref!.state === 'unloaded') || [...tabs.values()].some(t => t.def.tab!.ex) ? ['HERONCAD'] : [])].map(n => o => { row('APPID', 'AcDbRegAppTableRecord', n)(o); w(70, 0); }));
   const ds = (name: string, h: number, dec: number, st?: TextStyle, lf = 1) => (o: string) => {
     row('DIMSTYLE', 'AcDbDimStyleTableRecord', name)(o);
     w(70, 0, 41, f(h), 42, f(h * 0.25), 44, f(h * 0.5), 140, f(h), ...(lf === 1 ? [] : [144, f(lf)]), 147, f(h * 0.5), 73, 0, 74, 0, 77, 1, 78, 8, 271, dec, 179, dec, 79, 2, 340, styleH(st));

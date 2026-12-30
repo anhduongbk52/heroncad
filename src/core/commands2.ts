@@ -7,7 +7,7 @@ import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
 import { scaleText } from './scale';
-import { askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip } from './ask';
+import { askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip } from './ask';
 import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
@@ -102,7 +102,7 @@ function* cDimAngular(h: Runner): Cmd {
     for (;;) {
       const q = yield* askPt(tr('Vị trí cung kích thước'), { noSnap: true, opts: { T: tr('Chữ') }, preview: q => { const d = ok(q); return d ? [{ ...d, ...(text && { text }) }] : []; } });
       if (!q) return;
-      if (!isPt(q)) { const s = yield* askText(tr('Chữ kích thước (<> là giá trị đo)'), text ?? '<>'); text = !s || s === '<>' ? undefined : s; continue; }
+      if (!isPt(q)) { const s = yield* askFree(tr('Chữ kích thước (<> là giá trị đo)'), text ?? '<>'); text = !s || s === '<>' ? undefined : s; continue; }
       const d = ok(q);
       if (!d) throw new O.OpError(tr('Không xác định được góc.'));
       h.doc.add({ ...d, ...(text && { text }) }); return;
@@ -167,15 +167,21 @@ const chain = (baseline: boolean) => function* (h: Runner): Cmd {
 // ---------- Vẽ ----------
 function* cSpline(h: Runner): Cmd {
   const ps: Pt[] = [];
-  let closed = false;
-  const mk = (l: Pt[], c = false) => (h.mem.splineCv ? cvSpline : fitSpline)(l, c);
+  let closed = false, tan: [Pt | null, Pt | null] | undefined;
+  const mk = (l: Pt[], c = false) => (h.mem.splineCv ? cvSpline(l, c) : fitSpline(l, c, tan));
   const show = (l: Pt[], c = false) => { const s = mk(l, c); return s ? [s, ...(h.mem.splineCv ? [poly(l, c)] : [])] : []; };
   try {
     for (;;) {
       const n = ps.length, a = yield* askPt(!n ? tr`Điểm đầu (${h.mem.splineCv ? tr('vẽ bằng điểm điều khiển') : tr('đường cong đi qua các điểm')})` : tr('Điểm tiếp theo, Enter để kết thúc'), {
         ...(n && { base: ps[n - 1] }), opts: { ...(!n && { M: h.mem.splineCv ? tr('Đi qua điểm') : tr('Điểm điều khiển') }), ...(n > 2 && { C: tr('Đóng') }), ...(n > 1 && { U: tr('Lùi') }) }, preview: q => (n ? show([...ps, q]) : []),
       });
-      if (!a) return;
+      if (!a) {
+        if (h.scripted && n > 1 && !h.mem.splineCv) { // file lệnh của AutoCAD còn trả lời hai câu hỏi về hướng đầu và cuối
+          const u = yield* askPt(tr('Hướng tiếp tuyến ở đầu, Enter để bỏ qua'), { base: ps[0] }), v = yield* askPt(tr('Hướng tiếp tuyến ở cuối, Enter để bỏ qua'), { base: ps[n - 1] });
+          const dir = (q: typeof u, o: Pt) => (isPt(q) && !same(q, o) ? unit(sub(q, o)) : null); tan = [dir(u, ps[0]), dir(v, ps[n - 1])];
+        }
+        return;
+      }
       if (isPt(a)) { if (!n || !same(a, ps[n - 1], 1e-9)) ps.push(a); }
       else if ('opt' in a) {
         if (a.opt === 'M') h.mem.splineCv = !h.mem.splineCv;
@@ -273,7 +279,7 @@ function* cDonut(h: Runner): Cmd {
   const a = (yield* askNum(tr('Đường kính trong'), h.mem.donutIn, v => v >= 0))!, b = (yield* askNum(tr('Đường kính ngoài'), h.mem.donutOut, v => v > 0))!;
   if (b <= a) throw new O.OpError(tr('Đường kính ngoài phải lớn hơn đường kính trong.'));
   h.mem.donutIn = a; h.mem.donutOut = b;
-  const mk = (c: Pt): PolyS => setWidth({ type: 'poly', closed: true, v: ring(c, (a + b) / 4) }, (b - a) / 2); // đa tuyến có bề rộng, như AutoCAD
+  const mk = (c: Pt): PolyS => setWidth({ type: 'poly', closed: true, v: ring(c, (a + b) / 4).reverse() }, (b - a) / 2); // đa tuyến có bề rộng, như AutoCAD
   for (;;) { const c = yield* askPt(tr('Tâm, Enter để kết thúc'), { preview: q => [mk(q)] }); if (!isPt(c)) return; h.doc.add(mk(c)); }
 }
 function* cRevcloud(h: Runner): Cmd {
@@ -462,6 +468,7 @@ function* cPedit(h: Runner): Cmd {
   const a = yield* pickOne(h, tr('Chọn đa tuyến, đoạn thẳng, cung hoặc đường cong'));
   if (!isPick(a)) return;
   const id = a.e.id;
+  if (h.scripted && a.e.type !== 'poly' && (yield* askOpt(tr('Đối tượng này chưa phải đa tuyến. Chuyển thành đa tuyến?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'N') return;
   if (a.e.type === 'line') h.doc.replace(id, poly([a.e.a, a.e.b]));
   else if (a.e.type === 'arc') { const g = prims(a.e)[0] as ArcP, n = g.sw > Math.PI ? 2 : 1; h.doc.replace(id, { type: 'poly', closed: false, v: Array.from({ length: n + 1 }, (_, i) => ({ ...primAt(g, i / n), b: i < n ? Math.tan(g.sw / n / 4) : 0 })) }); }
   else if (a.e.type === 'spline' || a.e.type === 'ellipse') { // chia nhỏ thành các đoạn thẳng
@@ -517,7 +524,7 @@ function* cOverkill(h: Runner): Cmd {
   if (es.length) h.log(del.length ? tr`Đã xóa ${del.length} đối tượng trùng hoặc dài bằng 0.` : tr('Không có đối tượng trùng.'));
 }
 function* cFind(h: Runner): Cmd {
-  const a = yield* askText(tr('Tìm chữ')), b = a ? yield* askText(tr('Thay bằng (để trống nếu chỉ tìm)'), '') : null;
+  const a = yield* askFree(tr('Tìm chữ')), b = a ? yield* askFree(tr('Thay bằng (để trống nếu chỉ tìm)'), '') : null;
   if (!a) return;
   const hit = (s?: string) => !!s && s.toLowerCase().includes(a.toLowerCase()), re = new RegExp(a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), put = (s: string) => s.replace(re, () => b!);
   const es = h.doc.list().filter(e => h.doc.isEditable(e) && ((e.type === 'text' && hit(e.s)) || (e.type === 'dim' && hit(e.text)) || (e.type === 'leader' && hit(e.text?.s)) || (e.type === 'insert' && e.att?.some(t => hit(t.s)))));
@@ -596,7 +603,7 @@ function* cStyle(h: Runner): Cmd {
   const old = d.styles.find(s => s.name.toLowerCase() === n.toLowerCase());
   if (old) { d.textStyle = old; h.log(tr`Kiểu chữ hiện hành: ${old.name} (${old.family ?? old.font}).`); return; }
   if (/[<>/\\":;?*|=,`]/.test(n)) throw new O.OpError(tr('Tên kiểu chữ có ký tự không hợp lệ.'));
-  const f = yield* askText(tr('Font: tên font Windows (ví dụ Times New Roman) hoặc file .shx'), 'Arial');
+  const f = yield* askFree(tr('Font: tên font Windows (ví dụ Times New Roman) hoặc file .shx'), 'Arial');
   if (!f) return;
   const wf = (yield* askNum(tr('Hệ số rộng'), 1, v => v > 0 && v <= 100))!, ob = (yield* askNum(tr('Độ nghiêng (độ)'), 0, v => Math.abs(v) < 85))!, shx = /\.shx$/i.test(f);
   const s: TextStyle = { name: n, font: shx ? f : `${f.toLowerCase().replace(/\s+/g, '')}.ttf`, big: '', h: 0, wf, ob, gen: 0, bits: 0, ...(!shx && { family: f, flags: 0 }) };

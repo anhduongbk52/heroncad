@@ -144,5 +144,7 @@
   "Chỉ cho phép nếu bạn tin bản vẽ này.": "Allow only if you trust this drawing.",
   "File tham chiếu chưa được phép đọc.": "The referenced file may not be read yet.",
   "Ảnh": "Images",
-  "{0} đã có sẵn.": "{0} already exists."
+  "{0} đã có sẵn.": "{0} already exists.",
+  "Thư mục chưa được chọn qua hộp thoại.": "The folder was not chosen through the dialog.",
+  "File nằm ngoài thư mục thư viện.": "The file is outside the library folder."
 }

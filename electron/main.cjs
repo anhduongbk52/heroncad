@@ -99,6 +99,7 @@ async function dxfToDwg(text, ver, count) {
     });
 }
 require('./publish.cjs')({ winOf });
+require('./library.cjs')({ winOf, dxfOf: f => dwgToDxf(f) });
 require('./transmit.cjs')({ allowed, granted: refs.granted, toDwg: dxfToDwg });
 /** Hỏi nơi lưu; loại file theo đuôi của tên gợi ý. */
 ipcMain.handle('save-path', async (e, name) => {

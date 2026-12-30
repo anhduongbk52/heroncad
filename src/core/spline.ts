@@ -70,7 +70,7 @@ function thomas(a: number[], b: number[], c: number[], d: Pt[]): Pt[] {
  * Spline bậc 3 trơn đến đạo hàm bậc hai, đi qua các điểm, tham số theo chiều dài dây cung.
  * tan: tiếp tuyến đơn vị ở hai đầu; bỏ trống thì hai đầu tự do.
  */
-export function fitSpline(ps: Pt[], closed = false, tan?: [Pt, Pt]): SplineS | null {
+export function fitSpline(ps: Pt[], closed = false, tan?: [Pt | null, Pt | null]): SplineS | null {
   let P = ps.filter((p, i) => !i || !same(p, ps[i - 1], 1e-9));
   if (P.length > 2 && same(P[0], P[P.length - 1], 1e-9)) { P = P.slice(0, -1); closed = true; }
   if (P.length < 2) return null;
@@ -88,9 +88,9 @@ export function fitSpline(ps: Pt[], closed = false, tan?: [Pt, Pt]): SplineS | n
     M = x.map((q, i) => sub(q, mul(f, z[i]))); M.push(M[0]);
   } else {
     const a = [0], b = [1], c = [0], d: Pt[] = [{ x: 0, y: 0 }];
-    if (tan) { b[0] = 2 * h[0]; c[0] = h[0]; d[0] = mul(sub(s[0], tan[0]), 6); }
+    if (tan?.[0]) { b[0] = 2 * h[0]; c[0] = h[0]; d[0] = mul(sub(s[0], tan[0]), 6); }
     for (let i = 1; i < n; i++) { a.push(h[i - 1]); b.push(2 * (h[i - 1] + h[i])); c.push(h[i]); d.push(mul(sub(s[i], s[i - 1]), 6)); }
-    if (tan) { a.push(h[n - 1]); b.push(2 * h[n - 1]); d.push(mul(sub(tan[1], s[n - 1]), 6)); } else { a.push(0); b.push(1); d.push({ x: 0, y: 0 }); }
+    if (tan?.[1]) { a.push(h[n - 1]); b.push(2 * h[n - 1]); d.push(mul(sub(tan[1], s[n - 1]), 6)); } else { a.push(0); b.push(1); d.push({ x: 0, y: 0 }); }
     c.push(0);
     M = thomas(a, b, c, d);
   }

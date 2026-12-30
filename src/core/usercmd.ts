@@ -83,7 +83,7 @@ export function* gather(h: Runner, c: Pick<UserCmd, 'params'>, mem: Args): G<Arg
     if (p.type === 'point') { const a = yield* askPt(p.prompt, p.base ? { base: pts.get(p.base) } : {}); if (!isPt(a)) return null; pts.set(p.key, a); out[p.key] = [a.x, a.y]; }
     else if (p.type === 'number') for (;;) { const n = yield* askNum(p.prompt, (mem[p.key] as number | undefined) ?? p.def); if (n === null) return null; const m = wrong(p, n); if (m) { h.log(m, true); continue; } out[p.key] = mem[p.key] = n; break; }
     else if (p.type === 'choice') out[p.key] = mem[p.key] = yield* askOpt(p.prompt, p.options, (mem[p.key] as string | undefined) ?? p.def);
-    else if (p.type === 'text') { const a = yield { kind: 'text', msg: p.prompt, def: (mem[p.key] as string | undefined) ?? p.def }; if (!a || !('text' in a)) return null; out[p.key] = mem[p.key] = a.text; }
+    else if (p.type === 'text') { const a = yield { kind: 'text', free: true, msg: p.prompt, def: (mem[p.key] as string | undefined) ?? p.def }; if (!a || !('text' in a)) return null; out[p.key] = mem[p.key] = a.text; }
     else if (p.type === 'select') { const es = yield* select(h, p.prompt); if (!es.length) return null; out[p.key] = es.map(e => e.id); }
     else { const a = yield* pickOne(h, p.prompt); if (!isPick(a)) return null; out[p.key] = a.e.id; }
   }

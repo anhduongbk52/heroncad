@@ -15,7 +15,7 @@ import { STANDARD, faceOf } from '../core/style';
 import { DimS, TextS, styled } from '../core/entities';
 import type { Doc } from '../core/doc';
 import { PATTERNS, restyle } from '../core/hatch';
-import { expand } from '../core/blocks';
+import { type BlockDef, expand } from '../core/blocks';
 import { CHILD, childOf, parentName } from '../core/dimstyle';
 import { redress } from '../core/dimgeo';
 import { generated } from '../core/clip';
@@ -178,15 +178,19 @@ export function renderInspector(h: Runner, changed: () => void) {
   box.replaceChildren(head(one ? TYPE_NAMES[one.type] : tr`${es.length} đối tượng`, 'minInspector'), el('div', { className: 'scroll' }, ...rows));
 }
 
+/** Hình thu nhỏ của khối. */
+export function thumb(b: BlockDef, w: number, ht: number, ink: string, max = 2000): HTMLCanvasElement {
+  const c = el('canvas', { width: w, height: ht }), kids = expand({ type: 'insert', def: b, p: pt(0, 0), sx: 1, sy: 1, rot: 0 }).slice(0, max), bb = boundsOf(kids), x = c.getContext('2d')!;
+  if (bb) { const v = new View(); v.w = w; v.h = ht; v.fit(bb, 0.88); x.strokeStyle = x.fillStyle = ink; x.lineWidth = 1.3; for (const e of kids) if (e.type === 'hatch') v.hatch(x, e); else v.shape(x, e); }
+  return c;
+}
 /** Bảng khối: bấm để chèn. */
 export function renderBlocks(h: Runner, insert: (name: string) => void, changed: () => void) {
   const box = $('blocks'), bs = h.doc.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b) && !b.xref);
   box.hidden = !bs.length; syncRail();
   if (!bs.length) return;
   box.replaceChildren(head(tr('Khối', 'tab'), 'minBlocks'), el('div', { className: 'scroll' }, ...bs.map(b => {
-    const c = el('canvas', { width: 80, height: 60 }), n = h.doc.blockCount(b.name);
-    const kids = expand({ type: 'insert', def: b, p: pt(0, 0), sx: 1, sy: 1, rot: 0 }).slice(0, 2000), bb = boundsOf(kids), x = c.getContext('2d')!;
-    if (bb) { const v = new View(), t = THEMES[prefs.theme]; v.w = 80; v.h = 60; v.fit(bb, 0.88); x.strokeStyle = x.fillStyle = t.ink; x.lineWidth = 1.3; for (const e of kids) if (e.type === 'hatch') v.hatch(x, e); else v.shape(x, e); }
+    const c = thumb(b, 80, 60, THEMES[prefs.theme].ink), n = h.doc.blockCount(b.name);
     return el('div', { className: 'block-row' }, el('button', { className: 'block', title: tr`Chèn khối ${b.name}`, onclick: () => insert(b.name) }, c, el('span', { className: 'name' }, b.name), el('span', { className: 'num' }, String(n))),
       el('button', { html: icon('trash'), title: tr`Xóa định nghĩa khối ${b.name}`, onclick: () => { const why = h.doc.removeBlock(b.name); if (why) h.log(why, true); changed(); } }));
   })));
