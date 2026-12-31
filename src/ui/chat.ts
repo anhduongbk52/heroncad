@@ -6,7 +6,7 @@ import { el } from './dom';
 export type ChatEvent = { t: 'begin' } | { t: 'text'; text: string } | { t: 'tool'; id: string; name: string; input: Record<string, unknown> } | { t: 'tool-end'; id: string; error: string | null } | { t: 'note'; text: string } | { t: 'end'; error: string | null; stopped?: boolean };
 type Old = { k: 'me' | 'ai' | 'bad'; s: string; files?: string[] } | { k: 'step'; name: string; input: Record<string, unknown>; done: boolean; error: string | null };
 type Folder = { path: string; name: string };
-interface Api { chatStatus(ai: Cfg['ai']): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown; files: { name: string; data: ArrayBuffer }[] }): Promise<void>; chatFolder(what: 'get' | 'pick' | 'drop' | 'show' | 'notes'): Promise<Folder | null>; chatStop(): Promise<void>; chatList(): Promise<{ id: string; time: number; title: string }[]>; chatOpen(id: string): Promise<Old[]>; onChat(f: (e: ChatEvent) => void): void }
+interface Api { chatStatus(ai: Cfg['ai']): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown; files: { name: string; data: ArrayBuffer }[] }): Promise<void>; chatFolder(what: 'get' | 'pick' | 'drop' | 'show' | 'notes'): Promise<Folder | null>; chatStop(): Promise<void>; errCopy(s: string): Promise<void>; chatList(): Promise<{ id: string; time: number; title: string }[]>; chatOpen(id: string): Promise<Old[]>; onChat(f: (e: ChatEvent) => void): void }
 const api = (globalThis as { desktop?: Partial<Api> }).desktop as Api | undefined;
 
 /** File đính kèm được, trùng với electron/files.cjs. */
@@ -18,6 +18,8 @@ export function refuse(f: { name: string; size: number }): string | null {
   return f.size > MAX_MB * 1e6 ? tr`${f.name} lớn hơn ${MAX_MB} MB.` : null;
 }
 const NAME = { claude: 'Claude Code', codex: 'Codex' }, SITE = { claude: 'claude.com/claude-code', codex: 'developers.openai.com/codex' };
+/** Lệnh cài Codex chính thức của OpenAI, xem README của openai/codex. */
+const WIN = /Windows/.test(globalThis.navigator?.userAgent ?? ''), SETUP = WIN ? 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"' : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh';
 const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 /** Một dòng nói AI đang làm gì, thay cho tên công cụ. */
 export function doing(name: string, a: Record<string, unknown>): string {
@@ -136,6 +138,11 @@ export class Chat {
     this.ready = s.found && s.loggedIn; this.box.disabled = !this.ready; this.go.disabled = !this.ready;
     const name = NAME[ai], to = ai === 'claude' ? 'codex' : 'claude', other = el('button', { type: 'button', onclick: () => { saveCfg({ ai: to }); this.sync(); } }, tr`Dùng ${NAME[to]}`);
     const again = el('button', { type: 'button', onclick: () => void this.check() }, tr('Kiểm tra lại'));
+    if (!s.found && ai === 'codex') {
+      const copy = el('button', { type: 'button', className: 'main', onclick: () => { api.errCopy(SETUP).then(() => { copy.textContent = tr('Đã chép'); }, () => { copy.textContent = tr('Không chép được'); }); } }, tr('Chép lệnh cài'));
+      this.hello(tr`Khung này chạy bằng Codex bản dòng lệnh, chưa thấy trên máy bạn. Chép lệnh cài của OpenAI dưới đây, dán vào ${WIN ? 'PowerShell' : 'Terminal'} rồi bấm Enter. Cài xong thì bấm Kiểm tra lại. Xem thêm: ${SITE.codex}`, copy, again, other);
+      this.list.querySelector('.hello p')!.after(el('pre', {}, SETUP)); return;
+    }
     if (!s.found) return this.hello(tr`Khung này chạy bằng ${name} trên máy bạn. Hãy cài ${name} (${SITE[ai]}) rồi kiểm tra lại, hoặc dùng trợ lý khác.`, again, other);
     if (!s.loggedIn) {
       this.hello(tr`${name} trên máy chưa đăng nhập. Bấm Đăng nhập, làm theo cửa sổ vừa mở; HeronCAD không thấy mật khẩu của bạn. Lượng dùng tính vào tài khoản của bạn.`, el('button', { type: 'button', className: 'main', onclick: () => { api.chatLogin().catch(e => this.note(this.why(e), 'bad')); this.wait(60); } }, tr('Đăng nhập')), again, other);

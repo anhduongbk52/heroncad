@@ -63,3 +63,12 @@ it('liệt kê và đọc lại cuộc cũ, chỉ của khung chat này', async 
   await x.close(); expect(await boot('other').load(ID)).toBeNull();
 });
 it('đăng nhập chỉ mở trang của OpenAI', async () => { const x = boot('ok'); expect(await x.status()).toEqual({ found: true, loggedIn: false }); await x.login(); expect(url).toBe('https://auth.openai.com/x'); await x.close(); await expect(boot('phish').login()).rejects.toThrow(); expect(url).toBe(''); });
+it.runIf(process.platform === 'win32')('thấy Codex vừa cài bằng lệnh của OpenAI dù PATH còn cũ', () => {
+  const { find } = createRequire(import.meta.url)('../electron/chat-common.cjs') as { find(n: string[]): string | null }, keep = { ...process.env }, bin = join(root, 'Programs', 'OpenAI', 'Codex', 'bin');
+  try {
+    Object.assign(process.env, { PATH: '', LOCALAPPDATA: root, APPDATA: root, USERPROFILE: root });
+    expect(find(['codex.exe'])).toBeNull();
+    mkdirSync(bin, { recursive: true }); writeFileSync(join(bin, 'codex.exe'), '');
+    expect(find(['codex.exe'])).toBe(join(bin, 'codex.exe'));
+  } finally { for (const k of ['PATH', 'LOCALAPPDATA', 'APPDATA', 'USERPROFILE']) if (keep[k] === undefined) delete process.env[k]; else process.env[k] = keep[k]; }
+});

@@ -4,9 +4,9 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
 const { PIPE } = require('./mcp-tools.cjs');
 
 const win = process.platform === 'win32', STATE = '<heroncad_state>', END = '</heroncad_state>', FILE = '<heroncad_file>', FILE_END = '</heroncad_file>';
-/** Tìm chương trình trong PATH và vài nơi cài quen thuộc. Chỉ nhận file chạy thật, không chạy file .cmd vì phải qua cmd.exe. */
+/** Tìm chương trình trong PATH và vài nơi cài quen thuộc (vừa cài xong thì PATH của HeronCAD đang mở vẫn là bản cũ). Chỉ nhận file chạy thật, không chạy file .cmd vì phải qua cmd.exe. */
 function find(names) {
-  const home = os.homedir(), dirs = [...(process.env.PATH ?? '').split(path.delimiter), path.join(home, '.local', 'bin'), ...(win ? [path.join(process.env.APPDATA ?? home, 'npm')] : ['/usr/local/bin', '/opt/homebrew/bin'])].map(d => d.replace(/^"|"$/g, '')).filter(d => path.isAbsolute(d));
+  const home = os.homedir(), dirs = [...(process.env.PATH ?? '').split(path.delimiter), path.join(home, '.local', 'bin'), ...(win ? [path.join(process.env.APPDATA ?? home, 'npm'), path.join(process.env.LOCALAPPDATA ?? home, 'Programs', 'OpenAI', 'Codex', 'bin')] : ['/usr/local/bin', '/opt/homebrew/bin'])].map(d => d.replace(/^"|"$/g, '')).filter(d => path.isAbsolute(d));
   for (const d of dirs) for (const f of names) { const p = path.join(d, f); try { if (fs.statSync(p).isFile()) return p; } catch { /* không có ở đây */ } }
   return null;
 }
