@@ -35,7 +35,11 @@ import { Regions, buildRegions, loopsAt, regionAt } from './region';
 import { Rim, inBlock, mkBond, rimsOf } from './bond';
 import { type BlockDef, badName, makeAtts, tagsOf } from './blocks';
 import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
-import type { Ans, Cmd, Command, Req, Runner } from './runner';
+import { dimGeo } from './dimgeo';
+import { evalTpl, fldOf, type Fld } from './field';
+import { Easy } from './easy';
+import { dimTxt, fieldCmd, seenEnv, tabNames } from './table';
+import type { Ans, Cmd, Command, Draft, Req, Runner } from './runner';
 
 /** Đầu cuối của nét vẽ gần nhất và hướng đi ra, để vẽ nối tiếp. */
 function lastEnd(h: Runner): { p: Pt; t: Pt } | null {
@@ -365,8 +369,32 @@ function* cText(h: Runner): Cmd {
   const rot = (yield* askTurn(h, tr('Góc xoay (độ)'), p, h.mem.textRot)) ?? 0;
   h.mem.textRot = rot;
   const t: TextS = { type: 'text', p, h: height, rot: rot * deg, s: '', ha: JUST[h.mem.just][1], va: JUST[h.mem.just][2] };
-  const a = yield { kind: 'text', msg: tr('Nội dung (gõ \\P để xuống dòng)'), at: { ...t, ...styled(h.doc.textStyle) } };
-  if (a && 'text' in a && a.text.trim()) h.doc.add(retyped(t, a.text.replace(/\\P/g, '\n')));
+  yield* newText(h, t);
+}
+/** Gõ chữ có thể xen trường, viết {=công thức}. Trả về null khi bỏ hoặc không sửa gì; t là mẫu khi có trường, v là chữ của mẫu. */
+function* askWords(h: Runner, msg: string, old: { s: string; fld?: Fld }, plain: string | undefined, o: { at: TextS & { id?: number }; once?: boolean; free?: boolean; empty?: string }, redo: (d: Draft) => Cmd, d?: Draft): G<{ s: string; t?: string; v: string } | null> {
+  const f = fldOf(old), z = d?.z ?? new Easy(tabNames(h.doc)), was = d?.was ?? (f ? z.show(f.t, true) ?? f.t : plain ?? ''), { empty, ...r } = o;
+  const a = yield { kind: 'text', msg, ...((f || plain !== undefined) && { def: was.replace(/\n/g, '\\P') }), ...r, fld: { z, was, redo, s: d?.s ?? was, a: d?.a ?? 0, b: d?.b ?? was.length, ...(empty && { empty }) } };
+  if (!a || !('text' in a)) return null;
+  const s = a.text.replace(/\\P/g, '\n'); if (!s.trim() || s === was) return null;
+  const c = z.read(s, true, false); if (c === null) return { s, v: s };
+  if (z.miss.length) h.log(tr`Không có ${[...new Set(z.miss)].join(', ')} trong bản vẽ.`, true);
+  const t = symbols(c); return { s, t, v: evalTpl(t, seenEnv(h.doc.env())()) ?? '----' };
+}
+function* newText(h: Runner, t: TextS, d?: Draft): Cmd {
+  const r = yield* askWords(h, tr('Nội dung (gõ \\P để xuống dòng)'), { s: '' }, undefined, { at: { ...t, ...styled(h.doc.textStyle) } }, d => newText(h, t, d), d);
+  if (r) h.doc.add(r.t ? { ...t, s: r.v, fld: { t: r.t, v: r.v } } : retyped(t, r.s));
+}
+/** Sửa chữ của một đối tượng chữ hoặc kích thước. */
+function* editWords(h: Runner, id: number, d?: Draft): Cmd {
+  const e = h.doc.get(id), redo = (d: Draft) => editWords(h, id, d);
+  if (e?.type === 'text') {
+    const r = yield* askWords(h, tr('Nội dung mới'), e, editOf(e), { at: e, once: !e.s.includes('\n') && !e.ff }, redo, d);
+    if (r?.t) yield* fieldCmd(h, r.t, r.v, id); else if (r) { const { fld, ...o } = e; h.doc.replace(id, retyped(o as typeof e, r.s)); }
+  } else if (e?.type === 'dim') {
+    const r = yield* askWords(h, tr('Chữ kích thước (<> là giá trị đo)'), dimTxt(e), e.text ?? '<>', { at: { ...dimGeo(e).text, id }, once: !e.text?.includes('\n'), free: true, empty: '<>' }, redo, d);
+    if (r?.t) yield* fieldCmd(h, r.t, r.v, id); else if (r) { const { fld, ...o } = e; h.doc.replace(id, { ...o, text: r.s.trim() === '<>' ? undefined : r.s } as typeof e); }
+  }
 }
 function* cEditText(h: Runner): Cmd {
   let e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined;
@@ -375,16 +403,11 @@ function* cEditText(h: Runner): Cmd {
     if (!a || !('id' in a)) return;
     e = h.doc.get(a.id);
   }
-  if (e?.type === 'text') {
-    const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: editOf(e).replace(/\n/g, '\\P'), at: e, once: !e.s.includes('\n') && !e.ff };
-    if (a && 'text' in a && a.text.trim()) { const n = retyped(e, a.text.replace(/\\P/g, '\n')); if (n !== e) h.doc.replace(e.id, n); }
-  } else if (e?.type === 'leader') {
+  if (e?.type === 'text' || e?.type === 'dim') yield* editWords(h, e.id);
+  else if (e?.type === 'leader') {
     const p = e.arms[0].p, t: TextS = e.text ?? { type: 'text', p: add(p, pt(((e.arms[0].u.x < 0 ? -1 : 1) * e.z) / 2, e.z / 2)), h: e.z, rot: 0, s: '', ha: e.arms[0].u.x < 0 ? 2 : 0, va: 3 };
     const a = yield { kind: 'text', msg: tr('Nội dung mới'), def: t.s.replace(/\n/g, '\\P'), at: t };
     if (a && 'text' in a && a.text.trim()) h.doc.replace(e.id, retext(e, { ...t, s: symbols(a.text.replace(/\\P/g, '\n')) }));
-  } else if (e?.type === 'dim') {
-    const a = yield { kind: 'text', free: true, msg: tr('Chữ kích thước (<> là giá trị đo)'), def: e.text ?? '<>' };
-    if (a && 'text' in a) h.doc.replace(e.id, { ...e, text: a.text.trim() === '<>' || !a.text.trim() ? undefined : a.text });
   } else if (e?.type === 'insert' && e.att?.length) {
     const att = [...e.att];
     for (let i = 0; i < att.length; i++) { const t = tagsOf(e.def).find(x => x.tag === att[i].tag), a = yield { kind: 'text', free: true, msg: t?.prompt || att[i].tag, def: editOf(att[i]) }; if (a && 'text' in a) att[i] = retyped(att[i], a.text); }

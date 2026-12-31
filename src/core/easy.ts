@@ -60,6 +60,25 @@ export class Easy {
       const i = id !== undefined ? +id : this.names.id(+n!); if (i === undefined) this.miss.push(`Table${n}`); return `Table(%<\\_ObjId ${i ?? 0}>%).`;
     }))).join('');
   }
+  /** Chữ s đang gõ, con trỏ hoặc phần bôi đen từ a tới b: trường đang đứng trong đó (t là mã, để sửa), hoặc chỗ chèn (t rỗng). put đặt mẫu trường mới vào đó, trả về chữ mới và chỗ con trỏ. */
+  spot(s: string, a: number, b = a): { t?: string; put: (code: string) => { s: string; at: number } } {
+    const toks: { a: number; b: number; t: string }[] = []; let i = 0;
+    for (const p of pieces(s)) {
+      if (p.code) { const n = p.s.length + 4; toks.push({ a: i, b: i + n, t: s.slice(i, i + n) }); i += n; continue; }
+      for (const m of p.s.matchAll(/\{(?:[^{}]|\{[^{}]*\})*\}/g)) { const t = this.read(m[0], true, false); if (t !== null) toks.push({ a: i + m.index, b: i + m.index + m[0].length, t }); }
+      i += p.s.length;
+    }
+    const k = toks.findIndex(o => (a > o.a && b < o.b) || (a === o.a && b === o.b)), own = k < 0 ? undefined : toks[k];
+    for (const o of toks) { if (a > o.a && a < o.b) a = o.a; if (b > o.a && b < o.b) b = o.b; } // không cắt đôi một trường
+    // Đọc cả chữ một lần để mỗi trường nhận lại đúng mã và định dạng số của nó
+    const all = pieces(this.read(s, true, false) ?? s), codes = all.filter(p => p.code).map(p => `%<${p.s}>%`), word = (x: number, y: number) => s.slice(x, y);
+    return { ...(own && { t: codes[k] ?? own.t }), put: code => {
+      const join = (from: number, to: number) => { let out = '', at = from; toks.forEach((o, j) => { if (o.a >= from && o.b <= to) { out += word(at, o.a) + (codes[j] ?? o.t); at = o.b; } }); return out + word(at, to); };
+      const head = join(0, a) + code, t = head + join(b, s.length); this.seen = [];
+      const h = this.show(head, true) ?? head; this.seen = []; const v = this.show(t, true);
+      return v !== null && v.startsWith(h) ? { s: v, at: h.length } : { s: t, at: head.length };
+    } };
+  }
   /** Địa chỉ lấy bằng cách bấm ô trên bản vẽ, viết gọn. */
   ref(r: string): string { return r.replace(/Table\(%<\\_ObjId (-?\d+)>%\)\./g, (_, i) => (+i === this.names.own ? '' : `${this.names.name(+i) ?? `Table#${i}`}!`)); }
   /** Chữ đã sửa thành mẫu trường; null khi không còn trường nào. any: nhận cả {=...} khi nội dung cũ không có trường. eq: chữ bắt đầu bằng = là công thức. */

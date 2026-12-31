@@ -526,7 +526,6 @@ over.addEventListener('dblclick', e => {
   else if (x.type === 'hatch') go('HATCHEDIT');
   else if (x.type === 'insert' && x.def.xref) go('XREF');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
-  else if ((x.type === 'text' && fldOf(x)) || (x.type === 'dim' && fldOf(dimTxt(x)))) go('FIELD');
   else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
 });
 over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) extents(); });
@@ -585,11 +584,19 @@ function writing() {
   const r = h.req, t = r?.kind === 'text' ? r.at : undefined;
   if (r === lastReq && (writer || !t)) return; writer?.close(); writer = null; View.editing = undefined;
   if (!t || r?.kind !== 'text') return;
-  writer = editText(pane, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { if (s || r.def === '') h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); });
+  writer = editText(pane, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { s ||= r.fld?.empty ?? ''; if (s || r.def === '') h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); }, r.fld && { ...r.fld, dim: r.fld.empty === '<>', open: insField });
   View.editing = t.id; draw(true);
 }
+/** Mở hộp thoại trường cho ô gõ chữ: chèn vào chỗ con trỏ, hoặc sửa trường mà con trỏ đang đứng trong đó. */
+function insField(s: string, a: number, b: number) {
+  const r = h.req, cmd = h.active?.cmd, f = r?.kind === 'text' ? r.fld : undefined; if (!f || !cmd) return;
+  const spot = f.z.spot(s, a, b);
+  // Bấm chọn trên bản vẽ thay lệnh đang chạy, nên mở lại ô gõ với chữ đang dở
+  const back = (d: { s: string; a: number; b: number }) => { if (h.req === r && writer) { writer.set(d.s, d.a, d.b); return; } h.exec(cmd, f.redo({ ...d, was: f.was, z: f.z })); refresh(); };
+  fieldDialog(h, { ins: true, ...(spot.t && { t: spot.t }), quit: () => back({ s, a, b }) }, t => { const n = spot.put(t); back({ s: n.s, a: n.at, b: n.at }); });
+}
 // Bấm ra ngoài ô gõ chữ là xong; cú bấm đó trên bản vẽ không làm gì thêm
-window.addEventListener('pointerdown', e => { if (!writer || writer.owns(e.target)) return; writer.commit(); if (e.target === over || ghosts.some(g => g.box.contains(e.target as Node))) { e.preventDefault(); e.stopPropagation(); } }, true);
+window.addEventListener('pointerdown', e => { if (!writer || writer.owns(e.target) || document.querySelector('dialog[open]')) return; writer.commit(); if (e.target === over || ghosts.some(g => g.box.contains(e.target as Node))) { e.preventDefault(); e.stopPropagation(); } }, true);
 function prompt() {
   const r = h.req, p = $('prompt'); cmdBusy();
   writing(); if (!r) { p.replaceChildren(tr('Lệnh:')); lastReq = null; return; }

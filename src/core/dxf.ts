@@ -1194,9 +1194,11 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     if ((e.kind !== 'angular' || e.arc) && Math.abs((e.lf ?? 1) - (s.lfac > 0 ? s.lfac : (e as DimS & Props).sp ? -s.lfac : 1)) > 1e-12) put(144, 'r', e.lf ?? 1);
     if (x.length) w(1001, 'ACAD', 1000, 'DSTYLE', 1002, '{', ...x, 1002, '}');
   };
+  /** Chiều dài cung được ghi thành góc 3 điểm, nên số đo trong chữ có trường phải thành chữ. */
+  const solid = (e: DimS) => { const { text, fld, code, ...o } = e, v = dimGeo(o).text.s.replace(ARC_SIGN, ''), x = (s: string) => s.replace('<>', v); return { s: x(text ?? ''), fld: { ...fld!, t: x(fld!.t), v: x(fld!.v) } }; };
   function dimension(e: DimS, p: Props, owner: string) {
         const g = dimGeo(e), k = e.kind;
-        const id = hOf(p), big = e.x?.jog; w(0, big ? 'LARGE_RADIAL_DIMENSION' : 'DIMENSION'); common(p, owner, id, undefined, xt.attach(dimTxt(e), id, true)); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
+        const id = hOf(p), big = e.x?.jog; w(0, big ? 'LARGE_RADIAL_DIMENSION' : 'DIMENSION'); common(p, owner, id, undefined, xt.attach(e.arc && e.fld ? solid(e) : dimTxt(e), id, true)); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
         xy(10, k === 'radius' ? e.p1 : g.def); xy(11, g.at);
         const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
         w(70, (e.tp ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: big ? 9 : 4, angular: 5, ordinate: isY ? 6 : 70 }[k], 71, 5, 42, f(k === 'angular' ? dimArc(e).sw : dimValue(e))); // số đo thật, đã nhân DIMLFAC; góc bằng radian, kể cả chiều dài cung vì nó được ghi thành góc 3 điểm

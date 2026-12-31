@@ -377,7 +377,7 @@ export class View {
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e, x => faded(e, cssColor(x))); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
-      else if (e.type === 'dim') { flush(); c.setLineDash([]); { const g = dimGeo(e); if (this.shade) this.back(c, g.text, fldOf(dimTxt(e))); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
+      else if (e.type === 'dim') { flush(); c.setLineDash([]); { let g = dimGeo(e); if (e.id === View.editing) g = { ...g, text: { ...g.text, s: '' } }; else if (this.shade) this.back(c, g.text, fldOf(dimTxt(e))); this.dim(c, g, g.clr.some(x => x) ? x => tone({ ...e, color: x === 256 ? undefined : x || e.color }) : undefined, x => tone({ ...e, color: x })); } key = ''; }
       else {
         if (!open) { c.beginPath(); open = true; }
         if (isWide(e) && maxWidth(e) * this.scale > lw) { flush(); this.wide(c, e); key = ''; }

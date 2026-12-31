@@ -1539,6 +1539,8 @@ export const EN: Record<string, string> = {
   "Trường lấy diện tích, chiều dài, bán kính... và đổi theo đối tượng.": "Shows the area, length, radius and so on, and follows the object when it changes.",
   "Chèn vào nội dung": "Insert into Text",
   "Sửa trường": "Edit Field",
+  "Sửa trường...": "Edit Field...",
+  "Chèn trường...": "Insert Field...",
   "Trường": "Field",
   "Để trống nếu chỉ cần một trường. Có thể gõ chữ thường xen giữa các trường; {=...} là một công thức, ví dụ d{=Table1!B2}x8.": "Leave empty for a single field. You can mix plain text and fields; {=...} is a formula, such as d{=Table1!B2}x8.",
   "Trên trái": "Top Left",

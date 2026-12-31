@@ -3,6 +3,7 @@
  * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
  */
 import type { ImgDef } from './image';
+import type { Easy } from './easy';
 import { lang, tr } from './lang';
 import { parseNum } from './calc';
 import { EN } from './en';
@@ -20,12 +21,16 @@ import { mkVp, sheetOf } from './vport';
 import { boundsOf } from './ops';
 
 type Opts = Record<string, string>;
+/** Chữ đang gõ dở. was: chữ lúc mở, để biết có sửa không. */
+export interface Draft { s: string; a: number; b: number; was: string; z: Easy }
+/** Ô gõ chữ có trường. empty: chữ gửi đi khi xóa trống. redo: mở lại ô với chữ đang gõ dở, sau khi bấm chọn trên bản vẽ. */
+export interface Typing extends Draft { empty?: string; redo: (d: Draft) => Cmd }
 export type Req =
   | { kind: 'point'; msg: string; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean; /** Chữ hiện cạnh con trỏ, như địa chỉ ô bảng đang trỏ. */ tag?: (p: Pt) => string | undefined }
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean; /** Chọn trong bản vẽ khác với bản đang sửa: phần nền lúc sửa khối tại chỗ. */ from?: Doc }
   | { kind: 'pick'; msg: string; /** Nhận nét nằm trong khối, tô riêng nét đó. */ deep?: boolean; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
-  | { kind: 'text'; msg: string; def?: string; /** Nội dung tự do: trong file lệnh, dấu cách là ký tự chứ không phải Enter. */ free?: boolean; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[] };
+  | { kind: 'text'; msg: string; def?: string; /** Nội dung tự do: trong file lệnh, dấu cách là ký tự chứ không phải Enter. */ free?: boolean; /** Chữ đang được soạn: giao diện mở ô gõ ngay trên bản vẽ. once: Enter là xong. */ at?: TextS & { id?: number }; once?: boolean; /** Phần hình đã có, vẽ kèm trong lúc gõ chữ. */ ghost?: Shape[]; /** Chữ nhận trường xen giữa, viết dạng {=...}. */ fld?: Typing };
 /** Hình xem trước của rất nhiều đối tượng: giữ nguyên danh sách, chỉ thêm phép biến đổi. */
 export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
