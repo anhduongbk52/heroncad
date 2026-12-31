@@ -110,7 +110,7 @@ Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và n
 
 ## MCP: để trợ lý AI đọc và vẽ
 
-HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Với Claude Code, khi đã cài bằng bộ cài (không cần Node.js):
+HeronCAD có sẵn máy chủ [MCP](https://modelcontextprotocol.io). Mở HeronCAD bản desktop, rồi khai báo cầu nối với trợ lý. Cách nhanh nhất là vào OP, trang AI: ở đó có sẵn đoạn khai báo cho ChatGPT, Codex và Claude Code, đã điền đường dẫn của máy bạn, chỉ việc chép. Muốn tự làm với Claude Code, khi đã cài bằng bộ cài (không cần Node.js):
 
 ```powershell
 claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCALAPPDATA\Programs\HeronCAD\HeronCAD.exe" "$env:LOCALAPPDATA\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs"
@@ -122,7 +122,7 @@ claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCAL
 claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
 ```
 
-Với Codex, thêm vào `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` có thể chờ bạn tới 5 phút nên cần thời hạn dài):
+Với Codex và ứng dụng ChatGPT trên máy tính, thêm vào `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` có thể chờ bạn tới 5 phút nên cần thời hạn dài):
 
 ```toml
 [mcp_servers.heroncad]

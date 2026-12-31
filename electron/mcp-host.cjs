@@ -1,13 +1,17 @@
 /** Phía ứng dụng của MCP: nghe đường ống nội bộ (chỉ trong máy này) và chuyển yêu cầu vào cửa sổ chứa bản vẽ. */
 const { tr } = require('./lang.cjs');
 const { ipcMain } = require('electron');
+const { spawn } = require('node:child_process');
 const net = require('node:net'), path = require('node:path'), fs = require('node:fs/promises'), fsSync = require('node:fs');
-const { PIPE, TOOLS } = require('./mcp-tools.cjs');
+const { PIPE, TOOLS } = require('./mcp-tools.cjs'), { setup, configFile } = require('./mcp-setup.cjs');
 
 /** windows(): các cửa sổ bản vẽ, dùng gần nhất đứng đầu; picked, allowed: file được đọc, được ghi; pdf(html, file); panel: công cụ riêng của khung chat. */
 module.exports = function mcpHost({ windows, picked, allowed, pdf, panel }) {
   const waits = new Map(); let seq = 0, line = Promise.resolve();
   ipcMain.on('mcp-done', (e, { id, result, error }) => { const w = waits.get(id); if (w && w.from === e.sender.id) { waits.delete(id); w.res({ result, error }); } });
+  ipcMain.handle('mcp-setup', () => setup(process.execPath, path.join(__dirname, 'mcp.cjs')));
+  // Chỉ mở file cho người dùng tự dán; chưa có file thì Notepad hỏi tạo mới
+  ipcMain.handle('mcp-config', async () => { const f = configFile(); await fs.mkdir(path.dirname(f), { recursive: true }); await new Promise((res, rej) => { const p = spawn('notepad.exe', [f], { detached: true, stdio: 'ignore' }); p.once('error', rej); p.once('spawn', () => { p.unref(); res(); }); }); });
   const ask = (win, name, args) => new Promise(res => {
     const id = ++seq, wc = win.webContents, gone = () => { waits.delete(id); res({ error: tr('Cửa sổ HeronCAD đã đóng.') }); };
     const t = setTimeout(() => { waits.delete(id); res({ error: tr('HeronCAD không trả lời sau 5 phút.') }); }, 300000);

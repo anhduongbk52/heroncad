@@ -6,6 +6,8 @@ import { drawCursor } from './cursor';
 import { glyph } from './osnap';
 import { el } from './dom';
 
+interface McpApi { mcpSetup(): Promise<{ file: string; codex: string; claude: string }>; mcpConfig(): Promise<void>; errCopy(s: string): Promise<void> }
+const api = (globalThis as { desktop?: McpApi }).desktop, WIN = /Windows/.test(globalThis.navigator?.userAgent ?? '');
 /** selCycle trong hộp thoại chỉ có 0, 1, 2. */
 export interface Draft extends Cfg { lang: Lang; theme: 'dark' | 'light'; side: boolean; tools: boolean; ribbon: boolean; osnap: boolean; tip: boolean; aper: number; mark: number; ltscale: number }
 const BASE: Partial<Draft> = { ...DEFAULTS, theme: 'dark', side: true, tools: false, ribbon: true, osnap: true, tip: true, aper: 13, mark: 6 };
@@ -32,6 +34,18 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
     return el('div', { className: 'row' }, el('span', {}, label), i, black && b(tr('Đen'), '#000000'), b(tr('Theo giao diện'), ''));
   };
   const box = (title: string, ...kids: (Node | false)[]) => el('fieldset', {}, el('legend', {}, title), ...kids);
+  /** Cách nối trợ lý ngoài HeronCAD, chép là dán được ngay trên máy này. */
+  const connect = () => {
+    const kids = el('div', { className: 'mcp-how' });
+    const button = (label: string, done: string, f: () => Promise<void>) => { const b = el('button', { type: 'button', onclick: () => { f().then(() => { b.textContent = done; }, () => { b.textContent = tr('Không làm được'); }); } }, label); return b; };
+    api!.mcpSetup().then(s => {
+      const copy = (t: string) => button(tr('Chép'), tr('Đã chép'), () => api!.errCopy(t));
+      kids.replaceChildren(
+        el('b', {}, 'ChatGPT, Codex'), el('p', { className: 'hint' }, tr`Dán đoạn này vào cuối file ${s.file} rồi lưu; đã có mục heroncad thì thay mục đó. Sau đó khởi động lại ứng dụng ChatGPT hoặc Codex. ChatGPT trên web không nối được.`), el('pre', {}, s.codex.trim()), el('div', { className: 'row' }, copy(s.codex), WIN && button(tr('Mở file cấu hình'), tr('Đã mở'), () => api!.mcpConfig())),
+        el('b', {}, 'Claude Code'), el('p', { className: 'hint' }, tr`Chạy lệnh này trong ${WIN ? 'PowerShell' : 'Terminal'}, rồi mở lại Claude Code.`), el('pre', {}, s.claude), el('div', { className: 'row' }, copy(s.claude)));
+    }, () => { kids.textContent = tr('Không lấy được đường dẫn của HeronCAD.'); });
+    return box(tr('Nối trợ lý bên ngoài'), el('p', { className: 'hint' }, tr('Chỉ cần khi ra lệnh từ ứng dụng khác; khung chat trong HeronCAD tự nối. HeronCAD phải đang mở thì trợ lý mới vẽ được.')), kids);
+  };
   const anglePicks = [90, 45, 30, 22.5, 18, 15, 10, 5]; if (!anglePicks.includes(d.polar)) anglePicks.push(d.polar);
   const tabs: [string, () => (Node | false)[]][] = [
     [tr('Hiển thị'), () => [
@@ -58,7 +72,8 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
       box(tr('Giá trị mặc định khi vẽ'), num('textH', tr('Chiều cao chữ'), 'TEXTSIZE'), num('dimH', tr('Chiều cao chữ kích thước'), 'DIMTXT'), num('dimDec', tr('Số chữ số thập phân'), 'DIMDEC'), num('dimCen', tr('Cỡ dấu tâm'), tr('DIMCEN, số âm để kéo dài đường tâm'))),
       box(tr('Bản vẽ này'), num('ltscale', tr('Tỷ lệ kiểu nét'), 'LTSCALE'))]],
     ['AI', () => [
-      box(tr('Trợ lý AI (MCP)'), check('mcp', tr('Cho trợ lý AI trên máy này đọc và sửa bản vẽ')), pick('ai', tr('Khung chat dùng'), [['claude', 'Claude Code'], ['codex', 'Codex']]), el('p', { className: 'hint' }, tr('Claude, Codex và các trợ lý hỗ trợ MCP có thể đọc, vẽ, sửa và lưu bản vẽ đang mở. Kết nối chỉ trong máy này, mỗi thay đổi lùi được bằng Ctrl+Z. Cách nối: xem mục MCP trong README.')))]],
+      box(tr('Trợ lý AI (MCP)'), check('mcp', tr('Cho trợ lý AI trên máy này đọc và sửa bản vẽ')), pick('ai', tr('Khung chat dùng'), [['claude', 'Claude Code'], ['codex', 'Codex']]), el('p', { className: 'hint' }, tr('Claude, Codex và các trợ lý hỗ trợ MCP có thể đọc, vẽ, sửa và lưu bản vẽ đang mở. Kết nối chỉ trong máy này, mỗi thay đổi lùi được bằng Ctrl+Z. Ứng dụng khác: xem mục MCP trong README.'))),
+      o.desktop && connect()]],
   ];
   const body = el('div', { className: 'opt-body', role: 'tabpanel' });
   const heads = tabs.map(([n], i) => el('button', { type: 'button', role: 'tab', onclick: () => show(i) }, n));

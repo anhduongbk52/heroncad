@@ -110,7 +110,7 @@ The panel runs [Claude Code](https://claude.com/claude-code) or [Codex](https://
 
 ## MCP: let AI assistants read and draw
 
-HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the HeronCAD desktop app, then register the bridge with your assistant. For Claude Code, if you used the installer (no Node.js needed):
+HeronCAD includes an [MCP](https://modelcontextprotocol.io) server. Open the HeronCAD desktop app, then register the bridge with your assistant. The quickest way is OP, AI page: it shows the text for ChatGPT, Codex and Claude Code with the paths of your computer already filled in, ready to copy. To do it by hand with Claude Code, if you used the installer (no Node.js needed):
 
 ```powershell
 claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCALAPPDATA\Programs\HeronCAD\HeronCAD.exe" "$env:LOCALAPPDATA\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs"
@@ -122,7 +122,7 @@ Adjust the paths if you chose another install folder. When running from source (
 claude mcp add --scope user heroncad -- node "HERONCAD_FOLDER\electron\mcp.cjs"
 ```
 
-For Codex, add this to `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` can wait up to 5 minutes for you, hence the longer timeout):
+For Codex and the ChatGPT desktop app, add this to `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` can wait up to 5 minutes for you, hence the longer timeout):
 
 ```toml
 [mcp_servers.heroncad]
