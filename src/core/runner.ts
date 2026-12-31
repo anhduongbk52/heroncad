@@ -2,6 +2,9 @@
  * Bộ máy lệnh. Mỗi lệnh là một generator: `yield` một yêu cầu (điểm, chọn, số...) và nhận câu trả lời
  * từ chuột hoặc dòng lệnh. Không phụ thuộc giao diện nên kiểm thử được trực tiếp.
  */
+import { type Ucs, WORLD, toUcs, toWorld, ucsOf } from './ucs';
+import { type Frame, frameBox, inFrame } from './ops';
+import { type Cam, turned } from './tiles';
 import type { ImgDef } from './image';
 import type { Easy } from './easy';
 import { lang, tr } from './lang';
@@ -9,7 +12,7 @@ import { parseNum } from './calc';
 import { EN } from './en';
 import { DimOver, DimStyle, textH } from './dimstyle';
 import { Box, Pt, add, boxOf, dist, mul, pt, polar, sub, unit } from './geom';
-import { Entity, Shape, TextS, hitDist, bbox, inWindow, nearest } from './entities';
+import { Entity, Shape, TextS, hitDist, bbox, nearest } from './entities';
 import { isWide } from './width';
 import { overlap } from './geom';
 import type { RefEdit } from './refedit';
@@ -39,7 +42,7 @@ export type Cmd = Generator<Req, void, Ans>;
 export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string; /** Chạy được giữa lệnh khác ('CAL): lệnh kia đứng chờ rồi nhận kết quả. */ over?: true }
 /** Lệnh đang chạy. under: lệnh đứng chờ bên dưới, cùng những gì phải trả lại cho nó. */
 export interface Active { cmd: Command; gen: Cmd; req: Req; under?: { act: Active; last: Pt; show: Runner['show']; snapOnce: Runner['snapOnce']; dropping: boolean } }
-export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box; /** Ghi chỗ đang nhìn vào bản vẽ (doc.eye hoặc ô đang làm việc) trước khi lệnh đọc nó. */ keep?(): void }
+export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box; /** Ghi chỗ đang nhìn vào bản vẽ (doc.eye hoặc ô đang làm việc) trước khi lệnh đọc nó. */ keep?(): void; /** Chỗ đang nhìn của tab Model kèm góc xoay; undefined khi đang ở trên giấy. */ cam?(): Cam | undefined; look?(c: Cam): void }
 
 const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
 
@@ -92,7 +95,7 @@ export class Runner {
   view: ViewApi = { extents() {}, window() {}, previous() {}, pan() {}, box: () => ({ x0: 0, y0: 0, x1: 100, y1: 100 }) };
   commands = new Map<string, Command>();
   /** Giá trị nhớ giữa các lần chạy lệnh. */
-  mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
+  mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ; null là gốc của hệ trục đang dùng. */ ord: null as Pt | null };
   log: (s: string, err?: boolean) => void = () => {};
   /** Lệnh ném lỗi ngoài dự tính, và tên lệnh vừa gọi: cho log lỗi. */
   onError: (e: unknown) => void = () => {};
@@ -144,15 +147,28 @@ export class Runner {
     this.step(null, true);
   }
   /** Cách phần đang chọn được chọn: các khung cắt đã quét, và đối tượng do khung đó bắt; đối tượng khác là chọn nguyên cái. STRETCH cần biết. */
-  private how = { sel: this.sel, v: -1, /** Khung cắt đầu tiên chọn được từng đối tượng; vắng mặt là chọn nguyên cả. */ cut: new Map<number, Box>() };
+  private how = { sel: this.sel, v: -1, /** Khung cắt đầu tiên chọn được từng đối tượng; vắng mặt là chọn nguyên cả. */ cut: new Map<number, Frame>() };
   /** Đang bỏ bớt (gõ R lúc chọn), gõ A để thêm lại. */
   dropping = false;
   /** Thêm hoặc bỏ đối tượng khỏi phần đang chọn. box: khung cắt đã dùng. */
-  take(ids: Iterable<number>, box?: Box, remove = this.dropping) {
+  take(ids: Iterable<number>, box?: Frame, remove = this.dropping) {
     if (remove) { for (const i of ids) this.sel.delete(i); return; }
     if (!this.sel.size || this.how.sel !== this.sel || (!this.active && this.how.v !== this.doc.version)) this.how = { sel: this.sel, v: this.doc.version, cut: new Map() };
     for (const i of ids) if (!this.sel.has(i)) { this.sel.add(i); if (box) this.how.cut.set(i, box); else this.how.cut.delete(i); }
   }
+  /** Tọa độ gõ vào luôn theo hệ trục gốc: trợ lý AI và lệnh tự cài làm việc theo hệ trục này. */
+  wcs = false;
+  /** Hệ trục đang dùng: tọa độ và góc gõ vào, đọc ra đều theo nó. */
+  get ucs(): Ucs { return this.wcs ? WORLD : ucsOf(this.ref?.main ?? this.doc); }
+  inU = (p: Pt) => toUcs(this.ucs, p);
+  /** Véc tơ của bản vẽ nhìn theo trục của hệ trục đang dùng. */
+  flat(v: Pt) { return turned(v, -this.ucs.a); }
+  /** Bốn góc hình chữ nhật có đường chéo ab, cạnh song song với hệ trục đang dùng. */
+  corners(a: Pt, b: Pt): Pt[] { const u = this.ucs, p = toUcs(u, a), q = toUcs(u, b); return [a, toWorld(u, pt(q.x, p.y)), b, toWorld(u, pt(p.x, q.y))]; }
+  /** Điểm gõ vào: theo hệ trục đang dùng; có dấu * ở đầu là theo hệ trục gốc. */
+  private typed(s: string): Pt | null { const w = /^\s*(@?)\*(.*)$/.exec(s); if (w) return parsePoint(w[1] + w[2], this.last); const u = this.ucs, p = parsePoint(s, toUcs(u, this.last)); return p && toWorld(u, p); }
+  /** Khung chọn có hai góc a, b chỉ trên màn hình. */
+  zone(a: Pt, b: Pt): Frame { const tw = this.view.cam?.()?.tw; return tw ? { ...boxOf([turned(a, tw), turned(b, tw)]), tw } : boxOf([a, b]); }
   /** Các khung cắt và đối tượng chúng bắt; null khi phần đang chọn không do take() lập. fresh: bản vẽ cũng phải chưa đổi từ lúc đó. */
   cuts(fresh = false) { const w = this.how; return w.sel === this.sel && (!fresh || w.v === this.doc.version) ? w : null; }
   private step(a: Ans, first = false) {
@@ -226,11 +242,11 @@ export class Runner {
       if (!s) return this.step(null);
       if (op && !this.frame) return this.step({ opt: op });
       if (!this.frame && /^(W(INDOW)?|C(ROSSING)?)$/.test(up)) { this.frame = { cross: up[0] === 'C' }; return this.log(tr('Góc thứ nhất của khung chọn, dạng x,y')); }
-      const q = parsePoint(s, this.last);
+      const q = this.typed(s);
       if (q) {
-        this.last = q; const f = this.frame, take = (es: (Entity | null)[], box?: Box) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); this.take(l.flatMap(e => this.kin(e.id)), box); this.selected(); };
+        this.last = q; const f = this.frame, take = (es: (Entity | null)[], box?: Frame) => { const l = es.filter(e => !!e); if (!l.length) return this.log(tr('Không có đối tượng nào ở đó.')); this.take(l.flatMap(e => this.kin(e.id)), box); this.selected(); };
         if (!f) return take([this.hit(q, this.aper())]); if (!f.a) { f.a = q; return this.log(tr('Góc đối diện')); }
-        this.frame = null; const b = boxOf([f.a, q]); return take(this.pool.near(b).filter(e => this.pool.isEditable(e) && inWindow(this.pool.face(e), b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
+        this.frame = null; const b = this.zone(f.a, q); return take(this.pool.near(frameBox(b)).filter(e => this.pool.isEditable(e) && inFrame(this.pool.face(e), b, f.cross)).sort((x, y) => y.id - x.id), f.cross ? b : undefined); // cái mới vẽ đứng trước, như AutoCAD
       }
       if (/^R(EMOVE)?$/.test(up) || /^A(DD)?$/.test(up)) { this.dropping = up[0] === 'R'; return this.log(this.dropping ? tr('Chọn đối tượng cần bỏ ra. Gõ A để thêm lại.') : tr('Chọn đối tượng cần thêm.')); }
       if (up === 'ALL') { this.take(this.pool.list().filter(e => this.pool.isEditable(e)).map(e => e.id)); return this.selected(); }
@@ -242,10 +258,10 @@ export class Runner {
     if (!s) return this.step(null);
     if (op) return this.step({ opt: op });
     if (r.kind === 'pick') { if (up === 'L') { const e = this.newest(); return e ? this.step({ id: e.id, p: nearest(e, this.cursor)?.p ?? this.cursor, shift: false }) : this.log(tr('Không có đối tượng nào ở đó.'), true); }
-      const q = parsePoint(s, this.last); if (q) { this.last = q; const e = this.hit(q, this.aper()); return e ? this.step({ id: e.id, p: q, shift: false }) : this.log(tr('Không có đối tượng nào ở đó.'), true); } }
+      const q = this.typed(s); if (q) { this.last = q; const e = this.hit(q, this.aper()); return e ? this.step({ id: e.id, p: q, shift: false }) : this.log(tr('Không có đối tượng nào ở đó.'), true); } }
     const n = parseNum(s);
     if (r.kind === 'point') {
-      const p = parsePoint(s, this.last);
+      const p = this.typed(s);
       if (p) return this.point(p);
       if (n !== null && r.num) return this.step({ num: n });
       if (r.turn && s.startsWith('<') && parseNum(s.slice(1)) !== null) return this.step({ num: parseNum(s.slice(1))! });

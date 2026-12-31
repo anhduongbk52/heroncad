@@ -103,7 +103,7 @@ export const real = (raw: string) => raw.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h
 export function readRich(raw: string, h0: number, st?: TextStyle, x?: Pick<Rich, 'w' | 'gap' | 'exact'>): { s: string; h: number; wf: number; ob: number; ff?: string; rich?: Rich } {
   raw = real(raw);
   const ls = runsOf(raw, h0, st), m = most(ls), s = textIn(ls), base = { s, h: m.h, wf: m.wf, ob: m.ob, ...(m.ff && { ff: m.ff }) };
-  if (!/[{}]|\\[^P]/.test(raw) && !x) return base;
+  if (s.trim() && !/[{}]|\\[^P]/.test(raw) && !x) return base; // chữ trống giữ mã gốc để ghi lại đúng là MTEXT
   return { ...base, rich: { raw, s, h0, h: m.h, wf: m.wf, ob: m.ob, ...(m.ff && { ff: m.ff }), ...(st && { st: st.name }), ...x } };
 }
 /** Mã gốc còn đúng với chữ hiện tại không: sửa nội dung, phông, độ nghiêng, kiểu chữ thì thôi. */

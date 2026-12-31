@@ -13,15 +13,28 @@ export function lookOf(h: Pick<Runner, 'req' | 'active'>): Look {
   return { cross: r.kind === 'point', box: false, badge: r.kind === 'point' ? AT_POINT[n] : undefined };
 }
 
-export function drawCursor(c: CanvasRenderingContext2D, o: Look & { x: number; y: number; arm: number; half: number; ink: string; bg: string }) {
+export function drawCursor(c: CanvasRenderingContext2D, o: Look & { x: number; y: number; arm: number; half: number; ink: string; bg: string; /** Góc của dấu thập trên màn hình, radian. */ a?: number }) {
   const x = Math.round(o.x) + 0.5, y = Math.round(o.y) + 0.5, g = o.box ? o.half : 0, L = Math.max(o.arm, g + 4);
   c.save(); c.setLineDash([]); c.strokeStyle = o.ink; c.lineWidth = 1; c.beginPath();
   if (o.badge === 'hand') { hand(c, x, y, o.ink, o.bg); c.restore(); return; }
-  if (o.cross) { c.moveTo(x - L, y); c.lineTo(x - g, y); c.moveTo(x + g, y); c.lineTo(x + L, y); c.moveTo(x, y - L); c.lineTo(x, y - g); c.moveTo(x, y + g); c.lineTo(x, y + L); }
+  if (o.cross) { const C = Math.cos(o.a ?? 0), S = -Math.sin(o.a ?? 0), b = g / Math.max(Math.abs(C), Math.abs(S)); for (const [u, v] of [[C, S], [-C, -S], [-S, C], [S, -C]]) { c.moveTo(x + u * b, y + v * b); c.lineTo(x + u * L, y + v * L); } }
   else if (!o.box) { c.moveTo(x - 5, y); c.lineTo(x + 5, y); c.moveTo(x, y - 5); c.lineTo(x, y + 5); } // đang chờ nhập số hoặc chữ
   if (o.box) c.rect(x - g, y - g, g * 2, g * 2);
   c.stroke();
   if (o.badge) badge(c, o.badge, x + g + 6, y - g - 24, o.ink, o.bg);
+  c.restore();
+}
+
+/** Biểu tượng hệ trục người dùng: ở gốc nếu gốc nằm trong màn hình, không thì ở góc dưới bên trái. a: góc trục X trên màn hình. */
+export function drawUcs(c: CanvasRenderingContext2D, o: { x: number; y: number }, a: number, v: { w: number; h: number }, t: { ax: string; ay: string; ink: string; bg: string }, name: string) {
+  const L = 46, on = o.x > 8 && o.y > 8 && o.x < v.w - 8 && o.y < v.h - 8, x = on ? o.x : 64, y = on ? o.y : v.h - 150; // chừa chỗ cho dòng lệnh nổi
+  c.save(); c.setLineDash([]); c.font = '600 12px "Segoe UI", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineCap = 'round';
+  for (const [k, col, s] of [[a, t.ax, 'X'], [a + Math.PI / 2, t.ay, 'Y']] as const) {
+    const u = Math.cos(k), w = -Math.sin(k), e = { x: x + u * L, y: y + w * L }; c.beginPath(); c.moveTo(x, y); c.lineTo(e.x, e.y); c.moveTo(e.x - u * 8 - w * 4, e.y - w * 8 + u * 4); c.lineTo(e.x, e.y); c.lineTo(e.x - u * 8 + w * 4, e.y - w * 8 - u * 4);
+    c.strokeStyle = t.bg; c.lineWidth = 5; c.stroke(); c.strokeStyle = col; c.lineWidth = 2; c.stroke(); c.lineWidth = 3; c.strokeStyle = t.bg; c.strokeText(s, e.x + u * 11, e.y + w * 11); c.fillStyle = t.ink; c.fillText(s, e.x + u * 11, e.y + w * 11);
+  }
+  c.strokeStyle = t.ink; c.lineWidth = 1.5; if (on) c.strokeRect(x - 4, y - 4, 8, 8);
+  if (name) { c.font = '12px "Segoe UI", sans-serif'; c.lineWidth = 3; c.strokeStyle = t.bg; c.strokeText(name, x, y + 16); c.fillStyle = t.ink; c.fillText(name, x, y + 16); }
   c.restore();
 }
 

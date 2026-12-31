@@ -11,7 +11,7 @@ import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './lead
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { mapX } from './dimx';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
-import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS } from './entities';
+import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, inWindow } from './entities';
 
 import { flipW, scaleW, wid, widAt } from './width';
 import { chordCut, filletEdges } from './corners';
@@ -431,6 +431,15 @@ function reArc(e: ArcS, a: Pt, z: Pt): ArcS {
 /** Dời đỉnh từ v sang w: đoạn cong giữ chiều cao cung như AutoCAD, nên bulge đổi theo chiều dài dây. */
 export const bend = (v: Vtx[], w: Vtx[], closed: boolean): Vtx[] => w.map((q, i) => { const j = (i + 1) % v.length; if (!q.b || (!closed && !j)) return q; const a = dist(v[i], v[j]), z = dist(q, w[j]); return Math.abs(a - z) < 1e-9 || z < 1e-9 ? q : { ...q, b: (q.b * a) / z }; });
 /** Kéo giãn: đỉnh nằm trong một trong các khung b dời theo d, đỉnh khác đứng yên. */
+/** Khung chọn trên màn hình xoay: tọa độ tính theo trục màn hình, tw là góc xoay. */
+export interface Frame extends Box { tw?: number }
+export const inFrame = (e: Shape, b: Frame, crossing: boolean) => (b.tw ? inWindow(transform(e, rotation(pt(0, 0), b.tw)), b, crossing) : inWindow(e, b, crossing));
+/** Vùng của bản vẽ bao lấy khung. */
+export const frameBox = (b: Frame): Box => (b.tw ? boxOf([pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x0, b.y1), pt(b.x1, b.y1)].map(p => apply(rotation(pt(0, 0), -b.tw!), p))) : b);
+export function stretchIn<T extends Shape>(e: T, b: Frame, d: Pt): T {
+  if (!b.tw) return stretch(e, b, d) as T; const m = rotation(pt(0, 0), b.tw), r = rotation(pt(0, 0), -b.tw);
+  return transform(stretch(transform(e, m) as T, b, applyV(m, d)) as T, r) as T;
+}
 export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
   const has = (p: Pt) => (Array.isArray(b) ? b.some(x => inBox(x, p)) : inBox(b, p)), mv = <T extends Pt>(p: T): T => (has(p) ? { ...p, ...add(p, d) } : p);
   switch (e.type) {

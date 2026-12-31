@@ -33,7 +33,7 @@ export function boundTo(k: Keep): ReadonlySet<string> { let s = bonds.get(k); if
 export const stampOf = (c: readonly Pair[], d: string): Stamp => { const re = reactors(c), i = parseInt(xdataOf(c, ETAG).find(p => p[0] === 1071)?.[1] ?? '', 10), h = c.find(p => p[0] === 5)?.[1] ?? ''; return { d, h: up(h), ...(Number.isFinite(i) && { i }), ...(re.length && { re }), ...(xdataOf(c, ATAG).length && { arr: true as const }) }; };
 
 /** Chữ viết bằng mã \U+XXXX thành chữ thật: file ghi lại là UTF-8, và tên trạng thái phải so được với nhau. */
-const plain = (c: readonly Pair[]): Pair[] => c.map(p => (p[1].includes('\\U+') ? [p[0], p[1].replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))] : p));
+export const plain = (c: readonly Pair[]): Pair[] => c.map(p => (p[1].includes('\\U+') ? [p[0], p[1].replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))] : p));
 export class KeepIn {
   private at = new Map<string, Rec>(); private kids = new Map<string, string[]>(); private cls: Klass[]; private byName: Map<string, Klass>;
   constructor(objs: readonly Rec[], classes: readonly Rec[]) {

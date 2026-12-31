@@ -21,7 +21,7 @@ export function tilesOf(h: Runner): { d: Doc; ts: Tile[]; i: number } {
 }
 export function putTiles(d: Doc, ts: Tile[], i: number) {
   if (ts.length > 1) { d.tiles = [...ts]; d.tile = Math.min(i, ts.length - 1); return; }
-  d.tiles = undefined; d.tile = 0; d.eye = { c: ts[0].c, h: ts[0].h, k: ts[0].k };
+  d.tiles = undefined; d.tile = 0; d.eye = { c: ts[0].c, h: ts[0].h, k: ts[0].k, ...(ts[0].tw && { tw: ts[0].tw }) };
 }
 export const named = (d: Doc, n: string) => d.tileSets.find(s => same(s.name, n));
 export const badSet = (n: string) => (/^\*|[<>/\\":;?*|,=`]/.test(n) ? tr`Tên "${n}" có ký tự không dùng được.` : null);

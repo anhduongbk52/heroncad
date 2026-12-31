@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung theo AutoCAD: dấu tâm, chuỗi kích thước, chia đều, sao chép thuộc tính, layer, dọn dẹp... */
+import { WORLD, into, isWorld } from './ucs';
 import { refPath } from './refs';
 import { tr } from './lang';
 import { ArcP, Prim, Pt, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, len, lerp, mid, mul, norm, perp, polar, primAt, primLen, primTangent, pt, same, sub, unit } from './geom';
@@ -191,7 +192,7 @@ function* cSpline(h: Runner): Cmd {
       });
       if (!a) {
         if (h.scripted && n > 1 && !h.mem.splineCv) { // file lệnh của AutoCAD còn trả lời hai câu hỏi về hướng đầu và cuối
-          tan = [yield* askDir(tr('Hướng tiếp tuyến ở đầu, Enter để bỏ qua'), ps[0]), yield* askDir(tr('Hướng tiếp tuyến ở cuối, Enter để bỏ qua'), ps[n - 1])];
+          tan = [yield* askDir(h, tr('Hướng tiếp tuyến ở đầu, Enter để bỏ qua'), ps[0]), yield* askDir(h, tr('Hướng tiếp tuyến ở cuối, Enter để bỏ qua'), ps[n - 1])];
         }
         return;
       }
@@ -221,8 +222,8 @@ function* cXline(h: Runner): Cmd {
   if (!a) return;
   if (isPt(a)) return yield* fan(h, a, false);
   if (!('opt' in a)) return;
-  if (a.opt === 'H') return yield* through(h, pt(1, 0));
-  if (a.opt === 'V') return yield* through(h, pt(0, 1));
+  if (a.opt === 'H') return yield* through(h, polar(pt(0, 0), 1, h.ucs.a));
+  if (a.opt === 'V') return yield* through(h, perp(polar(pt(0, 0), 1, h.ucs.a)));
   if (a.opt === 'A') {
     const g = yield* askPt(tr('Góc (độ), hoặc điểm thứ nhất của hướng'), { num: true, opts: { R: tr('So với đường có sẵn') } });
     if (!g) return;
@@ -232,7 +233,7 @@ function* cXline(h: Runner): Cmd {
       const l = straight(s), w = yield* askNum(tr('Góc so với đường chuẩn (độ)'), 0);
       return yield* through(h, polar(pt(0, 0), 1, ang(sub(l.b, l.a)) + w! * deg));
     }
-    if (!isPt(g)) return 'num' in g ? yield* through(h, polar(pt(0, 0), 1, g.num * deg)) : undefined;
+    if (!isPt(g)) return 'num' in g ? yield* through(h, polar(pt(0, 0), 1, g.num * deg + h.ucs.a)) : undefined;
     const q = yield* askPt(tr('Điểm thứ hai của hướng'), { base: g, preview: q => [line(g, q)] });
     if (isPt(q) && !same(g, q)) yield* through(h, sub(q, g));
     return;
@@ -302,7 +303,7 @@ function* cRevcloud(h: Runner): Cmd {
     cs.forEach((c, i) => { const d = cs[(i + 1) % cs.length], n = Math.min(500, Math.max(1, Math.round(dist(c, d) / h.mem.cloud))); for (let k = 0; k < n; k++) v.push({ ...lerp(c, d, k / n), b: 0.5 }); });
     return { type: 'poly', closed: true, v };
   };
-  const mk = (p: Pt, q: Pt) => around([p, pt(q.x, p.y), q, pt(p.x, q.y)]);
+  const mk = (p: Pt, q: Pt) => around(h.corners(p, q)), wide = (p: Pt, q: Pt) => { const d = h.flat(sub(q, p)); return Math.abs(d.x) > 1e-9 && Math.abs(d.y) > 1e-9; };
   for (;;) {
     const a = yield* askPt(tr`Góc thứ nhất (cung dài ${num(h.mem.cloud)})`, { opts: { A: tr('Độ dài cung'), P: tr('Đa giác'), O: tr('Từ đối tượng') } });
     if (!a) return;
@@ -326,8 +327,8 @@ function* cRevcloud(h: Runner): Cmd {
       return;
     }
     if (!isPt(a)) { h.mem.cloud = (yield* askDist(h, tr('Độ dài mỗi cung'), h.mem.cloud, v => v > 0))!; continue; }
-    const b = yield* askPt(tr('Góc đối diện'), { rect: a, preview: q => (a.x !== q.x && a.y !== q.y ? [mk(a, q)] : []) });
-    if (isPt(b) && a.x !== b.x && a.y !== b.y) h.doc.add(mk(a, b));
+    const b = yield* askPt(tr('Góc đối diện'), { rect: a, rot: h.ucs.a, preview: q => (wide(a, q) ? [mk(a, q)] : []) });
+    if (isPt(b) && wide(a, b)) h.doc.add(mk(a, b));
     return;
   }
 }
@@ -557,7 +558,9 @@ function* cFind(h: Runner): Cmd {
 
 // ---------- Tra cứu ----------
 const at = (p: Pt) => `(${num(p.x)}, ${num(p.y)})`;
-export function describe(e: Entity, d: Doc): string {
+/** u: hệ trục để đọc tọa độ và góc. */
+export function describe(e: Entity, d: Doc, u = WORLD): string {
+  if (!isWorld(u)) e = O.transform(e as Shape, into(u)) as Entity;
   const L = curveLen(e), S = prims(e).length ? area(e) : null, more: string[] = [];
   if (e.type === 'line') more.push(tr`từ ${at(e.a)} đến ${at(e.b)}`, tr`góc ${num(norm(ang(sub(e.b, e.a))) / deg)}°`);
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);
@@ -568,8 +571,8 @@ export function describe(e: Entity, d: Doc): string {
   if (S) more.push(tr`diện tích ${num(S)}`);
   return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype === 'BYBLOCK' ? 'ByBlock' : e.ltype}` : ''}${e.lts ? tr`, tỷ lệ nét ${e.lts}` : ''}${e.lw !== undefined && e.lw >= 0 ? tr`, dày ${(e.lw / 100).toFixed(2)} mm` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
 }
-function* cList(h: Runner): Cmd { const es = yield* select(h); es.slice(0, 50).forEach(e => h.log(describe(e, h.doc))); if (es.length > 50) h.log(tr`... và ${es.length - 50} đối tượng khác.`); }
-function* cId(h: Runner): Cmd { const p = yield* askPt(tr('Điểm cần xem tọa độ')); if (isPt(p)) h.log(`X = ${num(p.x)}, Y = ${num(p.y)}`); }
+function* cList(h: Runner): Cmd { const es = yield* select(h); es.slice(0, 50).forEach(e => h.log(describe(e, h.doc, h.ucs))); if (es.length > 50) h.log(tr`... và ${es.length - 50} đối tượng khác.`); }
+function* cId(h: Runner): Cmd { const p = yield* askPt(tr('Điểm cần xem tọa độ')); if (isPt(p)) { const q = h.inU(p); h.log(`X = ${num(q.x)}, Y = ${num(q.y)}`); } }
 function* cSimilar(h: Runner): Cmd {
   const es = yield* select(h, tr('Chọn đối tượng mẫu, Enter để tiếp tục')), k = (e: Entity) => `${e.type} ${e.layer} ${e.type === 'insert' ? nameOf(e.def) : ''}`, ks = new Set(es.map(k));
   h.sel = new Set(h.doc.list().filter(e => h.doc.isEditable(e) && ks.has(k(e))).map(e => e.id));

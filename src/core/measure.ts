@@ -64,7 +64,7 @@ function* distance(h: Runner): G<void> {
   const b = yield* askPt(tr('Điểm thứ hai'), { base: a, preview: q => [line(a, q)] });
   if (!isPt(b)) return;
   h.show = px => (same(a, b) ? [] : [dim(px, { kind: 'aligned', p1: a, p2: b, p3: mid(a, b) })]);
-  h.log(tr`Khoảng cách = ${num(dist(a, b))}, ΔX = ${num(b.x - a.x)}, ΔY = ${num(b.y - a.y)}, góc = ${num(norm(ang(sub(b, a))) / deg)}°`);
+  h.log(tr`Khoảng cách = ${num(dist(a, b))}, ΔX = ${num(h.flat(sub(b, a)).x)}, ΔY = ${num(h.flat(sub(b, a)).y)}, góc = ${num(norm(ang(h.flat(sub(b, a)))) / deg)}°`);
 }
 function* radius(h: Runner): G<void> {
   const a = yield* pickAs(h, tr('Chọn cung hoặc đường tròn'), a => round(a.e, a.p), tr('Đối tượng không phải cung hay đường tròn.'));
@@ -96,7 +96,7 @@ export function* distCmd(h: Runner): Cmd {
   const a = yield* askPt(tr('Điểm thứ nhất'));
   if (!isPt(a)) return;
   const b = yield* askPt(tr('Điểm thứ hai'), { base: a, opts: { M: tr('Nhiều điểm') }, preview: q => [line(a, q)] });
-  if (isPt(b)) { h.log(tr`Khoảng cách = ${num(dist(a, b))}, ΔX = ${num(b.x - a.x)}, ΔY = ${num(b.y - a.y)}, góc = ${num(norm(ang(sub(b, a))) / deg)}°`); return; }
+  if (isPt(b)) { h.log(tr`Khoảng cách = ${num(dist(a, b))}, ΔX = ${num(h.flat(sub(b, a)).x)}, ΔY = ${num(h.flat(sub(b, a)).y)}, góc = ${num(norm(ang(h.flat(sub(b, a)))) / deg)}°`); return; }
   if (!b) return;
   const ps = [a], total = () => ps.slice(1).reduce((s, p, i) => s + dist(ps[i], p), 0);
   for (;;) {

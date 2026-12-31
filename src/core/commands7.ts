@@ -82,7 +82,7 @@ function* cMview(h: Runner): Cmd {
     const a = yield* askPt(tr('Góc thứ nhất của khung nhìn'), { opts: how ? { F: tr('Vừa trang giấy') } : { F: tr('Vừa trang giấy'), P: tr('Đa giác'), O: tr('Từ đối tượng'), ON: tr('Bật'), OFF: tr('Tắt'), L: tr('Khóa tỷ lệ'), '2': tr('2 khung'), '3': tr('3 khung'), '4': tr('4 khung') } });
     if (!a) return;
     if (isPt(a)) {
-      const b = yield* askPt(tr('Góc đối diện'), { base: a, rect: a, preview: q => split(boxOf([a, q]), how).map(x => rect(pt(x.x0, x.y0), pt(x.x1, x.y1))) });
+      const b = yield* askPt(tr('Góc đối diện'), { base: a, rect: a, rot: 0, preview: q => split(boxOf([a, q]), how).map(x => rect(pt(x.x0, x.y0), pt(x.x1, x.y1))) });
       if (!isPt(b)) return;
       if (a.x === b.x || a.y === b.y) err(tr('Khung nhìn có cạnh bằng 0.'));
       for (const x of split(boxOf([a, b]), how)) add(mkVp(x, model(h), l.u));
@@ -147,7 +147,6 @@ function* cMspace(h: Runner): Cmd {
 /** Vào làm việc bên trong khung nhìn. */
 export function enterVp(h: Runner, v: Vp, l = h.doc.layout!) {
   if (v.off) return h.log(tr('Khung nhìn đang tắt. Bật lại bằng MVIEW, tùy chọn ON.'), true);
-  if (v.tw) return h.log(tr('Khung nhìn này có hình bị xoay: HeronCAD chỉ xem và in được, hãy sửa hình ở tab Model.'), true);
   h.go(l.id, v.id);
 }
 function* cPspace(h: Runner): Cmd { if (!h.doc.layout) err(tr('Lệnh này dùng trong layout. Hãy bấm tab Layout1 ở dưới màn hình trước.')); h.go(h.doc.tab); }

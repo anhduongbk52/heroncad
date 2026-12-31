@@ -1,4 +1,6 @@
 /** Lệnh dạng dòng lệnh, hỏi đúng thứ tự của AutoCAD để file .scr viết cho AutoCAD chạy được: -LAYER, -INSERT, -BLOCK, -LINETYPE, CLAYER, TEXTSTYLE, SOLID, CHANGE, -MTEXT. */
+import { toWorld } from './ucs';
+import { poly } from './entities';
 import { tr } from './lang';
 import { Layer, mkLayer } from './doc';
 import { InsertS, TextS, styled } from './entities';
@@ -54,13 +56,13 @@ function* cInsert(h: Runner): Cmd {
   const def = h.doc.block(n) ?? err(tr`Không có khối "${n}".`); if (generated(def)) err(tr`Không có khối "${n}".`); h.mem.block = def.name;
   let k: number | null = null, sx = 1, sy: number | null = null, rot: number | null = null, p;
   for (;;) {
-    const a = yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), X: tr('Tỷ lệ X'), Y: tr('Tỷ lệ Y'), R: tr('Góc xoay') }, preview: q => [{ type: 'insert', def, p: q, sx, sy: sy ?? sx, rot: rot ?? 0 }] }); if (!a) return;
+    const a = yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), X: tr('Tỷ lệ X'), Y: tr('Tỷ lệ Y'), R: tr('Góc xoay') }, preview: q => [{ type: 'insert', def, p: q, sx, sy: sy ?? sx, rot: rot ?? h.ucs.a }] }); if (!a) return;
     if (isPt(a)) { p = a; break; } if (!('opt' in a)) continue;
-    if (a.opt === 'R') { rot = (yield* askAng(h, tr('Góc xoay (độ)'), 0))! * deg; continue; }
+    if (a.opt === 'R') { rot = (yield* askAng(h, tr('Góc xoay (độ)'), 0))! * deg + h.ucs.a; continue; }
     const v = (yield* askNum(tr('Tỷ lệ'), 1, v => v !== 0))!; if (a.opt === 'S') k = sx = sy = v; else if (a.opt === 'X') k = sx = v; else sy = v;
   }
   if (k === null) { sx = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), 1, v => v !== 0))!; sy ??= (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), sx, v => v !== 0))!; }
-  rot ??= ((yield* askTurn(h, tr('Góc xoay (độ)'), p, 0)) ?? 0) * deg;
+  rot ??= ((yield* askTurn(h, tr('Góc xoay (độ)'), p, 0)) ?? 0) * deg + h.ucs.a;
   const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, Coded>();
   for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
   h.doc.add({ ...e, att: makeAtts(e, (t, v) => vals.get(t) ?? v) });
@@ -106,8 +108,8 @@ function* cMtext(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung chữ')); if (!isPt(a)) return;
   let st = h.doc.textStyle, z = st.h || h.mem.textH, rot = 0, j = 'TL', w = 0, p = a; const J = 'TL TC TR ML MC MR BL BC BR'.split(' ');
   for (;;) {
-    const b = yield* askPt(tr('Góc đối diện của khung chữ'), { box: a, opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
-    if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, x0 = Math.min(a.x, b.x), y1 = Math.max(a.y, b.y); w = Math.abs(a.x - b.x); p = { x: x0 + w * f, y: y1 - Math.abs(a.y - b.y) * g }; break; }
+    const b = yield* askPt(tr('Góc đối diện của khung chữ'), { ...(h.ucs.a ? { preview: q => [poly(h.corners(a, q), true)] } : { box: a }), opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
+    if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, u = h.ucs, A = h.inU(a), B = h.inU(b), x0 = Math.min(A.x, B.x), y1 = Math.max(A.y, B.y); w = Math.abs(A.x - B.x); p = toWorld(u, { x: x0 + w * f, y: y1 - Math.abs(A.y - B.y) * g }); break; }
     if (!('opt' in b)) continue;
     if (b.opt === 'H') z = h.mem.textH = (yield* askDist(h, tr('Chiều cao chữ'), z, v => v > 0))!; else if (b.opt === 'R') rot = (yield* askTurn(h, tr('Góc xoay (độ)'), a, 0)) ?? 0;
     else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askDist(h, tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }
@@ -115,7 +117,7 @@ function* cMtext(h: Runner): Cmd {
   }
   const ls: string[] = []; for (;;) { const r = yield { kind: 'text', free: true, msg: tr('Dòng chữ, để trống để kết thúc') }; if (!r || !('text' in r) || !r.text.trim()) break; ls.push(...symbols(r.text.trimEnd()).split('\\P')); }
   if (!ls.length) return;
-  const i = J.indexOf(j), t: TextS = { type: 'text', p, h: z, rot: rot * deg, s: '', ha: (i % 3) as 0 | 1 | 2, va: (3 - Math.floor(i / 3)) as 1 | 2 | 3 };
+  const i = J.indexOf(j), t: TextS = { type: 'text', p, h: z, rot: rot * deg + h.ucs.a, s: '', ha: (i % 3) as 0 | 1 | 2, va: (3 - Math.floor(i / 3)) as 1 | 2 | 3 };
   h.doc.add({ ...t, s: ls.flatMap(l => (w > 0 ? wrap(l, z, { ...t, ...styled(st) }, w) : [l])).join('\n') });
 }
 /** -DWGPROPS: đặt một thuộc tính bản vẽ từ dòng lệnh, dùng được trong file lệnh và cho AI. */

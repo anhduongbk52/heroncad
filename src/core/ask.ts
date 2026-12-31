@@ -15,9 +15,9 @@ export function* askPt(msg: string, o: R<'point'> = {}): G<Pt | { opt: string } 
   return a && 'pt' in a ? a.pt : a && ('opt' in a || 'num' in a) ? a : null;
 }
 /** Hỏi hướng đi từ gốc o: gõ góc theo độ hoặc chỉ một điểm. Trả về véc tơ đơn vị; null nếu bỏ qua. */
-export function* askDir(msg: string, o: Pt, preview?: (q: Pt) => (Shape | Ghost)[]): G<Pt | null> {
+export function* askDir(h: Runner, msg: string, o: Pt, preview?: (q: Pt) => (Shape | Ghost)[]): G<Pt | null> {
   const a = yield* askPt(msg, { base: o, num: true, turn: true, preview: preview ?? (q => [{ type: 'line', a: o, b: q }]) }); if (!a) return null;
-  const d = 'num' in a ? polar(pt(0, 0), 1, a.num * deg) : isPt(a) ? sub(a, o) : pt(0, 0); return len(d) > 1e-9 ? unit(d) : null;
+  const d = 'num' in a ? polar(pt(0, 0), 1, a.num * deg + h.ucs.a) : isPt(a) ? sub(a, o) : pt(0, 0); return len(d) > 1e-9 ? unit(d) : null;
 }
 export const isPt = (a: unknown): a is Pt => !!a && typeof a === 'object' && 'x' in a;
 /** Hỏi số; Enter lấy mặc định. */
@@ -51,14 +51,14 @@ export function* lenOr(h: Runner, msg: string, def: number, opts?: Record<string
 }
 /** Hỏi chiều dài: gõ số, hoặc bấm hai điểm để đo; Enter lấy mặc định. */
 export const askDist = (h: Runner, msg: string, def?: number, ok: (n: number) => boolean = () => true) => measured(h, msg, def, ok, len);
-/** Như askAng khi đã có điểm gốc: bấm một điểm, góc tính từ gốc đó. */
+/** Góc trả về tính từ trục X của hệ trục đang dùng: đặt vào hình thì cộng thêm h.ucs.a. Như askAng khi đã có điểm gốc: bấm một điểm, góc tính từ gốc đó. */
 export function* askTurn(h: Runner, msg: string, o: Pt, def: number): G<number | null> {
   const last = h.last, a = yield { kind: 'point', msg, num: true, turn: true, def: num(def), base: o, preview: q => [{ type: 'line', a: o, b: q }] };
   if (!a) return def; if ('num' in a) return a.num; if (!('pt' in a)) return null;
-  h.last = last; const d = sub(a.pt, o); return len(d) > 1e-9 ? norm(ang(d)) / deg : def;
+  h.last = last; const d = sub(a.pt, o); return len(d) > 1e-9 ? norm(ang(h.flat(d))) / deg : def;
 }
-/** Hỏi góc theo độ: gõ số, hoặc bấm hai điểm để lấy hướng; Enter lấy mặc định. */
-export const askAng = (h: Runner, msg: string, def?: number, ok: (n: number) => boolean = () => true) => measured(h, msg, def, ok, d => norm(ang(d)) / deg);
+/** Hỏi góc theo độ, tính từ trục X của hệ trục đang dùng: gõ số, hoặc bấm hai điểm để lấy hướng; Enter lấy mặc định. */
+export const askAng = (h: Runner, msg: string, def?: number, ok: (n: number) => boolean = () => true) => measured(h, msg, def, ok, d => norm(ang(h.flat(d))) / deg);
 export function* askOpt(msg: string, opts: Record<string, string>, def: string): G<string> {
   const a = yield { kind: 'value', msg, opts, def };
   return a && 'opt' in a ? a.opt : def;

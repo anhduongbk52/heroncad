@@ -119,10 +119,10 @@ export function partIns(p: PartSpec, def: BlockDef, at: Pt, k: number, rot: numb
 /** Đưa khối của chi tiết vào bản vẽ; tên đã bị khối khác hình chiếm thì lấy tên khác. */
 export function partBlock(doc: Doc, p: PartSpec): BlockDef { const from = new Doc(), def = partDef(p), it: LibItem = { def, from, k: 1, lost: 0 }; return bringBlock(doc, it, clashes(doc, it).length ? 'rename' : 'use'); }
 export function* partCmd(h: Runner, p: PartSpec): Cmd {
-  const k = unitScale(4, h.doc.units), ghost = partDef(p); let rot = 0, def: BlockDef | null = null, n = 0;
+  const k = unitScale(4, h.doc.units), ghost = partDef(p), u = h.ucs.a; let rot = u, def: BlockDef | null = null, n = 0;
   for (;;) {
     const a = yield* askPt(tr`Điểm đặt ${partSize(p)}, Enter để kết thúc`, { opts: { R: tr('Góc xoay') }, preview: q => [partIns(p, ghost, q, k, rot)] }); if (!a) break;
-    if (isPt(a)) { def ??= partBlock(h.doc, p); h.doc.add(partIns(p, def, a, k, rot)); n++; } else if ('opt' in a) rot = ((yield* askAng(h, tr('Góc xoay (độ)'), (rot * 180) / Math.PI))! * Math.PI) / 180;
+    if (isPt(a)) { def ??= partBlock(h.doc, p); h.doc.add(partIns(p, def, a, k, rot)); n++; } else if ('opt' in a) rot = ((yield* askAng(h, tr('Góc xoay (độ)'), ((rot - u) * 180) / Math.PI))! * Math.PI) / 180 + u;
   }
   if (n) h.log(tr`Đã đặt ${n} chi tiết ${partSize(p)}.`);
 }

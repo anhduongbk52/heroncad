@@ -1,4 +1,5 @@
 /** Lệnh nhóm ba: chép nét trong khối, sửa gạch, thứ tự vẽ, layer, kích thước nhanh và tọa độ. */
+import { turned } from './tiles';
 import { isDep } from './refs';
 import { tr } from './lang';
 import { Pt, add, dot, mul, polar, pt, sub, unit, same } from './geom';
@@ -47,11 +48,11 @@ function* cHatchEdit(h: Runner): Cmd {
   const cur = () => h.doc.get(ids[0]) as Entity & HatchS;
   const set = (f: (e: HatchS) => HatchS) => { for (const i of ids) h.doc.replace(i, f(h.doc.get(i) as Entity & HatchS)); const e = cur(); if (e.pattern !== 'SOLID' && !hatchSegs(e)) h.log(tr('Mẫu quá dày so với vùng này nên hiện dạng tô mờ. Hãy tăng tỷ lệ mẫu.'), true); };
   for (;;) {
-    const e = cur(), k = yield* askOpt(tr`${PATTERNS[e.pattern]?.label ?? e.pattern}, tỷ lệ ${num(e.scale)}, góc ${num(e.angle / deg)}°. Đổi`, { P: tr('Mẫu'), C: tr('Tỷ lệ'), G: tr('Góc'), Q: tr('Xong') }, 'Q');
+    const e = cur(), k = yield* askOpt(tr`${PATTERNS[e.pattern]?.label ?? e.pattern}, tỷ lệ ${num(e.scale)}, góc ${num((e.angle - h.ucs.a) / deg)}°. Đổi`, { P: tr('Mẫu'), C: tr('Tỷ lệ'), G: tr('Góc'), Q: tr('Xong') }, 'Q');
     if (k === 'Q') return;
     if (k === 'P') { const ks = Object.keys(PATTERNS), i = +(yield* askOpt(tr('Mẫu gạch'), Object.fromEntries(ks.map((k, i) => [String(i + 1), PATTERNS[k].label])), String(Math.max(0, ks.indexOf(e.pattern)) + 1))) - 1; set(({ grad, ...x }) => restyle(x, ks[i], x.pattern === 'SOLID' ? h.mem.hScale : x.scale, x.angle)); }
     else if (k === 'C') { const v = yield* askNum(tr('Tỷ lệ mẫu'), Number(num(e.scale)), v => v > 0); if (v) set(x => restyle(x, x.pattern, v, x.angle)); }
-    else { const v = yield* askAng(h, tr('Góc thêm (độ)'), Number(num(e.angle / deg))); if (v !== null) set(x => restyle(x, x.pattern, x.scale, v * deg)); }
+    else { const v = yield* askAng(h, tr('Góc thêm (độ)'), Number(num((e.angle - h.ucs.a) / deg))); if (v !== null) set(x => restyle(x, x.pattern, x.scale, v * deg + h.ucs.a)); }
   }
 }
 function* cDrawOrder(h: Runner): Cmd {
@@ -112,14 +113,14 @@ function* cLayMerge(h: Runner): Cmd {
 
 // ---------- Kích thước ----------
 const mk = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...h.doc.dimProps(d.kind), ...d });
-const ordinate = (h: Runner, p: Pt, q: Pt, rot: number) => mk(h, { kind: 'ordinate', p1: p, p2: q, p3: q, p4: h.mem.ord, rot });
+const ordinate = (h: Runner, p: Pt, q: Pt, rot: number) => mk(h, { kind: 'ordinate', p1: p, p2: q, p3: q, p4: h.mem.ord ?? h.ucs.o, rot });
 function* cOrdinate(h: Runner): Cmd {
   let force: number | null = null;
   for (;;) {
-    const p = yield* askPt(tr`Điểm cần ghi tọa độ (gốc ${num(h.mem.ord.x)}, ${num(h.mem.ord.y)})`, { opts: { O: tr('Đặt gốc') } });
+    const g = h.inU(h.mem.ord ?? h.ucs.o), p = yield* askPt(tr`Điểm cần ghi tọa độ (gốc ${num(g.x)}, ${num(g.y)})`, { opts: { O: tr('Đặt gốc') } });
     if (!p) return;
     if (!isPt(p)) { const o = yield* askPt(tr('Gốc tọa độ để ghi kích thước')); if (isPt(o)) h.mem.ord = o; continue; }
-    const rot = (q: Pt) => force ?? (Math.abs(q.y - p.y) >= Math.abs(q.x - p.x) ? 0 : Math.PI / 2);
+    const u = h.ucs.a, rot = (q: Pt) => { const d = h.flat(sub(q, p)); return u + (force ?? (Math.abs(d.y) >= Math.abs(d.x) ? 0 : Math.PI / 2)); };
     for (;;) {
       const q = yield* askPt(tr('Vị trí chữ'), { base: p, noSnap: true, opts: { X: tr('Tọa độ X'), Y: tr('Tọa độ Y') }, preview: q => (same(p, q) ? [] : [ordinate(h, p, q, rot(q))]) });
       if (!q) return;
@@ -148,13 +149,13 @@ export function quickDims(h: Runner, es: Entity[], q: Pt, mode: string): DimS[] 
     }
   });
   if (ps.length < 2 && !(ps.length && mode === 'O')) return [];
-  const xs = ps.map(p => p.x), ys = ps.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const vert = Math.max(x0 - q.x, q.x - x1) > Math.max(y0 - q.y, q.y - y1), rot = vert ? Math.PI / 2 : 0, u = polar(pt(0, 0), 1, rot), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
+  const U = h.ucs.a, fs = ps.map(p => h.flat(p)), Q = h.flat(q), xs = fs.map(p => p.x), ys = fs.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const vert = Math.max(x0 - Q.x, Q.x - x1) > Math.max(y0 - Q.y, Q.y - y1), rot = U + (vert ? Math.PI / 2 : 0), u = polar(pt(0, 0), 1, rot), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
   // Mỗi tọa độ lấy điểm gần đường kích thước nhất
   const pick: { t: number; p: Pt }[] = [];
   for (const p of [...ps].sort((a, b) => dot(a, u) - dot(b, u) || Math.abs(dot(sub(a, q), n)) - Math.abs(dot(sub(b, q), n)))) { const t = dot(p, u), l = pick[pick.length - 1]; if (!l || t - l.t > 1e-6) pick.push({ t, p }); else if (Math.abs(dot(sub(p, q), n)) < Math.abs(dot(sub(l.p, q), n)) - 1e-9) l.p = p; }
   if (mode === 'O') return pick.map(({ p }) => ordinate(h, p, add(p, mul(n, dot(sub(q, p), n))), rot)).filter(d => !same(d.p1, d.p2));
-  const side = dot(sub(q, pt((x0 + x1) / 2, (y0 + y1) / 2)), n) < 0 ? -1 : 1;
+  const side = dot(sub(q, turned(pt((x0 + x1) / 2, (y0 + y1) / 2), U)), n) < 0 ? -1 : 1;
   return pick.slice(1).map(({ p }, i) => mk(h, { kind: 'linear', p1: (mode === 'B' ? pick[0] : pick[i]).p, p2: p, p3: mode === 'B' ? add(q, mul(n, side * i * h.dim.dli * (h.dim.scale || 1))) : q, rot }));
 }
 function* cQdim(h: Runner): Cmd {

@@ -184,7 +184,7 @@ function* cGapDist(h: Runner): Cmd {
     if (!r) { h.log(tr('Đối tượng này không đo được khoảng cách.'), true); continue; }
     const [p, q] = r;
     h.show = px => (same(p, q) ? [] : [{ type: 'dim', kind: 'aligned', p1: p, p2: q, p3: mid(p, q), rot: 0, h: 13 * px, dec: 2 } as DimS]);
-    h.log(same(p, q) ? tr('Hai đối tượng chạm nhau, khoảng cách = 0') : tr`Khoảng cách ngắn nhất = ${num(dist(p, q))}, ΔX = ${num(q.x - p.x)}, ΔY = ${num(q.y - p.y)}`);
+    h.log(same(p, q) ? tr('Hai đối tượng chạm nhau, khoảng cách = 0') : tr`Khoảng cách ngắn nhất = ${num(dist(p, q))}, ΔX = ${num(h.flat(sub(q, p)).x)}, ΔY = ${num(h.flat(sub(q, p)).y)}`);
   }
 }
 export interface Section { A: number; c: Pt; ix: number; iy: number; ixy: number; per: number }

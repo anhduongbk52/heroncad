@@ -2,9 +2,10 @@
 import { Box, Pt, pt } from './geom';
 
 /** Chỗ đang nhìn: tâm, chiều cao theo đơn vị bản vẽ, tỷ lệ ngang trên đứng. h = 0 là chưa biết, cần xem toàn bộ hình. */
-export interface Cam { c: Pt; h: number; k: number }
+export interface Cam { c: Pt; h: number; k: number; /** Góc xoay màn hình, radian: hình được xoay ngược chiều kim đồng hồ chừng đó. */ tw?: number }
+export const turned = (p: Pt, a: number): Pt => (a ? pt(p.x * Math.cos(a) - p.y * Math.sin(a), p.x * Math.sin(a) + p.y * Math.cos(a)) : p);
 /** r: phần của vùng vẽ mà ô chiếm, từ 0 đến 1, gốc ở góc dưới bên trái như trong DXF. past: các lần nhìn trước của riêng ô, cho ZOOM Previous. */
-export interface Tile extends Cam { r: Box; past?: [number, number, number][] }
+export interface Tile extends Cam { r: Box; past?: number[][] }
 /** Một cách chia đã đặt tên. Giữ nguyên các cặp mã đọc từ file để ghi lại không mất gì. */
 export interface TileSet { name: string; recs: [number, string][][] }
 
@@ -19,7 +20,7 @@ export function fits(rs: readonly Box[]): boolean {
   return Math.abs(rs.reduce((n, r) => n + wide(r) * tall(r), 0) - 1) < 0.002;
 }
 /** Chỗ nhìn của t khi ô đổi thành r: vẫn thấy hết phần đang thấy. */
-export function recut(t: Tile, r: Box): Tile { const k = (t.k * wide(r) * tall(t.r)) / (wide(t.r) * tall(r)); return { r, c: t.c, h: Math.max(t.h, (t.h * t.k) / k), k }; }
+export function recut(t: Tile, r: Box): Tile { const k = (t.k * wide(r) * tall(t.r)) / (wide(t.r) * tall(r)); return { r, c: t.c, h: Math.max(t.h, (t.h * t.k) / k), k, ...(t.tw && { tw: t.tw }) }; }
 /** Chia ô thứ i theo các phần rs. */
 export const cutTile = (ts: readonly Tile[], i: number, rs: readonly Box[]): Tile[] => ts.flatMap((t, j) => (j === i ? rs.map(r => recut(t, r)) : [t]));
 /** Ghép ô b vào ô a, giữ chỗ nhìn của a; null nếu hai ô không ghép thành hình chữ nhật. */
@@ -67,7 +68,7 @@ export function moveSeam(ts: readonly Tile[], m: Seam, v: number): Tile[] {
   const at = seamTo(ts, m, v);
   return ts.map((t, i) => (m.a.includes(i) ? stretch(t, m.up ? { ...t.r, x1: at } : { ...t.r, y1: at }) : m.b.includes(i) ? stretch(t, m.up ? { ...t.r, x0: at } : { ...t.r, y0: at }) : t));
 }
-export const oneTile =(c: Cam): Tile => ({ r: WHOLE, c: c.c, h: c.h, k: c.k });
+export const oneTile =(c: Cam): Tile => ({ r: WHOLE, c: c.c, h: c.h, k: c.k, ...(c.tw && { tw: c.tw }) });
 /** Ô chưa biết nhìn vào đâu, hoặc nhìn vào chỗ không có hình, thì cho xem cả bản vẽ. */
 export function aimed(ts: readonly Tile[], b: Box | null, blank = false): Tile[] {
   const all: Cam = b ? { c: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), h: Math.max(b.y1 - b.y0, b.x1 - b.x0, 1e-6) * 1.1, k: 1 } : { c: pt(105, 74), h: 165, k: 1 };
@@ -83,10 +84,10 @@ const LINK = (c: number) => c === 0 || c === 2 || c === 5 || (c >= 100 && c <= 1
 export const plainRec = (c: readonly (readonly [number, string])[]): [number, string][] => {
   let out = 0; return c.flatMap(([k, v]) => { if (k === 102) out = v.trim().startsWith('{') ? 1 : 0; return out || LINK(k) ? [] : [[k, v.trim()] as [number, string]]; });
 };
-/** Ô từ một bản ghi VPORT. Hướng nhìn nghiêng hoặc xoay thì để chưa biết chỗ nhìn. */
+/** Ô từ một bản ghi VPORT. Hướng nhìn nghiêng thì để chưa biết chỗ nhìn. Tâm ghi theo trục màn hình. */
 export function tileOf(c: readonly (readonly [number, string])[]): Tile {
   const n = (k: number, d = 0) => { const p = c.find(p => p[0] === k), v = p ? parseFloat(p[1]) : d; return Number.isFinite(v) ? v : d; };
-  const h = n(40), k = n(41, 1), z = n(36, 1), flat = h > 0 && k > 0 && z > 0 && Math.hypot(n(16), n(26)) < 1e-6 * z && !n(51);
-  return { r: { x0: n(10), y0: n(20), x1: n(11, 1), y1: n(21, 1) }, c: pt(n(12) + n(17), n(22) + n(27)), h: flat ? h : 0, k: k > 0 ? k : 1 };
+  const h = n(40), k = n(41, 1), z = n(36, 1), flat = h > 0 && k > 0 && z > 0 && Math.hypot(n(16), n(26)) < 1e-6 * z, a = (n(51) * Math.PI) / 180, tw = Math.abs(Math.sin(a)) < 1e-9 && Math.cos(a) > 0 ? 0 : a, m = turned(pt(n(12), n(22)), -tw);
+  return { r: { x0: n(10), y0: n(20), x1: n(11, 1), y1: n(21, 1) }, c: pt(m.x + n(17), m.y + n(27)), h: flat ? h : 0, k: k > 0 ? k : 1, ...(flat && tw && { tw }) };
 }
-export const recOf = (t: Tile, f: (v: number) => string): [number, string][] => [[70, '0'], [10, f(t.r.x0)], [20, f(t.r.y0)], [11, f(t.r.x1)], [21, f(t.r.y1)], [12, f(t.c.x)], [22, f(t.c.y)], [16, '0.0'], [26, '0.0'], [36, '1.0'], [40, f(t.h > 0 ? t.h : 1)], [41, f(t.k)], [42, '50.0']];
+export const recOf = (t: Tile, f: (v: number) => string, m = turned(t.c, t.tw ?? 0)): [number, string][] => [[70, '0'], [10, f(t.r.x0)], [20, f(t.r.y0)], [11, f(t.r.x1)], [21, f(t.r.y1)], [12, f(m.x)], [22, f(m.y)], [16, '0.0'], [26, '0.0'], [36, '1.0'], [40, f(t.h > 0 ? t.h : 1)], [41, f(t.k)], [42, '50.0'], ...(t.tw ? [[51, f((((t.tw * 180) / Math.PI) % 360 + 360) % 360)] as [number, string]] : [])];

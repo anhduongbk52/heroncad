@@ -1,5 +1,6 @@
 /** Lệnh đường dẫn: LEADER, MLEADER, thêm và bỏ mũi tên, xếp thẳng hàng. */
 import { tr } from './lang';
+import { isWorld, outOf } from './ucs';
 import { Pt, add, dist, pt, same, sub } from './geom';
 import { Entity, bbox } from './entities';
 import { G, askPt, isPt, select, askDist } from './ask';
@@ -11,7 +12,7 @@ import type { Cmd, Command, Runner } from './runner';
 type Lead = Entity & LeadS;
 /** Hỏi chữ của đường dẫn đi qua ps, gõ ngay tại chỗ chữ sẽ nằm. */
 function* note(h: Runner, ps: Pt[]): G<string> { const { text, ...bare } = make(h, ps, 'x'), a = yield { kind: 'text', msg: tr('Nội dung ghi chú (gõ \\P để xuống dòng)'), def: '', at: { ...text!, s: '' }, ghost: [bare] }; return a && 'text' in a ? a.text.trim().replace(/\\P/g, '\n') : ''; }
-const make = (h: Runner, ps: Pt[], s = '') => mkLead(ps, h.dimH, { s, bare: h.mem.leadBare, curved: h.mem.leadCurve });
+const make = (h: Runner, ps: Pt[], s = ''): LeadS => { const u = h.ucs, e = mkLead(ps.map(h.inU), h.dimH, { s, bare: h.mem.leadBare, curved: h.mem.leadCurve }); return isWorld(u) ? e : O.transform(e, outOf(u)); }; // chữ và đoạn ngang theo trục X của hệ trục
 
 /** LEADER: đi qua nhiều điểm rồi nhập chữ. */
 function* cLeader(h: Runner): Cmd {

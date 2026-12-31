@@ -69,7 +69,7 @@ const canClip = (e: Entity): e is Entity & InsertS => e.type === 'insert' && !e.
 /** Hỏi đường bao: chữ nhật, đa giác, hoặc đa tuyến có sẵn (cung được chia thành đoạn thẳng). */
 export function* askRing(h: Runner): G<Pt[] | null> {
   const how = yield* askOpt(tr('Kiểu vùng cắt'), { P: tr('Đa giác'), S: tr('Chọn đa tuyến'), R: tr('Chữ nhật') }, 'R');
-  if (how === 'R') { const a = yield* askPt(tr('Góc thứ nhất')); if (!isPt(a)) return null; const b = yield* askPt(tr('Góc đối diện'), { rect: a }); if (!isPt(b)) return null; return Math.abs(a.x - b.x) < 1e-9 || Math.abs(a.y - b.y) < 1e-9 ? err(tr('Vùng cắt phải có diện tích.')) : [a, pt(b.x, a.y), b, pt(a.x, b.y)]; }
+  if (how === 'R') { const a = yield* askPt(tr('Góc thứ nhất')); if (!isPt(a)) return null; const b = yield* askPt(tr('Góc đối diện'), { rect: a, rot: h.ucs.a }); if (!isPt(b)) return null; const d = h.flat(pt(b.x - a.x, b.y - a.y)); return Math.abs(d.x) < 1e-9 || Math.abs(d.y) < 1e-9 ? err(tr('Vùng cắt phải có diện tích.')) : h.corners(a, b); }
   if (how === 'S') { const s = yield* pickOne(h, tr('Chọn đa tuyến kín')); if (!isPick(s)) return null; return s.e.type === 'circle' ? Array.from({ length: 72 }, (_, i) => polar((s.e as { c: Pt }).c, (s.e as { r: number }).r, (i * Math.PI) / 36)) : s.e.type === 'poly' && s.e.v.length > 2 ? flatten(s.e.v) : err(tr('Biên phải là đa tuyến hoặc đường tròn.')); }
   const ps: Pt[] = [];
   for (;;) {

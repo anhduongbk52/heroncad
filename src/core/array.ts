@@ -1,6 +1,7 @@
 /** Mảng liên kết: một khối ẩn danh gồm nhiều lần chèn cùng một khối gốc, kèm số liệu để sửa lại. */
 import { tr } from './lang';
 import { Pt, pt, sub } from './geom';
+import { turned } from './tiles';
 import { Entity, InsertS, Shape } from './entities';
 import { G, askNum, askOpt, askPt, deg, isPt, num, select } from './ask';
 import { pickOne } from './commands2';
@@ -11,7 +12,7 @@ import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
 
 /** Chữ nhật: n hàng, cột; d khoảng cách cột, hàng. Tròn: tâm c, n phần tử trên góc quét fill (độ), điểm gốc của hình ở o. */
-export type ArrSpec = { k: 'R'; rows: number; cols: number; dx: number; dy: number } | { k: 'PO'; c: Pt; n: number; fill: number; turn: boolean; o: Pt };
+export type ArrSpec = { k: 'R'; rows: number; cols: number; dx: number; dy: number; /** Góc của các hàng, radian: mảng tạo trong hệ trục xoay. */ a?: number } | { k: 'PO'; c: Pt; n: number; fill: number; turn: boolean; o: Pt };
 export type ArrE = Entity & InsertS & { arr: ArrSpec };
 export const MAX_ITEMS = 10000;
 const err = (s: string): never => { throw new O.OpError(s); };
@@ -19,7 +20,7 @@ const err = (s: string): never => { throw new O.OpError(s); };
 export const anonName = (d: Doc, but = new Set<string>()) => { let i = 1; const used = new Set([...d.blocks.map(b => b.name.toUpperCase()), ...but]); while (used.has(`*U${i}`)) i++; return `*U${i}`; };
 /** Phép biến đổi của từng phần tử, kể cả phần tử gốc. */
 export function placesOf(a: ArrSpec): { p: Pt; rot: number }[] {
-  if (a.k === 'R') return Array.from({ length: a.rows * a.cols }, (_, i) => ({ p: pt((i % a.cols) * a.dx, Math.floor(i / a.cols) * a.dy), rot: 0 }));
+  if (a.k === 'R') return Array.from({ length: a.rows * a.cols }, (_, i) => ({ p: turned(pt((i % a.cols) * a.dx, Math.floor(i / a.cols) * a.dy), a.a ?? 0), rot: 0 }));
   return Array.from({ length: a.n }, (_, i) => { const r = (a.fill * deg * i) / (Math.abs(a.fill) === 360 ? a.n : Math.max(1, a.n - 1)), m = O.rotation(a.c, r); return a.turn ? { p: O.apply(m, pt(0, 0)), rot: r } : { p: sub(O.apply(m, a.o), a.o), rot: 0 }; });
 }
 const layout = (d: Doc, item: BlockDef, a: ArrSpec): BlockDef => ({ name: anonName(d), base: pt(0, 0), ents: placesOf(a).map((q, i) => ({ type: 'insert', def: item, p: q.p, sx: 1, sy: 1, rot: q.rot, layer: '0', id: i + 1 }) as Entity) });
@@ -67,11 +68,11 @@ function* swapItem(h: Runner, id: number): G<void> {
   h.doc.defineBlock(item); setArray(h.doc, e, e.arr, h.doc.block(item.name)!);
 }
 /** Số liệu mảng ghi trong XDATA của lần chèn. */
-export const packArr = (a: ArrSpec, f: (v: number) => string): (string | number)[] => [1001, 'HERONCAD', 1000, 'ARRAY', 1000, a.k, ...(a.k === 'R' ? [1071, a.rows, 1071, a.cols, 1040, f(a.dx), 1040, f(a.dy)] : [1071, a.n, 1071, a.turn ? 1 : 0, 1040, f(a.fill), 1040, f(a.c.x), 1040, f(a.c.y), 1040, f(a.o.x), 1040, f(a.o.y)])];
+export const packArr = (a: ArrSpec, f: (v: number) => string): (string | number)[] => [1001, 'HERONCAD', 1000, 'ARRAY', 1000, a.k, ...(a.k === 'R' ? [1071, a.rows, 1071, a.cols, 1040, f(a.dx), 1040, f(a.dy), ...(a.a ? [1040, f(a.a)] : [])] : [1071, a.n, 1071, a.turn ? 1 : 0, 1040, f(a.fill), 1040, f(a.c.x), 1040, f(a.c.y), 1040, f(a.o.x), 1040, f(a.o.y)])];
 export function readArr(c: [number, string][], e: InsertS): ArrSpec | null {
   const i = c.findIndex((p, i) => p[0] === 1000 && p[1].trim() === 'ARRAY' && c[i - 1]?.[0] === 1001 && c[i - 1][1].trim() === 'HERONCAD'); if (i < 0) return null;
   const k = c[i + 1]?.[1].trim(), g = c.slice(i + 2, i + 9).map(p => parseFloat(p[1])), ok = (n: number, w: number) => g.slice(0, w).every(Number.isFinite) && Number.isInteger(n) && n === e.def.ents.length && !!itemOf(e);
-  if (k === 'R' && ok(g[0] * g[1], 4)) return { k, rows: g[0], cols: g[1], dx: g[2], dy: g[3] };
+  if (k === 'R' && ok(g[0] * g[1], 4)) return { k, rows: g[0], cols: g[1], dx: g[2], dy: g[3], ...(c[i + 6]?.[0] === 1040 && g[4] && { a: g[4] }) };
   return k === 'PO' && ok(g[0], 7) ? { k, n: g[0], turn: g[1] === 1, fill: g[2], c: pt(g[3], g[4]), o: pt(g[5], g[6]) } : null;
 }
 export const ARRAYS: Command[] = [

@@ -49,5 +49,5 @@ it('writes the picked-point flag only together with a pixel size and an inner po
 });
 it('keeps the part of the drawing that was on screen', () => {
   const d = new Doc(); d.add(line(pt(0, 0), pt(1000, 0))); expect(readDxf(writeDxf(d)).doc.eye!.c).toEqual(pt(500, 0)); d.eye = { c: pt(-20.5, 40), h: 12.25, k: 1.5 }; const o = writeDxf(d); expect(readDxf(o).doc.eye).toEqual(d.eye);
-  const vp = (x: string) => readDxf(o.replace(/\r/g, '').replace(/\n\s*16\n0\.0\n/, `\n${x}16\n0.0\n`)).doc.eye; expect(vp('17\n100.0\n27\n5.0\n')!.c).toEqual(pt(79.5, 45)); expect(vp('51\n30.0\n')).toBeUndefined();
+  const vp = (x: string) => readDxf(o.replace(/\r/g, '').replace(/\n\s*16\n0\.0\n/, `\n${x}16\n0.0\n`)).doc.eye; expect(vp('17\n100.0\n27\n5.0\n')!.c).toEqual(pt(79.5, 45)); const e = vp('51\n30.0\n')!; expect(e.tw).toBeCloseTo(Math.PI / 6, 9); expect(e.c.x).toBeCloseTo(-20.5 * Math.cos(Math.PI / 6) + 40 * 0.5, 6); // màn hình xoay: tâm ghi theo trục màn hình
 });

@@ -34,7 +34,7 @@ function* cLimits(h: Runner): Cmd {
   const d = h.doc; if (d.layout && !d.vp) return err(tr('Giới hạn chỉ đặt cho mô hình. Hãy mở tab Model trước.'));
   const now = d.limits, a = yield* askPt(tr`Góc dưới trái (đang là ${num(now.x0)},${num(now.y0)})`, { opts: { ON: tr('Bật'), OFF: tr('Tắt') } });
   if (a && 'opt' in a) { setVar(h, { LIMCHECK: [[70, a.opt === 'ON' ? '1' : '0']] }); h.log(a.opt === 'ON' ? tr('Đã bật: không nhận điểm nằm ngoài giới hạn.') : tr('Đã tắt kiểm tra giới hạn.')); return; }
-  const p = isPt(a) ? a : pt(now.x0, now.y0), b = yield* askPt(tr`Góc trên phải (đang là ${num(now.x1)},${num(now.y1)})`, { rect: p }), q = isPt(b) ? b : pt(now.x1, now.y1);
+  const p = isPt(a) ? a : pt(now.x0, now.y0), b = yield* askPt(tr`Góc trên phải (đang là ${num(now.x1)},${num(now.y1)})`, { rect: p, rot: 0 }), q = isPt(b) ? b : pt(now.x1, now.y1);
   if (q.x <= p.x || q.y <= p.y) return err(tr('Góc trên phải phải nằm phía trên, bên phải góc dưới trái.'));
   const w = (v: Pt): [number, string][] => [[10, String(v.x)], [20, String(v.y)]];
   setVar(h, { LIMMIN: w(p), LIMMAX: w(q) }); h.log(tr`Giới hạn bản vẽ: ${num(q.x - p.x)} x ${num(q.y - p.y)}. Gõ Z rồi A để xem.`);
@@ -112,7 +112,7 @@ function* cAlignspace(h: Runner): Cmd {
   const s1 = yield* askPt(tr('Điểm thứ nhất trên hình trong khung nhìn')); if (!isPt(s1)) return; const d1 = yield* askPt(tr('Vị trí của điểm đó trên giấy'), { base: s1 }); if (!isPt(d1)) return;
   const s2 = yield* askPt(tr('Điểm thứ hai trên hình, Enter để chỉ dời')); let n: ViewportS;
   if (isPt(s2)) { const d2 = yield* askPt(tr('Vị trí của điểm thứ hai trên giấy'), { base: s2 }); if (!isPt(d2)) return; n = alignVp(e, s1, d1, s2, d2); } else n = alignVp(e, s1, d1);
-  h.doc.replace(e.id, n); if (n.tw && !e.tw) h.log(tr('Hình trong khung đã bị xoay: chỉ sửa được hình ở tab Model.'));
+  h.doc.replace(e.id, n);
 }
 function* cPsetupin(h: Runner, src?: { doc: Doc; name: string }): Cmd {
   if (!src) { if (!h.io) return err(tr('Chỉ dùng được trong cửa sổ HeronCAD.')); h.io.other((doc, name) => h.exec(h.find('PSETUPIN')!, cPsetupin(h, { doc, name }))); return; }

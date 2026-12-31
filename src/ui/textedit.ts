@@ -34,7 +34,7 @@ export function editText(host: HTMLElement, view: View, t: TextS & { id?: number
     const now = { ...t, s: box.value || ' ' }, s = view.toS(t.p), px = Math.max(LEAST, t.h * view.scale), k = px / t.h, b = textBox(now), f = fontOf(t, px / metrics.cap(t)), line = px * LINE_GAP;
     const base = (line - f.up - f.down) / 2 + f.up, w = Math.max((b.x1 - b.x0) * k, px * 0.6) / f.sx + px, left = [0, -w / 2, -w][t.ha];
     Object.assign(box.style, { font: f.css, lineHeight: `${line}px`, width: `${w}px`, height: `${line * now.s.split('\n').length}px`, textAlign: ['left', 'center', 'right'][t.ha], color: view.theme.ink, background: view.theme.bg, outlineColor: view.theme.acc,
-      transform: `translate(${s.x}px, ${s.y}px) rotate(${-t.rot}rad) scale(${f.sx}, 1) translate(${left}px, ${-b.y1 * k + px - base}px)` });
+      transform: `translate(${s.x}px, ${s.y}px) rotate(${-t.rot - view.tw}rad) scale(${f.sx}, 1) translate(${left}px, ${-b.y1 * k + px - base}px)` });
     if (bar) { const r = host.getBoundingClientRect(), q = box.getBoundingClientRect(), up = q.y - r.y - bar.offsetHeight - 8, x = Math.max(4, Math.min(q.x - r.x, r.width - bar.offsetWidth - 4)); bar.style.left = `${x}px`; bar.style.top = `${Math.max(4, up > 4 ? up : Math.min(q.bottom - r.y + 8, r.height - bar.offsetHeight - 4))}px`; }
   };
   box.oninput = () => { shut(); place(); label(); }; box.onselect = box.onkeyup = box.onclick = label; box.onpointerdown = shut;

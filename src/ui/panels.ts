@@ -1,4 +1,5 @@
 /** Bảng layer, bảng thuộc tính và các ô chọn màu/kiểu nét. */
+import { into, isWorld, outOf } from '../core/ucs';
 import { lockVp, scaleVp } from '../core/commands7';
 import { parseScale, scaleText } from '../core/scale';
 import { reframe } from '../core/vport';
@@ -177,7 +178,9 @@ export function renderInspector(h: Runner, changed: () => void) {
   const rows = [row('Layer', lay), row(tr('Màu'), col), row(tr('Kiểu nét'), ltypeSelect(h, es[0].ltype, true, v => set({ ltype: v }), !all(e => e.ltype))), row(tr('Bề dày nét'), lwSelect(all(e => e.lw) ? es[0].lw : NaN, v => set({ lw: v })))];
   const lts = el('input', { value: all(e => e.lts) ? show(es[0].lts ?? 1) : '', placeholder: tr('Nhiều giá trị'), onchange: () => { const v = Number(lts.value.replace(',', '.')); if (v > 0 && Number.isFinite(v)) set({ lts: v }); else { h.log(tr`Giá trị "${lts.value}" không hợp lệ cho ${tr('Tỷ lệ kiểu nét')}.`, true); changed(); } } });
   rows.push(row(tr('Tỷ lệ kiểu nét'), lts));
-  if (one) for (const [label, v, put, options] of fields(one, h.doc)) {
+  const u = h.ucs, world = isWorld(u); // tọa độ và góc hiện theo hệ trục đang dùng
+  if (one) for (const [label, v, set1, options] of fields(world ? one : (transform(one as Shape, into(u)) as Entity), h.doc)) {
+    const put = set1 && ((x: string) => { const r = set1(x); return r && !world ? transform(r, outOf(u)) : r; });
     const s = typeof v === 'number' ? show(v) : v;
     if (!put) { rows.push(row(label, el('output', {}, s))); continue; }
     if (options) { const c = el('select', { onchange: () => { const r = put(c.value); if (r) place(h.doc, one.id, r); changed(); } }, ...options.map(([k, l]) => el('option', { value: k }, l))); c.value = s; rows.push(row(label, c)); continue; }

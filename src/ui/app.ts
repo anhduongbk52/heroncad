@@ -4,7 +4,9 @@ import { lackProps } from '../core/dwgprops';
 import { propsDialog } from './dwgprops';
 import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
 import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
-import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
+import { Entity, Shape, TYPE_NAMES, bbox } from '../core/entities';
+import { frameBox, inFrame } from '../core/ops';
+import { turned } from '../core/tiles';
 import { Doc } from '../core/doc';
 import { faceIn, nameOf } from '../core/blocks';
 import { NEW } from '../core/dimstyle';
@@ -48,7 +50,7 @@ import { forget, measure as sizeUp, onPicture } from './images';
 import { baseOf, dirOf, isAbs, isDxf, relPath, stem } from '../core/refs';
 import { attachDialog, refManager } from './xref';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
-import { DESK, SHEET, View, canvasTheme } from './view';
+import { DESK, SHEET, View, canvasTheme, camOf } from './view';
 import { type Seam, Tile, WHOLE, aimed, moveSeam, seamTo, seams } from '../core/tiles';
 import { tileDoc } from '../core/vports';
 import { layoutBar, pageSetup } from './layout';
@@ -75,7 +77,9 @@ import { collect, extractTab, extracts, tabulate, toRefresh } from '../core/data
 import { applyPrefs, paneOn, prefs, setPane, setSide, sideOn, splitter } from './prefs';
 import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
-import { drawCursor, lookOf } from './cursor';
+import { drawCursor, drawUcs, lookOf } from './cursor';
+import { isWorld, toUcs, toWorld, ucsName } from '../core/ucs';
+import { norm } from '../core/geom';
 import { Draft, optionsDialog } from './options';
 import { Picked, Target, autosave, clipIn, clipOut, hasDesktop, isDwg, readPath, refFind, refOpen, refPick, refRead, onSaveAll, pickFiles, argFiles, onArgFiles, defaultApps, saveFile } from './files';
 import { $, ask, el } from './dom';
@@ -129,9 +133,10 @@ function scene(c: CanvasRenderingContext2D, v: View, r: number): number {
   return n + v.render(c, h.doc, under ? { ...set, bare: true } : set);
 }
 function paintBase(r: number) {
+  view.axes = h.ucs; for (const g of ghosts) g.v.axes = view.axes;
   baseDirty = false; clearTimeout(settle);
-  if (moving && shot && shot.doc === h.doc && shot.version === h.doc.version && still.width === base.width && still.height === base.height) {
-    const now = view.spot, put = (a: View['spot']['map'], b: View['spot']['map']) => { const k = b.scale / a.scale; bc.drawImage(still, (b.ox - a.ox * k) * r, (b.oy - a.oy * k) * r, still.width * k, still.height * k); };
+  if (moving && shot && shot.sheet.tw === view.spot.sheet.tw && shot.map.tw === view.spot.map.tw && shot.doc === h.doc && shot.version === h.doc.version && still.width === base.width && still.height === base.height) {
+    const now = view.spot, put = (a: View['spot']['map'], b: View['spot']['map']) => { const k = b.scale / a.scale; const d = turned(pt(b.ox - a.ox * k, b.oy - a.oy * k), -(b.tw ?? 0)); bc.drawImage(still, d.x * r, d.y * r, still.width * k, still.height * k); };
     bc.setTransform(1, 0, 0, 1, 0, 0); bc.globalAlpha = 1; bc.setLineDash([]); bc.fillStyle = h.doc.tab ? DESK : view.theme.bg; bc.fillRect(0, 0, base.width, base.height);
     put(shot.sheet, now.sheet);
     if (now.port && !now.port.lock && now.port.id === shot.port?.id) { // chỉ hình trong khung nhìn di chuyển, tờ giấy đứng yên
@@ -282,15 +287,16 @@ function paint() {
   if (h.doc.port) { const b = vpBox(h.doc.port), s = view.sheet, a = s.toS(pt(b.x0, b.y1)), z = s.toS(pt(b.x1, b.y0)); oc.strokeStyle = view.theme.ink; oc.lineWidth = 3; oc.setLineDash([]); oc.strokeRect(a.x, a.y, z.x - a.x, z.y - a.y); }
   if (h.show) view.highlight(oc, h.show(1 / view.scale), view.theme.acc, 1.5);
   if (req?.kind === 'text' && req.ghost) view.highlight(oc, req.ghost.map(s => h.doc.lens(s)), view.theme.acc, 1, [], h.doc);
+  const U = h.ucs; if (!isWorld(U)) drawUcs(oc, view.toS(U.o), U.a + (h.doc.tab && !h.doc.port ? 0 : view.tw), view, view.theme, ucsName(tileDoc(h)));
   if (!inside) { $('dyn').hidden = true; return; }
   if (req?.kind === 'point') {
     if (req.base) {
       const b = view.toS(req.base);
-      if (polarHit !== null) { const f = add(b, mul(pt(Math.cos(polarHit), -Math.sin(polarHit)), 9999)); oc.strokeStyle = view.theme.guide; oc.setLineDash([2, 5]); oc.lineWidth = 1; oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(f.x, f.y); oc.stroke(); oc.setLineDash([]); }
+      if (polarHit !== null) { const f = view.toS(polar(req.base, 9999 / view.scale, polarHit)); oc.strokeStyle = view.theme.guide; oc.setLineDash([2, 5]); oc.lineWidth = 1; oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(f.x, f.y); oc.stroke(); oc.setLineDash([]); }
     }
     const raw = req.preview?.(h.cursor) ?? [], tie = rubber(req, raw);
     if (tie) { const b = view.toS(tie); oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.setLineDash([6, 4]); oc.beginPath(); oc.moveTo(b.x, b.y); oc.lineTo(cur.x, cur.y); oc.stroke(); oc.setLineDash([]); }
-    if (req.preview) { const ps = raw.map(s => (s.type === 'ghost' ? s : h.doc.lens(s))); view.highlight(oc, ps, view.theme.acc, 1, [], h.doc); if (ps.length === 1 && ps[0].type === 'hatch') view.hatch(oc, ps[0]); }
+    if (req.preview) { const ps = raw.map(s => (s.type === 'ghost' ? s : h.doc.lens(s))); view.highlight(oc, ps, view.theme.acc, 1, [], h.doc); if (ps.length === 1 && ps[0].type === 'hatch') { const e = ps[0]; view.tilt(oc, () => view.hatch(oc, e)); } }
     if (req.box) selBox(view.toS(req.box), cur, false);
   } else if (req?.kind === 'pick') {
     const e = under();
@@ -299,7 +305,7 @@ function paint() {
   if (peek !== null) { const e = h.pool.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.acc, 3, [], h.pool); }
   if (boxFrom) { const a = view.toS(boxFrom); selBox(a, m, m.x < a.x); }
   if (req?.kind === 'point' && (tracker.ends.length || tracker.points.length)) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of [...tracker.ends, ...tracker.points.map(p => ({ p }))]) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
-  if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); oc.beginPath(); for (const g of snap.guides) view.trace(oc, g); oc.stroke(); oc.setLineDash([]); }
+  if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); const gs = snap.guides; view.tilt(oc, () => { oc.beginPath(); for (const g of gs) view.trace(oc, g); oc.stroke(); }); oc.setLineDash([]); }
   if (snap) marker(snap);
   if (req?.kind === 'point' && req.tag) { const t = req.tag(h.cursor); if (t) { const w = measure(t); label(t, Math.min(m.x + 16, view.w - w - 14), Math.max(20, m.y - 12)); } }
   // Dấu thập luôn theo chuột; điểm sẽ lấy chỉ thể hiện bằng ký hiệu bắt và hình xem trước. Riêng bắt lưới thì nhảy theo mắt lưới như AutoCAD.
@@ -308,7 +314,7 @@ function paint() {
   else if (!cfg.badge) { if (look.badge !== 'hand') look.badge = undefined; }
   else if (look.box && !boxFrom && !h.hit(view.toW(m), tol) && h.hit(view.toW(m), tol, false)) look.badge = 'lock';
   else if (look.box && !look.badge && !boxFrom && cfg.selCycle > 0 && h.hits(view.toW(m), tol).length > 1) look.badge = 'stack';
-  drawCursor(oc, { ...look, x: at.x, y: at.y, arm: (cfg.cursor / 100) * Math.max(view.w, view.h), half: cfg.pickbox, ink: cfg.cross || view.theme.ink, bg: view.theme.bg });
+  drawCursor(oc, { ...look, x: at.x, y: at.y, arm: (cfg.cursor / 100) * Math.max(view.w, view.h), half: cfg.pickbox, ink: cfg.cross || view.theme.ink, bg: view.theme.bg, a: view.tw + h.ucs.a });
   hud(at);
 }
 /** Đối tượng đang được chọn bằng Shift+dấu cách tại con trỏ. */
@@ -330,7 +336,7 @@ function marker({ p, mode, from }: Snap) {
   const s = view.toS(p);
   if (from) { // dò từ điểm: dấu x nhỏ kèm khoảng cách và góc như AutoCAD
     oc.strokeStyle = view.theme.acc; oc.lineWidth = 1.5; oc.beginPath(); oc.moveTo(s.x - 4, s.y - 4); oc.lineTo(s.x + 4, s.y + 4); oc.moveTo(s.x - 4, s.y + 4); oc.lineTo(s.x + 4, s.y - 4); oc.stroke();
-    if (osnap.tip) { const t = from.map(f => `${f.d.toFixed(2)} < ${Number(((f.a * 180) / Math.PI).toFixed(2)) % 360}°`).join(', '), w = measure(t); label(t, Math.min(s.x + 12, view.w - w - 14), Math.max(20, s.y - 12)); }
+    if (osnap.tip) { const t = from.map(f => `${f.d.toFixed(2)} < ${Number(((norm(f.a - h.ucs.a) * 180) / Math.PI).toFixed(2)) % 360}°`).join(', '), w = measure(t); label(t, Math.min(s.x + 12, view.w - w - 14), Math.max(20, s.y - 12)); }
     return;
   }
   oc.strokeStyle = view.theme.acc; oc.lineWidth = 2; glyph(oc, mode, s.x, s.y, osnap.mark);
@@ -351,7 +357,7 @@ function hud(c: Pt) {
   box.hidden = !set.dyn || !r || !!writer || r.kind === 'select' || r.kind === 'pick' || (r.kind === 'point' && !pr && !(r.num && !r.noSnap && !r.box));
   if (box.hidden || !r) return;
   const typed = input.value, cells = pr
-    ? dynFields(pr, h.cursor).map((f, i) => { const own = i === field && parseNum(typed) !== null, lock = locks[i] !== undefined; return el('span', { className: `cell${i === field ? ' on' : ''}${own || lock ? ' set' : ''}` }, el('i', {}, f.label), el('b', {}, own ? typed : lock ? String(locks[i]) : f.value.toFixed(f.label.includes('°') ? 1 : 2))); })
+    ? dynFields(pr, h.cursor, h.ucs).map((f, i) => { const own = i === field && parseNum(typed) !== null, lock = locks[i] !== undefined; return el('span', { className: `cell${i === field ? ' on' : ''}${own || lock ? ' set' : ''}` }, el('i', {}, f.label), el('b', {}, own ? typed : lock ? String(locks[i]) : f.value.toFixed(f.label.includes('°') ? 1 : 2))); })
     : [el('span', { className: 'cell on set' }, el('b', {}, typed || ('def' in r && r.def) || '…'))];
   box.replaceChildren(el('div', { className: 'ask' }, r.msg), el('div', { className: 'cells' }, ...cells));
   const w = box.offsetWidth, H = box.offsetHeight, W = stage.clientWidth - pane.offsetLeft, B = stage.clientHeight - pane.offsetTop;
@@ -368,7 +374,7 @@ function snapModes() {
 /** Đối tượng quanh b để bắt điểm, kể cả phần nền mờ lúc sửa khối tại chỗ. */
 function around(b: Box, tol: number): Entity[] { const o = behind(), es = h.doc.near(b, tol).filter(e => h.doc.framed(e)).map(h.doc.face); return o ? [...es, ...o.near(b, tol).filter(e => o.framed(e)).map(o.face)] : es; }
 function track() {
-  const q = view.toW(mouse), r = h.req;
+  const q = view.toW(mouse), r = h.req, U = h.ucs;
   snap = null; polarHit = null; onGrid = null;
   let p = q;
   if (r !== dynReq) tracker.clear();
@@ -377,25 +383,25 @@ function track() {
   if (snap) p = snap.p;
   else if (r?.kind === 'point') {
     const b = r.base, g = cfg.snapStep || view.grid;
-    if (set.gsnap && !r.noSnap) p = onGrid = pt(Math.round(q.x / g) * g, Math.round(q.y / g) * g);
-    if (b && set.ortho !== shift) p = Math.abs(p.x - b.x) >= Math.abs(p.y - b.y) ? pt(p.x, b.y) : pt(b.x, p.y);
+    if (set.gsnap && !r.noSnap) { const l = toUcs(U, q); p = onGrid = toWorld(U, pt(Math.round(l.x / g) * g, Math.round(l.y / g) * g)); }
+    if (b && set.ortho !== shift) { const l = toUcs(U, p), k = toUcs(U, b); p = toWorld(U, Math.abs(l.x - k.x) >= Math.abs(l.y - k.y) ? pt(l.x, k.y) : pt(k.x, l.y)); }
     else if (b && set.polar && !set.gsnap) {
-      const d = sub(q, b), a = ang(d), st = (cfg.polar * Math.PI) / 180, k = Math.round(a / st) * st, u = polar(pt(0, 0), 1, k);
+      const d = sub(q, b), a = ang(d), st = (cfg.polar * Math.PI) / 180, k = Math.round((a - U.a) / st) * st + U.a, u = polar(pt(0, 0), 1, k);
       if (dist(d, pt(0, 0)) * view.scale > 8 && Math.abs(d.x * u.y - d.y * u.x) * view.scale < 5) { p = add(b, mul(u, dot(d, u))); polarHit = k; }
     }
   }
   if (r !== dynReq && !h.nested) { dynReq = r; locks = [undefined, undefined]; field = 0; }
   const dr = dynPoint();
-  if (dr && !(snap?.along && field === 0 && !locks.some(x => x !== undefined))) { const c = dynApply(dr, p, dynVals()); if (dist(c, p) > 1e-9) { snap = null; polarHit = null; p = c; } }
+  if (dr && !(snap?.along && field === 0 && !locks.some(x => x !== undefined))) { const c = dynApply(dr, p, dynVals(), U); if (dist(c, p) > 1e-9) { snap = null; polarHit = null; p = c; } }
   h.cursor = p;
   const f = (v: number) => v.toFixed(h.doc.digits('LUPREC') ?? 3).padStart(11);
-  $('coords').textContent = `X${f(p.x)}  Y${f(p.y)}`;
+  const l = toUcs(U, p); $('coords').textContent = `X${f(l.x)}  Y${f(l.y)}`;
 }
 /** Dò từ các điểm đã ghi nhận: ngang và đứng, hoặc theo bước góc khi đang bật dò góc. cross: chỉ lấy chỗ hai đường dò gặp nhau. */
 function aligned(q: Pt, tol: number, ms: ReadonlySet<SnapMode>, base: Pt | undefined, cross: boolean): Snap | null {
   if (!set.otrack || !tracker.points.length) return null;
   const right = [0, Math.PI / 2], n = Math.round(180 / cfg.polar), steps = set.polar && n > 0 ? [...new Set([...Array.from({ length: n }, (_, i) => (i * cfg.polar * Math.PI) / 180), Math.PI / 2])] : right;
-  return tracker.align(q, tol, steps, base && (set.ortho !== shift ? { p: base, angles: right } : set.polar ? { p: base, angles: steps } : undefined), ms.has('ext'), cross);
+  const u = h.ucs.a, by = (as: number[]) => (u ? as.map(a => a + u) : as); return tracker.align(q, tol, by(steps), base && (set.ortho !== shift ? { p: base, angles: by(right) } : set.polar ? { p: base, angles: by(steps) } : undefined), ms.has('ext'), cross);
 }
 /** Đang ở trên giấy: bắt vào hình của mô hình nhìn thấy qua khung nhìn. */
 function through(q: Pt, ms: ReadonlySet<Parameters<typeof glyph>[1]>, base?: Pt): Snap | null {
@@ -413,7 +419,7 @@ over.addEventListener('mousedown', e => { e.preventDefault(); input.focus(); });
 $('cmd').addEventListener('click', e => { if (e.target !== input && !getSelection()?.toString()) input.focus(); });
 over.addEventListener('pointermove', e => {
   const n = local(e); shift = e.shiftKey; inside = true;
-  if (pan) { const d = sub(n, pan); nav(() => { view.ox += d.x; view.oy += d.y; }); pan = n; moving = baseDirty = true; }
+  if (pan) { const d = sub(n, pan); nav(() => view.shift(d)); pan = n; moving = baseDirty = true; }
   mouse = n;
   // Nhấn hoặc nhả nút thứ hai khi nút kia còn giữ: trình duyệt báo bằng pointermove
   if (e.button === 1) { if (e.buttons & 4) { view.remember(); pan = n; } else pan = null; } else if (e.button === 0 && !(e.buttons & 1)) release(e.shiftKey);
@@ -433,7 +439,7 @@ over.addEventListener('pointerdown', e => {
   if (e.button === 1) { e.preventDefault(); view.remember(); pan = mouse; return; }
   if (e.button !== 0) return;
   // Trong layout: bấm sang khung nhìn khác thì chuyển sang khung đó
-  if (h.doc.port) { const s = view.sheet.toW(mouse); if (!inBox(vpBox(h.doc.port), s)) { const o = h.doc.portAt(s); if (o && !o.tw) { h.go(h.doc.tab, o.id); refresh(); draw(true); return; } } }
+  if (h.doc.port) { const s = view.sheet.toW(mouse); if (!inBox(vpBox(h.doc.port), s)) { const o = h.doc.portAt(s); if (o) { h.go(h.doc.tab, o.id); refresh(); draw(true); return; } } }
   const r = h.req, w = view.toW(mouse), tol = cfg.pickbox / view.scale;
   if (r?.kind === 'point') { if (h.snapOnce && h.snapOnce !== 'none' && !snap) { h.log(tr('Không tìm thấy điểm bắt tại đây.'), true); return; } h.point(h.cursor); return; }
   const own = cycled(), stack = !own && cfg.selCycle === 2 && (!r || r.kind === 'pick' || r.kind === 'select') && !boxFrom ? h.hits(w, tol) : []; cyc = null;
@@ -484,10 +490,10 @@ function endBox(withShift: boolean) {
   if (!boxFrom) return;
   const remove = h.dropping || (withShift && cfg.pickAdd);
   if (!cfg.pickAdd && !withShift && !remove) { h.sel.clear(); h.far = new Set(); }
-  const crossing = mouse.x < view.toS(boxFrom).x, b = boxOf([boxFrom, view.toW(mouse)]);
+  const crossing = mouse.x < view.toS(boxFrom).x, b = h.zone(boxFrom, view.toW(mouse)), all = frameBox(b);
   boxFrom = downAt = press = null;
-  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.pool.near(b).filter(e => h.pool.isEditable(e) && inWindow(h.pool.face(e), b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
-  const o = h.active ? undefined : behind(); if (o && b.x1 > b.x0 && b.y1 > b.y0) h.takeFar(o.near(b).filter(e => o.isEditable(e) && inWindow(o.face(e), b, crossing)).flatMap(e => h.kin(e.id, o)), remove);
+  if (b.x1 - b.x0 > 0 && b.y1 - b.y0 > 0) h.take(h.pool.near(all).filter(e => h.pool.isEditable(e) && inFrame(h.pool.face(e), b, crossing)).flatMap(e => h.kin(e.id)), crossing ? b : undefined, remove);
+  const o = h.active ? undefined : behind(); if (o && b.x1 > b.x0 && b.y1 > b.y0) h.takeFar(o.near(all).filter(e => o.isEditable(e) && inFrame(o.face(e), b, crossing)).flatMap(e => h.kin(e.id, o)), remove);
   h.selected();
 }
 over.addEventListener('contextmenu', e => {
@@ -537,7 +543,7 @@ function extents() {
   const l = h.doc.space ? h.doc.layout : undefined, b = boundsOf([...h.doc.visible(), ...(behind()?.visible() ?? [])]), s = l && sheetOf(l);
   nav(r => view.fit(s ? boxOf([pt(s.x0, s.y0), pt(s.x1, s.y1), ...(b ? [pt(b.x0, b.y0), pt(b.x1, b.y1)] : [])]) : b ?? { x0: 0, y0: 0, x1: 210, y1: 148 }, s ? 0.94 : 0.9, r)); track(); draw(true);
 }
-h.view = { extents, keep: keepCam, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.port) : view.box), window: (a, b) => { nav(r => view.fit(boxOf([a, b]), 1, r)); draw(true); }, previous: () => { nav(() => view.previous()); draw(true); }, pan: d => { nav(() => { view.remember(); view.ox += d.x * view.scale; view.oy -= d.y * view.scale; }); draw(true); } };
+h.view = { extents, keep: keepCam, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.port) : view.box), window: (a, b) => { nav(r => view.frame(a, b, r)); draw(true); }, cam: () => { const e = h.doc.port; return e ? { c: e.vc, h: e.h / e.k, k: e.w / e.h, ...(e.tw && { tw: e.tw }) } : h.doc.tab ? undefined : view.cam; }, look: c => { nav(r => { view.remember(); view.look(c, r); }); track(); draw(true); }, previous: () => { nav(() => view.previous()); draw(true); }, pan: d => { nav(() => { view.remember(); view.ox += d.x * view.scale; view.oy -= d.y * view.scale; }); draw(true); } };
 
 // ---------- Dòng lệnh ----------
 const log = (s: string, err = false, cls = err ? 'err' : '') => { const l = $('log'); l.append(el('div', { className: cls }, s)); while (l.childElementCount > 300) l.firstElementChild!.remove(); l.scrollTop = l.scrollHeight; };
@@ -671,7 +677,7 @@ async function discard(): Promise<boolean> {
 /** Một bản vẽ đang mở. Bản đang hiện nằm trong h, view, file, host; stash() chép về đây khi rời đi. */
 interface Tab { id: number; doc: Doc; file: FileRef; host: Host | null; sel: Set<number>; active: Runner['active']; show: Runner['show']; last: Pt; snapOnce: Runner['snapOnce']; view: ReturnType<View['save']>; auto: { at: number; has: boolean; ver: number } }
 let tabId = 0;
-const fresh = (doc: Doc, f: FileRef): Tab => ({ id: ++tabId, doc, file: f, host: null, sel: new Set(), active: null, show: null, last: pt(0, 0), snapOnce: null, view: { ...view.save(), past: [], tab: 0, port: undefined, paper: null, tabs: new Map() }, auto: { at: Date.now(), has: false, ver: -1 } });
+const fresh = (doc: Doc, f: FileRef): Tab => ({ id: ++tabId, doc, file: f, host: null, sel: new Set(), active: null, show: null, last: pt(0, 0), snapOnce: null, view: { ...view.save(), tw: 0, past: [], tab: 0, port: undefined, paper: null, tabs: new Map() }, auto: { at: Date.now(), has: false, ver: -1 } });
 let cur = fresh(h.doc, file);
 const tabs = [cur], docBar = el('div', { id: 'docs', role: 'tablist', ariaLabel: tr('Các bản vẽ đang mở') });
 const stash = () => { Object.assign(cur, { doc: h.doc, file, host, sel: h.sel, active: h.active, show: h.show, last: h.last, snapOnce: h.snapOnce, view: view.save() }); };
@@ -694,7 +700,7 @@ function load(doc: Doc, f: FileRef, reuse = true) {
   if (doc.tiles) { doc.tiles = aimed(doc.tiles, boundsOf(doc.visible()), true); doc.go(at); refresh(); draw(true); return; }
   extents(); // rồi về chỗ đang xem lúc lưu, nếu ở đó có hình
   const e = doc.eye, W = e ? (e.h * view.w) / view.h / 2 : 0, a = e && { x0: e.c.x - W, x1: e.c.x + W, y0: e.c.y - e.h / 2, y1: e.c.y + e.h / 2 }, b = a && boundsOf(doc.visible());
-  if (a && b && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) nav(r => view.fit(a, 1, r));
+  if (a && b && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) nav(r => { if (e?.tw) view.look(e); else view.fit(a, 1, r); });
   doc.go(at); refresh(); draw(true);
 }
 async function closeTab(t: Tab): Promise<boolean> {
@@ -912,7 +918,7 @@ const samePath = (a: string, b: string) => { const k = (s: string) => s.replace(
 /** Ghi một bản vẽ ra DXF hoặc DWG, hiện thông báo chờ khi phải đổi định dạng. */
 async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup, sure?: (path: string) => Promise<boolean>) {
   stash(); const t = tabs.find(t => t.doc === doc && !t.host), m = t && (t.view.tab ? t.view.tabs.get(0) : t.view);
-  const W = stage.clientWidth, H = stage.clientHeight; if (m && !doc.tiles && W > 1 && H > 1) doc.eye = { c: pt((W / 2 - m.ox) / m.scale, (m.oy - H / 2) / m.scale), h: H / m.scale, k: W / H };
+  const W = stage.clientWidth, H = stage.clientHeight; if (m && !doc.tiles && W > 1 && H > 1) doc.eye = camOf(m, W, H);
   try { return await saveFile(p => { doc.path = p; updateFields(doc, true); return writeDxf(doc); }, name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`), sure }); }
   finally { wait(null); }
 }

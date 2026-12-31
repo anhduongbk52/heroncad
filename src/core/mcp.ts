@@ -128,7 +128,7 @@ function tableJson(o: J, h: Runner): TableData {
 let mem: Runner['mem'] | null = null;
 export interface Ctx { doc: Doc; /** Giá trị mặc định của người dùng, chỉ lấy lần đầu. */ mem?: Runner['mem']; /** Cho mã chạy trong ứng dụng: query trả hết, không chia trang. */ all?: boolean }
 function runner(c: Ctx) {
-  const h = new Runner(c.doc), notes: { s: string; err: boolean }[] = [];
+  const h = new Runner(c.doc), notes: { s: string; err: boolean }[] = []; h.wcs = true;
   h.register(COMMANDS);
   if (mem) h.mem = mem; else { if (c.mem) h.mem = { ...c.mem }; mem = h.mem; }
   h.log = (s, err = false) => notes.push({ s, err });

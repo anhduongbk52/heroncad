@@ -18,12 +18,12 @@ export interface AttachOpts { /** Rỗng là hỏi trên bản vẽ. */ k?: numb
 /** Đặt xref vừa đọc vào bản vẽ. Hủy giữa chừng thì bản vẽ không đổi. */
 export const dxfNote = () => tr('AutoCAD không nạp được bản vẽ tham chiếu là DXF, chỉ nhận DWG. Nếu bản vẽ này sẽ mở bằng AutoCAD, hãy lưu file tham chiếu thành DWG rồi gắn file đó.');
 export function* placeRef(h: Runner, part: RefPart, o: AttachOpts = {}): Cmd {
-  let k = o.k ?? 1, rot = o.rot ?? 0; const def = part.def;
+  const u = h.ucs.a; let k = o.k ?? 1, rot = (o.rot ?? 0) + u; const def = part.def;
   for (;;) {
     const a = o.at ?? (yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { S: tr('Tỷ lệ'), R: tr('Góc xoay') }, preview: q => [refIns(def, q, k, rot)] }));
     if (!a) return;
     if (isPt(a)) { h.doc.setRefs([part]); h.sel = new Set([h.doc.add(refIns(h.doc.block(def.name)!, a, k, rot))]); h.log(tr`Đã gắn "${def.name}" từ ${def.xref!.file ?? def.xref!.path}.`); if (isDxf(def.xref!.file ?? def.xref!.path)) h.log(dxfNote(), true); return; }
-    if ('opt' in a) { if (a.opt === 'S') k = (yield* askNum(tr('Tỷ lệ'), k, v => v > 0)) ?? k; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
+    if ('opt' in a) { if (a.opt === 'S') k = (yield* askNum(tr('Tỷ lệ'), k, v => v > 0)) ?? k; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), (rot - u) / deg)) ?? (rot - u) / deg) * deg + u; }
   }
 }
 export const typeName = (d: BlockDef) => (d.xref!.overlay ? 'Overlay' : 'Attach');
@@ -69,7 +69,7 @@ export const imgWidth = (h: Runner, w: number, dpi = 96) => (w / dpi) * 25.4 * u
 export const mkImage = (def: ImgDef, o: Pt, width: number, rot: number): ImageS => { const u = polar(pt(0, 0), width, rot); return { type: 'image', def, o, u, v: mul(perp(u), def.h / def.w) }; };
 /** Đặt ảnh: điểm chèn là góc dưới trái, rồi kéo góc đối diện để định cỡ. */
 export function* placeImage(h: Runner, def: ImgDef, width: number, o: AttachOpts = {}): Cmd {
-  let w = width, rot = o.rot ?? 0;
+  const u = h.ucs.a; let w = width, rot = (o.rot ?? 0) + u;
   const put = (p: Pt) => { h.sel = new Set([h.doc.add(mkImage(def, p, w, rot))]); h.log(tr`Đã gắn "${def.name}" từ ${def.file ?? def.path}.`); };
   for (;;) {
     const a = o.at ?? (yield* askPt(tr`Điểm chèn "${def.name}"`, { opts: { W: tr('Bề ngang'), R: tr('Góc xoay') }, preview: q => [mkImage(def, q, w, rot)] }));
@@ -79,7 +79,7 @@ export function* placeImage(h: Runner, def: ImgDef, width: number, o: AttachOpts
       const b = yield* askPt(tr`Góc đối diện để định cỡ, Enter để giữ ${num(w)} × ${num((w * def.h) / def.w)}`, { base: a, preview: q => [mkImage(def, a, wide(q) > 0 ? wide(q) : w, rot)] });
       if (isPt(b) && wide(b) > 0) w = wide(b); return put(a);
     }
-    if ('opt' in a) { if (a.opt === 'W') w = (yield* askDist(h, tr('Bề ngang'), w, v => v > 0)) ?? w; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), rot / deg)) ?? rot / deg) * deg; }
+    if ('opt' in a) { if (a.opt === 'W') w = (yield* askDist(h, tr('Bề ngang'), w, v => v > 0)) ?? w; else rot = ((yield* askAng(h, tr('Góc xoay (độ)'), (rot - u) / deg)) ?? (rot - u) / deg) * deg + u; }
   }
 }
 function* pickImage(h: Runner): G<(ImageS & Entity) | null> {

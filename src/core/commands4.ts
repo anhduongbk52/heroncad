@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung ngoài AutoCAD: ghép hình, cắt theo khung, chia đoạn, chọn chuỗi nét, căn hàng, sửa đỉnh. */
+import { into, isWorld, outOf } from './ucs';
 import { cropOf, imgUv } from './image';
 import { sizeLead } from './leader';
 import { tr } from './lang';
@@ -84,10 +85,12 @@ function* cClip(h: Runner): Cmd {
   if (!es.length) return;
   const a = yield* askPt(tr('Góc thứ nhất của khung giữ lại'));
   if (!isPt(a)) return;
-  const b = yield* askPt(tr('Góc đối diện'), { rect: a, preview: q => [rect(a, q)] });
-  if (!isPt(b) || a.x === b.x || a.y === b.y) return;
+  const b = yield* askPt(tr('Góc đối diện'), { rect: a, rot: h.ucs.a, preview: q => [poly(h.corners(a, q), true)] });
+  if (!isPt(b)) return; const u = h.ucs, A = h.inU(a), B = h.inU(b); if (Math.abs(A.x - B.x) < 1e-9 || Math.abs(A.y - B.y) < 1e-9) return;
+  // Khung nằm theo hệ trục: cắt trong hệ trục đó rồi đưa về
+  const cut = (e: Shape) => { if (isWorld(u)) return clipTo(e, a, b); const m = O.transform(e, into(u)), r = clipTo(m, A, B); return r && (r[0] === m ? [e] : r.map(x => O.transform(x, outOf(u)))); };
   let whole = 0;
-  for (const e of es) { const r = clipTo(e as Shape, a, b); if (!r) whole++; else if (r[0] !== e) swap(h, e, r); }
+  for (const e of es) { const r = cut(e as Shape); if (!r) whole++; else if (r[0] !== e) swap(h, e, r); }
   h.sel.clear();
   if (whole) h.log(tr`${whole} chữ, kích thước hoặc khối nằm vắt qua khung được giữ nguyên. Dùng X để phân rã khối trước khi cắt.`);
 }
@@ -112,9 +115,9 @@ function* cMoveRotate(h: Runner): Cmd {
   const to = (t: number) => O.compose(O.rotation(b, t), O.translate(sub(b, a)));
   let copy = false;
   for (;;) {
-    const r = yield* askPt(tr('Góc xoay (độ), Enter là 0'), { base: b, num: true, turn: true, opts: copy ? undefined : { C: tr('Sao chép') }, preview: q => (same(b, q) ? [] : [line(b, q), ...moved(es, to(ang(sub(q, b))))]) });
+    const r = yield* askPt(tr('Góc xoay (độ), Enter là 0'), { base: b, num: true, turn: true, opts: copy ? undefined : { C: tr('Sao chép') }, preview: q => (same(b, q) ? [] : [line(b, q), ...moved(es, to(ang(h.flat(sub(q, b)))))]) });
     if (r && 'opt' in r) { copy = true; continue; }
-    const m = to(isPt(r) ? ang(sub(r, b)) : r ? r.num * deg : 0);
+    const m = to(isPt(r) ? ang(h.flat(sub(r, b))) : r ? r.num * deg : 0);
     if (copy) clone(h, es, m); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
     return;
   }

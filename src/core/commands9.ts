@@ -1,4 +1,5 @@
 /** Bộ thiết lập layer có tên, layer mặc định của kích thước và mặt cắt. */
+import { ownState } from './views';
 import { tr } from './lang';
 import { LayerState } from './doc';
 import { G, askNum, askPt, askText, isPt } from './ask';
@@ -18,7 +19,7 @@ export function restoreState(h: Runner, name: string) {
   if (r.gone.length) h.log(tr`Bản vẽ không còn layer: ${r.gone.join(', ')}.`, true);
 }
 function* pick(h: Runner, msg: string): G<LayerState | null> {
-  const l = h.doc.states; if (!l.length) return err(tr('Bản vẽ chưa có bộ thiết lập layer nào.'));
+  const l = h.doc.states.filter(s => !ownState(s.name)); if (!l.length) return err(tr('Bản vẽ chưa có bộ thiết lập layer nào.'));
   const n = yield* askText(`${msg} (${l.slice(0, 30).map(s => s.name).join(', ')})`); if (!n) return null;
   return l.find(s => s.name.toLowerCase() === n.toLowerCase()) ?? err(tr`Không có bộ thiết lập "${n}".`);
 }
@@ -26,7 +27,7 @@ function* cState(h: Runner): Cmd {
   for (;;) {
     const a = yield { kind: 'value', msg: tr('Bộ thiết lập layer'), opts: { S: tr('Lưu'), R: tr('Khôi phục', 'layer'), D: tr('Xóa', 'kiểu'), N: tr('Đổi tên'), L: tr('Liệt kê') } };
     if (!a || !('opt' in a)) return;
-    if (a.opt === 'L') { const l = h.doc.states; h.log(l.length ? l.map(s => `${s.name}${s.desc ? ` (${s.desc})` : ''}`).join(', ') : tr('Bản vẽ chưa có bộ thiết lập layer nào.')); continue; }
+    if (a.opt === 'L') { const l = h.doc.states.filter(s => !ownState(s.name)); h.log(l.length ? l.map(s => `${s.name}${s.desc ? ` (${s.desc})` : ''}`).join(', ') : tr('Bản vẽ chưa có bộ thiết lập layer nào.')); continue; }
     if (a.opt === 'S') {
       const n = yield* askText(tr('Tên bộ thiết lập (trùng tên thì ghi đè)')); if (!n) continue; if (badName(n)) err(badState(h, n)!);
       const old = h.doc.states.find(s => s.name.toLowerCase() === n.toLowerCase()), d = yield* askText(tr('Mô tả, có thể để trống'), old?.desc ?? '');

@@ -101,7 +101,7 @@ export function* tolCmd(h: Runner, s: string, edit?: number): G<void> {
     d.replace(old.id, { ...old, def }); d.removeBlock(name);
     return;
   }
-  const def = tolBlock(d, s, h.dimH, d.dimProps('linear').st), mk = (p: Pt): InsertS => ({ type: 'insert', def, p, sx: 1, sy: 1, rot: 0 });
+  const def = tolBlock(d, s, h.dimH, d.dimProps('linear').st), mk = (p: Pt): InsertS => ({ type: 'insert', def, p, sx: 1, sy: 1, rot: h.ucs.a });
   const p = yield* askPt(tr('Vị trí khung dung sai'), { preview: q => [mk(q)] });
   if (isPt(p)) d.add(mk(p));
 }

@@ -1,4 +1,5 @@
 /** Tài liệu bản vẽ: đối tượng, layer, kiểu nét và lịch sử hoàn tác. */
+import type { Held } from './viewkeep';
 import { ImgDef, imgKey } from './image';
 import { tr } from './lang';
 import { type DwgProps, NO_PROPS } from './dwgprops';
@@ -10,7 +11,7 @@ import { dressed, redress } from './dimgeo';
 import { type Vis, faceIn, topOn } from './blocks';
 import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
-import type { Tile, TileSet } from './tiles';
+import type { Cam, Tile, TileSet } from './tiles';
 import type { NamedUcs, NamedView } from './views';
 import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
@@ -44,7 +45,7 @@ interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước nga
 /** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
 export interface Work { out: readonly number[]; put: readonly Entity[] }
 type Vars = Record<string, [number, string][]>;
-interface State { tileSets?: TileSet[]; views?: NamedView[]; ucss?: NamedUcs[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+interface State { tileSets?: TileSet[]; views?: NamedView[]; held?: readonly Held[]; ucss?: NamedUcs[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -64,7 +65,7 @@ export class Doc {
   /** Tab đang mở: 0 là mô hình, còn lại là id layout. vp: khung nhìn đang làm việc bên trong. */
   tab = 0; vp = 0;
   /** Phần mô hình đang xem lúc lưu: tâm, chiều cao, tỷ lệ ngang trên đứng. Không nằm trong hoàn tác. */
-  eye?: { c: Pt; h: number; k: number };
+  eye?: Cam;
   /** Các ô của tab Model khi vùng vẽ đang chia (VPORTS), từ hai ô trở lên; tile: ô đang làm việc. Cũng không nằm trong hoàn tác. */
   tiles?: Tile[]; tile = 0;
   /** Số chỗ chèn khối động còn giữ hình cũ sau các lần thay khối gốc; nơi báo cho người dùng tự đặt về 0 trước khi lưu. */
@@ -95,6 +96,9 @@ export class Doc {
   /** Khung nhìn có tên và hệ trục có tên. */
   get views() { return this.st.views ?? []; }
   set views(views: NamedView[]) { this.setState({ views }); }
+  /** Dữ liệu của AutoCAD đi kèm khung nhìn: nền, mặt phẳng cắt, kiểu hiển thị. */
+  get held() { return this.st.held ?? []; }
+  set held(held: readonly Held[]) { this.setState({ held }); }
   get ucss() { return this.st.ucss ?? []; }
   set ucss(ucss: NamedUcs[]) { this.setState({ ucss }); }
   get units() { return this.st.units; }
