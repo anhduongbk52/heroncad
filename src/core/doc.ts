@@ -65,6 +65,8 @@ export class Doc {
   eye?: { c: Pt; h: number; k: number };
   /** Các ô của tab Model khi vùng vẽ đang chia (VPORTS), từ hai ô trở lên; tile: ô đang làm việc. Cũng không nằm trong hoàn tác. */
   tiles?: Tile[]; tile = 0;
+  /** Số chỗ chèn khối động còn giữ hình cũ sau các lần thay khối gốc; nơi báo cho người dùng tự đặt về 0 trước khi lưu. */
+  behind = 0;
   private uses: { of: Entity[]; n: Map<string, number> } | null = null;
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
@@ -482,6 +484,7 @@ export class Doc {
     const o = this.ents.get(id);
     if (!o) return;
     const e = { ...s, id, layer: o.layer } as Entity;
+    if (o.tie && !e.tie && e.type === o.type) e.tie = o.tie; // vẫn là đối tượng đó của khối động
     if (o.sp) e.sp = o.sp; else if ('sp' in e) delete e.sp;
     if (o.color !== undefined) e.color = o.color; else delete e.color;
     if (o.ltype !== undefined) e.ltype = o.ltype; else delete e.ltype;

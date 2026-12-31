@@ -215,6 +215,18 @@ describe('khối động có ràng buộc và lật', () => {
     // Bản tự lưu: khối gốc nguyên vẹn, phần đang sửa thành khối thường
     const f = d.fork(); expect(saveBlock(f, cut, 'DOOR', true)).toBeNull(); expect(f.block('DOOR')!.ents).toHaveLength(3); const s = f.block('DOOR_1')!; expect([s.ents.length, !!s.dyn, s.ents.some(e => e.tie)]).toEqual([2, false, false]); expect(d.block('DOOR_1')).toBeFalsy();
   });
+  it('khối chưa tính lại được tham số: chỗ chèn có hình riêng vẫn nhận phần vừa sửa, chỗ nào không theo được thì đếm', () => {
+    const make = () => { const { d, id } = setup(DOOR()); put(d, id, 'Width', 150); const r = readDxf(writeDxf(d)).doc; (r.block('DOOR')!.dyn!.raws as Raw[]).push({ t: 'BLOCKHORIZONTALCONSTRAINTPARAMETER', c: [[5, 'EEEE'], [330, '0']] }); const e = () => r.list()[0] as Entity & InsertS; expect(whyDyn(e().def)).not.toBe(''); return { r, e }; };
+    const { r, e } = make(), kind = (t: string) => e().def.ents.filter(x => x.type === t), t = openBlock(r, r.block('DOOR')!), at = (k: string) => t.list().find(x => x.type === k)!, was = kind('poly')[0];
+    // Thêm hình tròn, xóa hình tròn cũ, đổi màu khung đang giãn: hình riêng theo đủ, khung vẫn rộng 150
+    const gone = at('circle'); t.add(circle(pt(5, 5), 2)); t.remove([gone.id]); t.swapIn(at('poly').id, { ...at('poly'), color: 3 } as Entity); expect(saveBlock(r, t, 'DOOR')).toBeNull(); expect(r.behind).toBe(0);
+    expect(kind('circle')).toMatchObject([{ c: { x: 5, y: 5 }, r: 2 }]); expect(size(kind('poly')[0] as Shape)).toEqual([0, 0, 150, 50]); expect(kind('poly')[0].color).toBe(3); expect(new Set(e().def.ents.map(x => x.id)).size).toBe(e().def.ents.length);
+    // Ghi, đọc rồi sửa tiếp vẫn nối đúng
+    const q = readDxf(writeDxf(r)).doc, f = (q.list()[0] as Entity & InsertS).def; expect(f.of?.name).toBe('DOOR'); expect(f.ents.filter(x => x.type === 'circle')).toMatchObject([{ r: 2 }]);
+    r.undo(); expect(kind('circle')).toMatchObject([{ r: 5 }]); expect(kind('poly')[0]).toMatchObject({ v: (was as Entity & { v: Pt[] }).v });
+    // Đổi hình của khung đang giãn: không đoán, giữ hình cũ và đếm
+    const m = make(), o = openBlock(m.r, m.r.block('DOOR')!); o.replace(o.list().find(x => x.type === 'poly')!.id, box(0, 0, 100, 70)); expect(saveBlock(m.r, o, 'DOOR')).toBeNull(); expect(m.r.behind).toBe(1); expect(size(m.e().def.ents.find(x => x.type === 'poly') as Shape)).toEqual([0, 0, 150, 50]);
+  });
   it('bản tự lưu khi đang sửa khối động vẫn giữ dấu của đối tượng', () => {
     const { d } = setup(DOOR()), t = openBlock(d, d.block('DOOR')!); t.add(circle(pt(5, 5), 2)); const f = d.fork(); expect(saveBlock(f, t, 'DOOR', true)).toBeNull(); expect(d.block('DOOR')!.ents).toHaveLength(3);
     const r = readDxf(writeDxf(f)).doc, id = r.list()[0].id; put(r, id, 'Width', 150); expect(size(r.get(id)!)).toEqual([500, 100, 650, 150]);

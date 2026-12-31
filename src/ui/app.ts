@@ -1004,9 +1004,9 @@ function blockBar() {
 }
 function storeBlock(): boolean {
   h.cancel(true);
-  let why: string | null; try { why = host!.ref ? host!.ref.save() : saveBlock(host!.doc, h.doc, host!.name); } catch (e) { why = errText(e); console.error(e); caught('block', e); }
+  host!.doc.behind = 0; let why: string | null; try { why = host!.ref ? host!.ref.save() : saveBlock(host!.doc, h.doc, host!.name); } catch (e) { why = errText(e); console.error(e); caught('block', e); }
   if (why) { h.log(why, true); return false; }
-  h.doc.markSaved(); h.log(tr`Đã cập nhật khối "${host!.name}".`); if (h.doc.groups.length) h.log(tr`${h.doc.groups.length} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.`); refresh();
+  h.doc.markSaved(); h.log(tr`Đã cập nhật khối "${host!.name}".`); if (host!.doc.behind) h.log(tr`${host!.doc.behind} chỗ đã chèn chưa theo hết phần vừa sửa: khối có tham số HeronCAD chưa tính lại được, nên hình ở đó giữ như cũ.`, true); if (h.doc.groups.length) h.log(tr`${h.doc.groups.length} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.`); refresh();
   return true;
 }
 function leaveBlock() {

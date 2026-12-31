@@ -2,7 +2,7 @@
 import { Pt, TAU, add, ang, dist, dot, mul, norm, perp, polar, pt, sub, unit } from './geom';
 import type { AttS, Entity, HatchS, InsertS, Props, Shape, TextS } from './entities';
 import { follow, rebond } from './bond';
-import { type BlockDef, insertMat, makeAtts, tagsOf } from './blocks';
+import { type BlockDef, insertMat, makeAtts, tagsOf, uses } from './blocks';
 import { type Keep, type Klass, type Raw, boundTo, up } from './dynkeep';
 import { type DNode, type Pair, type VSet, fromBits, fromText } from './dynnode';
 import type { Doc } from './doc';
@@ -262,12 +262,36 @@ export function stampAll(d: BlockDef): BlockDef {
   const seen = new Set<string>(); let i = d.ents.reduce((m, e) => Math.max(m, e.tie?.i ?? 0), 0), dirty = false;
   const ents = d.ents.map(e => { if (e.tie?.d === d.dyn!.h && !seen.has(e.tie.h)) { seen.add(e.tie.h); return e; } dirty = true; i++; return { ...e, tie: { d: d.dyn!.h, h: `N${i}`, i } }; }); return dirty ? { ...d, ents } : d;
 }
-/** Chuẩn bị dựng lại hình riêng của các lần chèn khi khối động def sắp được thay; gọi hàm trả về sau khi đã thay. */
+const LOOK = new Set(['layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'under', 'lts', 'tra', 'inv']), BARE = new Set(['id', 'tie', 'bond']);
+const same = (a: unknown, b: unknown) => { const s = (v: unknown) => JSON.stringify(v, (k, x) => (k === 'id' || k === 'bond' || k === 'tie' ? undefined : k === 'def' ? x?.name : typeof x === 'number' ? +x.toFixed(6) + 0 : x)); return a === b || s(a) === s(b); };
+/** Khối gốc đổi từ was sang now mà chưa tính lại được tham số: đưa các chỗ khác nhau vào hình riêng v. Đối tượng mới không thuộc tham số nào nên nằm đúng chỗ vẽ trong khối gốc. ok = false khi có chỗ không đưa vào được mà vẫn chắc là đúng hình. */
+function patch(v: BlockDef, was: BlockDef, now: BlockDef): { ents: Entity[]; ok: boolean } {
+  const key = (e: Entity) => (e.tie?.d === was.dyn!.h ? e.tie.h : ''), old = new Map(was.ents.map(e => [key(e), e])), cur = new Map(now.ents.map(e => [key(e), e])), bound = v.net ? boundTo(v.net) : new Set<string>(), at = new Map<number, Entity[]>(); old.delete('');
+  for (const e of v.ents) if (e.tie?.i !== undefined) at.set(e.tie.i, [...(at.get(e.tie.i) ?? []), e]);
+  const to = new Map<Entity, Entity | null>(); let ok = true;
+  for (const [h, a] of old) {
+    const b = cur.get(h); if (b === a) continue; const ks = b ? [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => !BARE.has(k) && !same(a[k as keyof Entity], b[k as keyof Entity])) : [], form = ks.filter(k => !LOOK.has(k)); if (b && !ks.length) continue;
+    const mine = a.tie!.i === undefined ? undefined : at.get(a.tie!.i); if (!mine) { ok = false; continue; }
+    for (const x of mine) {
+      // Đối tượng đã bị tham số đổi khác khối gốc thì không biết hình mới phải ra sao
+      const still = x.type === a.type && Object.keys({ ...a, ...x }).every(k => LOOK.has(k) || BARE.has(k) || same(a[k as keyof Entity], x[k as keyof Entity]));
+      if ((!b || form.length) && x.tie && bound.has(x.tie.h) || (form.length && !still)) { ok = false; continue; }
+      if (!b) { to.set(x, null); continue; }
+      const n = { ...(form.length ? b : x), id: x.id, tie: x.tie } as Entity & Record<string, unknown>; if (form.length) { delete n.bond; for (const k of LOOK) if (k in x) n[k] = x[k as keyof Entity]; else delete n[k]; }
+      for (const k of ks) if (LOOK.has(k)) { if (k in b) n[k] = b[k as keyof Entity]; else delete n[k]; } to.set(x, n);
+    }
+  }
+  let id = v.ents.reduce((m, e) => Math.max(m, e.id), 0); const more = now.ents.filter(e => !old.has(key(e))).map(e => { const n = { ...e, id: ++id } as Entity & { bond?: unknown }; delete n.bond; return n as Entity; });
+  return { ents: to.size || more.length ? [...v.ents.flatMap(e => { const n = to.get(e); return n === undefined ? [e] : n ? [n] : []; }), ...more] : v.ents, ok };
+}
+/** Chuẩn bị dựng lại hình riêng của các lần chèn khi khối động def sắp được thay; gọi hàm trả về sau khi đã thay. Số chỗ chèn còn giữ hình cũ được cộng vào doc.behind. */
 export function regrow(doc: Doc, def: BlockDef): () => void {
   const mine = (e: Entity): e is Entity & InsertS => e.type === 'insert' && !!e.def.of && e.def.of.name.toLowerCase() === def.name.toLowerCase(), next = (e: InsertS): InsertS | null => (def.dyn ? replay(e, def) : resetDyn({ ...e, def: { ...e.def, of: { ...def, dyn: e.def.of!.dyn } } }));
   const top = doc.every().filter(mine).map(e => [e.id, next(e)] as const), deep = doc.blocks.filter(b => !b.xref && b.ents.some(mine)).map(b => [b.name, new Map(b.ents.filter(mine).map(e => [e.id, next(e)]))] as const), was = doc.blocks.filter(b => b.of?.name.toLowerCase() === def.name.toLowerCase());
   const fix = (n: InsertS): InsertS => (def.dyn ? settle(doc, n) : { ...n, def: doc.block(def.name)! });
+  const old = doc.block(def.name)!, stuck = !!def.dyn && !!graphOf(def)?.bad.length;
   return () => {
+    if (stuck) for (const b of was) { const v = doc.block(b.name), n = doc.blockCount(b.name) || +doc.blocks.some(o => uses(o, b.name)); if (!v || !n) continue; const r = old.dyn === def.dyn ? patch(v, old, doc.block(def.name)!) : null; if (r && r.ents !== v.ents) doc.redefine(b.name, r.ents); if (!r?.ok) doc.behind += n; }
     for (const [id, n] of top) if (n) doc.replace(id, fix(n));
     for (const [name, m] of deep) { const b = doc.block(name); if (b && [...m.values()].some(n => n)) doc.redefine(name, b.ents.map(e => { const n = m.get(e.id); return n && e.type === 'insert' ? ({ ...e, ...fix(n) } as Entity) : e; })); }
     for (const b of was) sweep(doc, b);

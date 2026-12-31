@@ -3222,4 +3222,5 @@ export const EN: Record<string, string> = {
   "Đã xóa cách chia \"{0}\".": "Deleted viewport configuration \"{0}\".",
   "Cách chia \"{0}\" bị hỏng, không mở được.": "Viewport configuration \"{0}\" is damaged and cannot be restored.",
   "Ô đang làm việc quá nhỏ, không chia thêm được.": "The current viewport is too small to divide further.",
+  "{0} chỗ đã chèn chưa theo hết phần vừa sửa: khối có tham số HeronCAD chưa tính lại được, nên hình ở đó giữ như cũ.": "{0} insertion(s) did not fully follow this edit: the block has parameters HeronCAD cannot recalculate yet, so their shape was kept.",
 };
