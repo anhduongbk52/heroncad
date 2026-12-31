@@ -285,6 +285,19 @@ export const refText = (a: [number, number], b?: [number, number], tab?: number)
   const one = (r: number, c: number) => colName(c) + (r + 1), t = b && (a[0] !== b[0] || a[1] !== b[1]) ? `${one(Math.min(a[0], b[0]), Math.min(a[1], b[1]))}:${one(Math.max(a[0], b[0]), Math.max(a[1], b[1]))}` : one(...a);
   return tab === undefined ? t : `Table(%<\\_ObjId ${tab}>%).${t}`;
 };
+// Hàm trên vùng của bảng khác: AutoCAD chỉ hiểu Table(id).Sum(A1:B3), viết Sum(Table(id).A1:B3) thì nó cho ####. HeronCAD dùng cách viết sau, chỉ đổi khi đọc và ghi file.
+const TREF = String.raw`Table\s*\(\s*%<\\_ObjId #?-?\w+>%\s*\)\s*\.\s*`, CREF = String.raw`\$?[A-Za-z]{1,3}\$?\d+(?:\s*:\s*\$?[A-Za-z]{1,3}\$?\d+)?`, SETF = '(?<![\\w.])(Sum|Average|Count)';
+/** Mẫu trường theo cách viết của AutoCAD. Sum, Count lẫn ô của nhiều bảng thì tách thành tổng; Average lẫn nhiều bảng không có cách viết tương đương nên để nguyên. */
+export function toAcad(t: string): string {
+  const arg = `\\s*(?:${TREF})?${CREF}\\s*`;
+  return t.replace(new RegExp(`${SETF}\\s*\\((${arg}(?:[,;]${arg})*)\\)`, 'gi'), (m, fn: string, args: string) => {
+    const by = new Map<string, string[]>(); for (const a of args.split(/[,;]/)) { const k = new RegExp(`^\\s*(${TREF})?(${CREF})\\s*$`, 'i').exec(a)!, l = by.get(k[1] ?? ''); if (l) l.push(k[2]); else by.set(k[1] ?? '', [k[2]]); }
+    if ((by.size === 1 && by.has('')) || (by.size > 1 && /^average$/i.test(fn))) return m;
+    const s = [...by].map(([q, l]) => `${q}${fn}(${l.join(',')})`).join('+'); return by.size > 1 ? `(${s})` : s;
+  });
+}
+/** Ngược lại với toAcad. */
+export const fromAcad = (t: string): string => t.replace(new RegExp(`(?<![\\w.])(${TREF})(Sum|Average|Count)\\s*\\((\\s*${CREF}\\s*(?:[,;]\\s*${CREF}\\s*)*)\\)`, 'gi'), (_, q: string, fn: string, args: string) => `${fn}(${args.split(/[,;]/).map(a => q + a.trim()).join(',')})`);
 /** Dời các ô trong công thức khi thêm hoặc xóa hàng, cột: n > 0 là thêm n trước vị trí at, n < 0 là xóa. Dấu $ được giữ. Không có tab: các ô của chính bảng chứa công thức; có tab: chỉ những ô viết là của bảng tab. */
 export function shiftRefs(t: string, row: boolean, at: number, n: number, tab?: number): string {
   const mv = (k: number) => (k < at ? k : n < 0 && k < at - n ? null : k + n);

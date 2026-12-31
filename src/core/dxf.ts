@@ -30,7 +30,7 @@ import { ARC_SIGN, dimCode, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { nearestAci } from './color';
 import { rawNow, refsIn } from './field';
-import { TAB, Tab, covers, dimTxt, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
+import { Cell, TAB, Tab, cellTexts, covers, dimTxt, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
 import { CLASSES, Extras, TabOut, linkRefs, plainTab } from './dxftab';
 
 type Pair = [number, string];
@@ -923,9 +923,11 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const tolStyle = (e: InsertS) => ({ h: Number((e.def.tol!.h * Math.abs(e.sx)).toFixed(6)), dec: 2, ...(e.def.tol!.st && { st: e.def.tol!.st }) }) as DimS;
   const all = [...every, ...blocks.flatMap(b => b.ents)], leads = all.filter(e => e.type === 'leader') as (Entity & LeadS)[], leadStyle = (e: LeadS) => ({ h: Number(e.z.toFixed(6)), dec: 2 }) as DimS;
   const styles = new Map([...dims.filter(d => !d.ds), ...all.flatMap(e => (e.type === 'insert' && e.def.tol ? [tolStyle(e)] : e.type === 'leader' && e.old ? [leadStyle(e)] : []))].map(d => [styleName(d), d]));
+  // Trong file của AutoCAD, ô và chữ của nó trong hình bảng dùng chung một trường, trường thuộc về chữ. Để trường riêng ở ô thì AutoCAD xóa nó khi lưu thành DWG
+  const inCell = new Map<object, { c: Cell; t: Tab }>();
   // Mỗi bảng một khối ẩn danh; bảng bị lật hoặc co lệch chỉ ghi được thành khối thường
   const tabs = new Map<object, { name: string; rec: string; def: BlockDef }>(), odd = new Map<object, BlockDef>();
-  for (const e of all) if (isTab(e)) if (plainTab(e)) tabs.set(e, { name: `*T${tabs.size + 1}`, rec: H(), def: turned(Math.abs(e.sx - 1) < 1e-12 ? e.def : tabDef(scaleTab(e.def.tab, e.sx)), e.rot) }); else { let i = odd.size + 1; while (doc.block(`BANG_${i}`)) i++; odd.set(e, { ...e.def, name: `BANG_${i}`, tab: undefined }); }
+  for (const e of all) if (isTab(e)) if (plainTab(e)) { const d = Math.abs(e.sx - 1) < 1e-12 ? e.def : tabDef(scaleTab(e.def.tab, e.sx)) as typeof e.def, def = turned(d, e.rot); for (const [k, c] of cellTexts(d)) { const x = def.ents[k]; inCell.set(x, { c, t: d.tab }); } tabs.set(e, { name: `*T${tabs.size + 1}`, rec: H(), def }); } else { let i = odd.size + 1; while (doc.block(`BANG_${i}`)) i++; odd.set(e, { ...e.def, name: `BANG_${i}`, tab: undefined }); }
   // Handle phải biết trước: đối tượng được trường trỏ tới, định nghĩa thuộc tính của khối nằm trong ô bảng
   const fixed = new Map<object, string>();
   for (const id of new Set(all.flatMap(fieldsOf).flatMap(x => refsIn(x.t)))) { const e = doc.get(id); if (e) fixed.set(e, H()); }
@@ -1039,8 +1041,8 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   };
   const mtext = (e: TextS, p: Props, owner: string, h = hOf(p), by?: string) => {
     // MTEXT không có căn theo đường chân: đổi sang căn đỉnh
-    const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p;
-    w(0, 'MTEXT'); common(p, owner, h, by, xt.attach({ s: e.s, fld: fldOut(e) }, h, true)); w(100, 'AcDbMText'); xy(10, top); const r = richOut(e), q = frameOut(e); w(40, f(r?.h ?? e.h), 41, f(q.w), 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
+    const top = e.va === 0 ? add(e.p, mul(polar(pt(0, 0), 1, e.rot + Math.PI / 2), e.h)) : e.p, cf = inCell.get(e);
+    w(0, 'MTEXT'); common(p, owner, h, by, cf ? xt.attachCell(cf.c, h, owner, cf.t) : xt.attach({ s: e.s, fld: fldOut(e) }, h, true)); w(100, 'AcDbMText'); xy(10, top); const r = richOut(e), q = frameOut(e); w(40, f(r?.h ?? e.h), 41, f(q.w), 71, [0, 6, 3, 0][e.va] + e.ha + 1, 72, 1);
     let buf = '';
     for (const c of mcode(e)) { if (buf.length + c.length > 249) { w(3, buf); buf = ''; } buf += c; }
     w(1, buf, 7, styleN(e), 50, f(e.rot * R)); if (q.gap !== 1 || q.exact) w(73, q.exact ? 2 : 1, 44, f(q.gap));
@@ -1168,7 +1170,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
       }
       case 'text': {
         if (e.tag) return attrib('ATTDEF', { ...e, tag: e.tag }, p, owner);
-        if (e.s.includes('\n') || e.ff || e.rich) return mtext(e, p, owner);
+        if (e.s.includes('\n') || e.ff || e.rich || inCell.has(e)) return mtext(e, p, owner);
         const just = e.ha || e.va;
         const id = hOf(p); w(0, 'TEXT'); common(p, owner, id, undefined, xt.attach(e, id)); w(100, 'AcDbText'); xy(10, e.p); w(40, f(e.h), 1, esc(codeOf(e)), 50, f(e.rot * R), 41, f(e.wf ?? 1), 51, f(e.ob ?? 0), 7, styleN(e), 72, e.ha);
         if (just) xy(11, e.p);

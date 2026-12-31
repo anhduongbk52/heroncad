@@ -1,14 +1,15 @@
 /** Hộp thoại bảng và kiểu bảng: lưới ô nhập, gộp ô, định dạng, công thức, dán được từ Excel. */
 import { tr } from '../core/lang';
 import type { Color, Entity, InsertS, Shape } from '../core/entities';
-import { colName, fldOf, pieces, refText, seenOf, toFormula } from '../core/field';
+import { colName, fldOf, pieces, refText, seenOf } from '../core/field';
+import { Easy, renewed } from '../core/easy';
 import { framesIn } from '../core/frame';
-import { Al9, Cell, Edge, Resized, RowStyle, Side, Tab, TabStyle, blank, calcTab, circleIn, covers, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, seenEnv, stdStyle, stylesIn, tabOf, tsv, typed, unmerge, whole } from '../core/table';
+import { Al9, Cell, Edge, Resized, RowStyle, Side, Tab, TabStyle, blank, calcTab, circleIn, covers, easyOf, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, seenEnv, stdStyle, stylesIn, tabNames, tabOf, tsv, typed, unmerge, whole } from '../core/table';
 import type { Runner } from '../core/runner';
 import { cssColor } from '../core/color';
 import { colorButton } from './panels';
 import { cfg } from './config';
-import { fieldDialog, pickRef } from './field';
+import { fieldDialog, pickRef, tabNotes } from './field';
 import { el } from './dom';
 
 const MAX = { r: 500, c: 60 };
@@ -29,7 +30,7 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   let ops: readonly Resized[] = [], next = ops;
   const undo: { t: Tab; ops: readonly Resized[] }[] = [];
   const size = (x: Tab, row: boolean, at: number, n: number) => { const y = resize(x, row, at, n, edit); if (y !== x) next = [...next, { row, at, n }]; return y; };
-  const env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), asks = el('div', { className: 'table-ask', hidden: true }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
+  const names = tabNames(doc, edit), notes = el('div', { className: 'tab-notes' }), env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), asks = el('div', { className: 'table-ask', hidden: true }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
   const box = (i: number, j: number) => grid.querySelector<HTMLTextAreaElement>(`[data-at="${i},${j}"]`);
   const range = () => whole(t, at, to), each = (f: (c: Cell, i: number, j: number) => Cell): Tab => { const [a, b] = range(), cov = covers(t); return { ...t, cells: t.cells.map((r, i) => r.map((c, j) => (i < a[0] || i > b[0] || j < a[1] || j > b[1] || cov.has(`${i},${j}`) ? c : f(c, i, j)))) }; };
   const keep = () => { undo.push({ t, ops }); if (undo.length > 100) undo.shift(); }, calc = (n: Tab) => calcTab(n, env, false, edit);
@@ -40,13 +41,16 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   const set = (n: Tab, move?: At) => { if (n === t) return; keep(); ops = next; t = calc(n); loops(); at = to = clampAt(move ?? at); draw(); };
   const clampAt = ([i, j]: At): At => { const p: At = [Math.max(0, Math.min(t.rows.length - 1, i)), Math.max(0, Math.min(t.cols.length - 1, j))]; return covers(t).get(p.join()) ?? p; };
   const focus = (p: At) => { at = to = clampAt(p); box(...at)?.focus(); mark(); };
-  const shown = (c: Cell) => { const f = fldOf(c); return f ? toFormula(f.t) ?? c.s : c.s; };
+  const shown = (c: Cell) => easyOf(c, names).s;
+  /** Dưới lưới: các bảng khác mà công thức của ô đang chọn lấy số liệu. */
+  const explain = (c: Cell) => { const p = at; notes.replaceChildren(...tabNotes(h, fldOf(c)?.t ?? '', names, () => [d], () => focus(p))); };
+  const lost = (s: string) => [...new Set([...s.matchAll(/(?<![\w.])Table(\d+)\s*[!.]/gi)].filter(m => names.id(+m[1]) === undefined).map(m => `Table${m[1]}`))];
   /** Ghi chữ đang gõ vào ô. */
-  const store = (i: number, j: number) => { const b = box(i, j); if (!b) return; const v = b.value, c = t.cells[i][j], n = typed(c, v.replace(/[ \t]+$/gm, '')); if (n !== c) { keep(); t = calc(setCellFull(i, j, n)); loops(); return true; } };
+  const store = (i: number, j: number) => { const b = box(i, j); if (!b) return; const v = b.value, c = t.cells[i][j], n = typed(c, v === shown(c) ? v : v.replace(/[ \t]+$/gm, ''), names); if (n !== c) { keep(); t = calc(setCellFull(i, j, n)); loops(); const l = fldOf(n) ? lost(v) : []; if (l.length) say(tr`Không có ${l.join(', ')} trong bản vẽ.`, true); return true; } };
   /** Ghi chữ còn đang gõ dở trước khi làm việc khác. */
   const flush = () => grid.querySelectorAll<HTMLTextAreaElement>('textarea[data-v]').forEach(b => { delete b.dataset.v; const [i, j] = b.dataset.at!.split(',').map(Number); if (store(i, j)) refresh(); });
   const setCellFull = (i: number, j: number, c: Cell): Tab => ({ ...t, cells: t.cells.map((r, a) => (a === i ? r.map((x, b) => (b === j ? c : x)) : r)) });
-  const paint = (b: HTMLTextAreaElement, i: number, j: number) => { const L = lookOf(t, i, j), c = t.cells[i][j]; b.style.cssText = `text-align:${['left', 'center', 'right'][(L.al - 1) % 3]};${L.bg !== null && L.bg !== 0 ? `background:${cssColor(L.bg)};` : ''}${L.color && L.color !== 256 ? `color:${cssColor(L.color)};` : L.bg ? `color:${bright(L.bg) ? '#111' : '#eee'};` : ''}`; b.title = c.blk ? tr`Khối ${c.blk.def.name}` : fldOf(c) ? toFormula(c.fld!.t) ?? c.fld!.t : ''; const f = fldOf(c), v = f && pieces(f.t).length > 1 ? seenOf(f) : undefined; b.classList.toggle('fld', !!f && cfg.fieldBack && !v?.length);
+  const paint = (b: HTMLTextAreaElement, i: number, j: number) => { const L = lookOf(t, i, j), c = t.cells[i][j]; b.style.cssText = `text-align:${['left', 'center', 'right'][(L.al - 1) % 3]};${L.bg !== null && L.bg !== 0 ? `background:${cssColor(L.bg)};` : ''}${L.color && L.color !== 256 ? `color:${cssColor(L.color)};` : L.bg ? `color:${bright(L.bg) ? '#111' : '#eee'};` : ''}`; b.title = c.blk ? tr`Khối ${c.blk.def.name}` : fldOf(c) ? shown(c) : ''; const f = fldOf(c), v = f && pieces(f.t).length > 1 ? seenOf(f) : undefined; b.classList.toggle('fld', !!f && cfg.fieldBack && !v?.length);
     // Chữ thường xen trường: chỉ tô phần của trường, bằng một lớp chữ trong suốt nằm dưới ô gõ
     b.parentElement?.querySelector('.back')?.remove(); if (f && v?.length && cfg.fieldBack && b.parentElement) { let k = 0; b.parentElement.prepend(el('div', { className: 'back', ariaHidden: 'true' }, ...pieces(f.t).map(p => (p.code ? el('mark', {}, v[k++] ?? '') : p.s)))); (b.parentElement.firstElementChild as HTMLElement).style.textAlign = b.style.textAlign; }
   };
@@ -55,7 +59,8 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   let ins: { b: HTMLTextAreaElement; s: number; e: number; from: At } | null = null, pointing = false, caret: { k: string; pos: number } | null = null;
   const OPEN = /[=(+\-*/^,;:]\s*$/, still = (b: HTMLTextAreaElement) => (ins?.b === b && b.selectionStart === ins.e && b.selectionEnd === ins.e ? ins : null);
   /** Đang gõ công thức và con trỏ ở chỗ cần một ô. */
-  const wants = (b: HTMLTextAreaElement) => /^\s*=/.test(b.value) && (!!still(b) || OPEN.test(b.value.slice(0, b.selectionStart)));
+  const inside = (s: string) => /^\s*=/.test(s) || /\{=(?:[^{}]|\{[^{}]*\})*$/.test(s);
+  const wants = (b: HTMLTextAreaElement) => inside(b.value.slice(0, b.selectionStart)) && (!!still(b) || OPEN.test(b.value.slice(0, b.selectionStart)));
   const touched = (b: HTMLTextAreaElement) => { b.rows = b.value.split('\n').length; b.dataset.v = '1'; };
   const lit = (a?: At, b = a) => grid.querySelectorAll<HTMLElement>('td').forEach(d => { const [i, j] = d.dataset.cell!.split(',').map(Number); d.classList.toggle('ref', !!a && !!b && i >= Math.min(a[0], b[0]) && i <= Math.max(a[0], b[0]) && j >= Math.min(a[1], b[1]) && j <= Math.max(a[1], b[1])); });
   const point = (b: HTMLTextAreaElement, a: At, to = a) => { const o = still(b), s = o?.s ?? b.selectionStart, x = refText(a, to); b.setRangeText(x, s, o?.e ?? b.selectionEnd, 'end'); ins = { b, s, e: s + x.length, from: a }; touched(b); lit(a, to); };
@@ -63,11 +68,12 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   let mode: { fn: string; p: At; pos?: number; first?: At } | null = null;
   const ask = () => { const m = mode; asks.hidden = !m; if (!m) return; const above = m.fn && runAbove(m.p);
     asks.replaceChildren(el('span', {}, !m.fn ? tr('Bấm ô cần lấy trong bảng.') : m.first ? tr('Bấm ô ở góc đối diện.') : tr('Bấm ô ở góc thứ nhất của vùng, hoặc kéo qua cả vùng.')), el('button', { type: 'button', onclick: () => onDrawing() }, tr('Chọn trên bản vẽ...')), ...(above ? [el('button', { type: 'button', onclick: () => finish(refText(...above)) }, tr`Dãy phía trên (${refText(...above)})`)] : []), el('button', { type: 'button', onclick: () => finish(null) }, tr('Thôi'))); };
-  const begin = (fn: string) => { mode = { fn, p: at, pos: caret?.k === at.join() ? caret.pos : undefined }; ask(); };
+  const begin = (fn: string) => { const b = document.activeElement; if (b instanceof HTMLTextAreaElement && b === box(...at) && inside(b.value.slice(0, b.selectionStart))) caret = { k: at.join(), pos: b.selectionStart }; mode = { fn, p: at, pos: caret?.k === at.join() ? caret.pos : undefined }; ask(); };
   const finish = (r: string | null) => {
+    if (r) r = new Easy(names).ref(r);
     const m = mode; mode = null; ask(); lit(); if (!m) return; focus(m.p); const b = box(...at); if (!b) return; const pos = Math.min(m.pos ?? b.value.length, b.value.length); b.setSelectionRange(pos, pos); if (!r) return;
     const x = m.fn ? `${m.fn}(${r})` : r;
-    if (/^\s*=/.test(b.value) && OPEN.test(b.value.slice(0, pos))) { b.setRangeText(x, pos, pos, 'end'); touched(b); } else { set(setCellFull(at[0], at[1], typed(t.cells[at[0]][at[1]], `=${x}`)), at); box(...at)?.focus(); }
+    if (inside(b.value.slice(0, pos)) && OPEN.test(b.value.slice(0, pos))) { b.setRangeText(x, pos, pos, 'end'); touched(b); } else { set(setCellFull(at[0], at[1], typed(t.cells[at[0]][at[1]], `=${x}`, names)), at); box(...at)?.focus(); }
   };
   const stale = (id: number) => (id === edit && ops.length ? tr('Bảng này vừa thêm hoặc xóa hàng, cột nên hình trên bản vẽ đã cũ: hãy bấm ô ngay trong hộp thoại.') : undefined);
   const onDrawing = () => { const m = mode; if (m) pickRef(h, [d], !!m.fn, edit, r => { mode = m; finish(r); }, stale); };
@@ -88,8 +94,8 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
         if (cov.has(`${i},${j}`)) return null;
         const b = el('textarea', { value: c.blk ? `[${c.blk.def.name}]` : c.s, rows: c.s.split('\n').length, spellcheck: false, readOnly: !!c.blk, ariaLabel: tr`Ô ${colName(j)}${i + 1}`,
           oninput: () => { ins = null; lit(); b.parentElement?.querySelector('.back')?.remove(); b.rows = b.value.split('\n').length; b.dataset.v = '1'; },
-          onfocus: () => { if (!c.blk) b.value = shown(t.cells[i][j]); },
-          onblur: () => { caret = /^\s*=/.test(b.value) ? { k: `${i},${j}`, pos: b.selectionStart } : null; if (!mode) lit(); ins = null; flush(); if (b.isConnected) { b.value = t.cells[i][j].blk ? b.value : t.cells[i][j].s; paint(b, i, j); } },
+          onfocus: () => { if (!c.blk) b.value = shown(t.cells[i][j]); explain(t.cells[i][j]); },
+          onblur: () => { caret = inside(b.value.slice(0, b.selectionStart)) ? { k: `${i},${j}`, pos: b.selectionStart } : null; if (!mode) lit(); ins = null; flush(); if (b.isConnected) { b.value = t.cells[i][j].blk ? b.value : t.cells[i][j].s; paint(b, i, j); } },
           onkeydown: e => {
             if (e.key === 'Escape' && !mode && b.dataset.v) { e.preventDefault(); skip = true; setTimeout(() => { skip = false; }); delete b.dataset.v; b.value = shown(t.cells[i][j]); ins = null; lit(); paint(b, i, j); return; }
             const go = (p: At) => { e.preventDefault(); b.blur(); focus(p); };
@@ -106,7 +112,7 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
             const rows = tsv(s); let n = t; const R = Math.min(MAX.r, i + rows.length), C = Math.min(MAX.c, j + Math.max(...rows.map(x => x.length)));
             if (R > n.rows.length) n = size(n, true, n.rows.length, R - n.rows.length); if (C > n.cols.length) n = size(n, false, n.cols.length, C - n.cols.length);
             const hid = covers(n);
-            n = { ...n, cells: n.cells.map((r, a) => r.map((c, q) => { const v = rows[a - i]?.[q - j]; return v === undefined || hid.has(`${a},${q}`) ? c : typed(c, v); })) };
+            n = { ...n, cells: n.cells.map((r, a) => r.map((c, q) => { const v = rows[a - i]?.[q - j]; return v === undefined || hid.has(`${a},${q}`) ? c : typed(c, v, names); })) };
             set(n, [i, j]); focus([i, j]); if (!round) say(tr`Đã dán ${rows.length} hàng.`);
           } });
         b.dataset.at = `${i},${j}`;
@@ -128,12 +134,12 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   const quick = (fn: string) => {
     const [a, b] = range(), c = t.cells[a[0]][a[1]].span; if (a.join() === b.join() || (c && a[0] + c[0] - 1 === b[0] && a[1] + c[1] - 1 === b[1])) { begin(fn); return; }
     let p: At = a[0] < b[0] || a[1] === b[1] ? [b[0] + 1, a[1]] : [a[0], b[1] + 1], n = t; if (p[0] >= n.rows.length) n = size(n, true, n.rows.length, 1); if (p[1] >= n.cols.length) n = size(n, false, n.cols.length, 1); p = covers(n).get(p.join()) ?? p;
-    set({ ...n, cells: n.cells.map((r, i) => (i === p[0] ? r.map((x, j) => (j === p[1] ? typed(x, `=${fn}(${refText(a, b)})`) : x)) : r)) }, p);
+    set({ ...n, cells: n.cells.map((r, i) => (i === p[0] ? r.map((x, j) => (j === p[1] ? typed(x, `=${fn}(${refText(a, b)})`, names) : x)) : r)) }, p);
   };
   /** Dãy ô dữ liệu liền phía trên ô p. */
   function runAbove(p: At): [At, At] | null { let i = p[0] - 1; while (i >= 0 && kindOf(t, i) === 'data') i--; return i + 1 >= p[0] ? null : [[i + 1, p[1]], [p[0] - 1, p[1]]]; }
   const formulaBy = (v: string) => { if (v === 'cell') begin(''); else if (v === 'obj') addField('object'); else if (v === 'eq') { focus(at); const b = box(...at); if (b && !/^\s*=/.test(b.value)) { b.value = '='; touched(b); } if (b) { b.setSelectionRange(b.value.length, b.value.length); say(tr('Gõ công thức; bấm một ô để chèn địa chỉ của nó, kéo để chèn cả vùng.')); } } else quick(v); };
-  const addField = (cat?: 'object') => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: seenEnv(env)(t), host: d, cell: true, cat, own: edit, bad: stale }, (f, v) => { const { num, mt, blk, ...o } = c; set(setCellFull(p[0], p[1], { ...o, s: v, fld: { t: f, v } }), p); }); };
+  const addField = (cat?: 'object') => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: seenEnv(env)(t), host: d, cell: true, cat, own: edit, bad: stale }, (f, v) => { const { num, mt, blk, ...o } = c; const r = renewed(fldOf(c), f, v); set(setCellFull(p[0], p[1], { ...o, s: v, fld: r.fld, ...(mt && mt.v === c.s && r.raw !== undefined && { mt: { t: r.raw, v } }) }), p); }); };
   function format() {
     const L = lookOf(t, at[0], at[1]), c = t.cells[at[0]][at[1]];
     const hi = el('input', { value: n4(L.h), className: 'num', title: tr('Chiều cao chữ'), ariaLabel: tr('Chiều cao chữ'), onchange: () => { const v = read(hi.value); if (v > 0) set(each(c => ({ ...c, h: v }))); else hi.value = n4(L.h); } });
@@ -150,10 +156,10 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
     menu(tr('Cột'), [['left', tr('Chèn cột bên trái')], ['right', tr('Chèn cột bên phải')], ['del', tr('Xóa cột')]], v => { const [a, b] = range(), n = b[1] - a[1] + 1; if (v === 'del') set(size(t, false, a[1], -n), a); else if (t.cols.length + n <= MAX.c) set(size(t, false, v === 'left' ? a[1] : b[1] + 1, n), v === 'left' ? a : [a[0], b[1] + 1]); }),
     menu(tr('Gộp ô'), [['all', tr('Gộp tất cả')], ['row', tr('Gộp theo hàng')], ['col', tr('Gộp theo cột')], ['un', tr('Bỏ gộp')]], mergeBy), menu(tr('Đường viền'), [['all', tr('Mọi đường')], ['out', tr('Viền ngoài')], ['in', tr('Đường trong')], ['none', tr('Không kẻ')]], border),
     menu(tr('Công thức'), [['Sum', tr('Tổng')], ['Average', tr('Trung bình')], ['Count', tr('Đếm')], ['cell', tr('Ô...')], ['eq', tr('Biểu thức')], ['obj', tr('Diện tích, chiều dài đối tượng...')]], formulaBy), btn(tr('Lấy ô trên bản vẽ...'), () => { begin(''); onDrawing(); }, tr('Bấm một ô của bảng này hoặc bảng khác để chèn địa chỉ vào công thức')), btn(tr('Trường...'), () => addField()));
-  const d = el('dialog', { className: 'table' }, el('h2', {}, was ? tr('Sửa bảng') : tr('Bảng')),
+  const d = el('dialog', { className: 'table' }, el('h2', {}, was ? tr('Sửa bảng') + (edit !== undefined && names.name(edit) ? ` (${names.name(edit)})` : '') : tr('Bảng')),
     el('div', { className: 'table-top' }, el('label', {}, tr('Kiểu bảng'), pickStyle), el('button', { type: 'button', onclick: () => tableStyleDialog(h, () => { const s = stylesIn(doc).find(s => s.name === t.style.name); listStyles(); if (s) set({ ...t, style: s }); }) }, tr('Sửa kiểu...')),
       ...(was ? [] : [btn(tr('Bảng trống'), () => { const s = doc.tabStyles.find(s => s.name === doc.tabStyle) ?? doc.tabStyles[0]; set(blank(s, 5, 4, 25 * k), [0, 0]); listStyles(); })])),
-    tools, tools2, asks, el('div', { className: 'grid' }, grid), el('p', { className: 'hint' }, tr('Kéo chuột hoặc Shift+bấm để chọn nhiều ô. Gõ = để viết công thức, ví dụ =Sum(C3:C5)*2, rồi bấm ô khác để chèn địa chỉ. Alt+Enter xuống dòng. Dán được vùng ô chép từ Excel.')), msg,
+    tools, tools2, asks, el('div', { className: 'grid' }, grid), notes, el('p', { className: 'hint' }, tr('Kéo chuột hoặc Shift+bấm để chọn nhiều ô. Gõ = để viết công thức, ví dụ =Sum(C3:C5)*2, rồi bấm ô khác để chèn địa chỉ. Table2!D5 là ô D5 của bảng khác; d{=A1}x8 là công thức xen giữa chữ. Alt+Enter xuống dòng. Dán được vùng ô chép từ Excel.')), msg,
     el('form', { method: 'dialog' }, el('button', { value: '' }, tr('Hủy')), el('button', { type: 'button', className: 'main', onclick: () => { flush(); d.close(); run(t, edit, ops); } }, was ? tr('Cập nhật') : tr('Chọn vị trí...'))));
   let skip = false;
   d.oncancel = e => { if (mode || skip) { e.preventDefault(); if (mode) finish(null); } };

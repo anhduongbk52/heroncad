@@ -28,7 +28,46 @@ export function joinTiles(ts: readonly Tile[], a: number, b: number): Tile[] | n
   if (a === b || Math.abs(wide(r) * tall(r) - wide(p) * tall(p) - wide(q) * tall(q)) > EPS) return null;
   return ts.flatMap((t, i) => (i === a ? [recut(t, r)] : i === b ? [] : [t]));
 }
-export const oneTile = (c: Cam): Tile => ({ r: WHOLE, c: c.c, h: c.h, k: c.k });
+/** Ô nhỏ nhất khi chia hay kéo đường ranh, theo phần của vùng vẽ. */
+export const MIN_TILE = 0.06;
+/** Đường ranh kéo được. up: đường đứng, at là x và from..to theo y; ngược lại là đường ngang. a: các ô bên trái (dưới), b: các ô bên phải (trên). */
+export interface Seam { up: boolean; at: number; from: number; to: number; a: number[]; b: number[] }
+const side = (r: Box, up: boolean) => (up ? { lo: r.x0, hi: r.x1, from: r.y0, to: r.y1 } : { lo: r.y0, hi: r.y1, from: r.x0, to: r.x1 });
+/** Mọi đường ranh giữa các ô. Các đoạn thẳng hàng và nối tiếp nhau là một đường: kéo thì cả hàng ô cùng đổi. */
+export function seams(ts: readonly Tile[]): Seam[] {
+  const out: Seam[] = [];
+  for (const up of [true, false]) {
+    const s = ts.map(t => side(t.r, up));
+    for (const [i, q] of s.entries()) {
+      if (q.hi > 1 - EPS || out.some(o => o.up === up && o.a.includes(i))) continue;
+      const m: Seam = { up, at: q.hi, from: q.from, to: q.to, a: [i], b: [] };
+      for (let more = true; more; ) {
+        more = false;
+        for (const [j, p] of s.entries()) {
+          const l = Math.abs(p.hi - m.at) < EPS ? m.a : Math.abs(p.lo - m.at) < EPS ? m.b : null;
+          if (!l || l.includes(j) || p.from > m.to + EPS || p.to < m.from - EPS) continue;
+          l.push(j); m.from = Math.min(m.from, p.from); m.to = Math.max(m.to, p.to); more = true;
+        }
+      }
+      out.push(m);
+    }
+  }
+  return out;
+}
+/** Chỗ gần v nhất mà đường ranh tới được, không ô nào nhỏ quá mức. Ô vốn đã nhỏ hơn mức đó thì không bị ép nhỏ thêm. */
+export function seamTo(ts: readonly Tile[], m: Seam, v: number): number {
+  const a = m.a.map(i => side(ts[i].r, m.up)), b = m.b.map(i => side(ts[i].r, m.up));
+  const lo = Math.max(...a.map(q => q.lo + Math.min(MIN_TILE, m.at - q.lo))), hi = Math.min(...b.map(q => q.hi - Math.min(MIN_TILE, q.hi - m.at)));
+  return Math.max(lo, Math.min(hi, v));
+}
+/** Chỗ nhìn của t khi ô đổi cỡ thành r mà hình không to nhỏ đi. */
+export const stretch = (t: Tile, r: Box): Tile => ({ ...t, r, h: (t.h * tall(r)) / tall(t.r), k: (t.k * wide(r) * tall(t.r)) / (wide(t.r) * tall(r)) });
+/** Dời đường ranh m tới v. */
+export function moveSeam(ts: readonly Tile[], m: Seam, v: number): Tile[] {
+  const at = seamTo(ts, m, v);
+  return ts.map((t, i) => (m.a.includes(i) ? stretch(t, m.up ? { ...t.r, x1: at } : { ...t.r, y1: at }) : m.b.includes(i) ? stretch(t, m.up ? { ...t.r, x0: at } : { ...t.r, y0: at }) : t));
+}
+export const oneTile =(c: Cam): Tile => ({ r: WHOLE, c: c.c, h: c.h, k: c.k });
 /** Ô chưa biết nhìn vào đâu, hoặc nhìn vào chỗ không có hình, thì cho xem cả bản vẽ. */
 export function aimed(ts: readonly Tile[], b: Box | null, blank = false): Tile[] {
   const all: Cam = b ? { c: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), h: Math.max(b.y1 - b.y0, b.x1 - b.x0, 1e-6) * 1.1, k: 1 } : { c: pt(105, 74), h: 165, k: 1 };

@@ -2,7 +2,7 @@
 import { Color, Entity, InsertS, TextS } from './entities';
 import type { BlockDef } from './blocks';
 import type { TextStyle } from './style';
-import { Fld, HASH, FldEnv, around, codesIn, fldOf, fmtNum, mapRefs, pieces, refsIn, seenOf, split, valueOf, wraps } from './field';
+import { Fld, HASH, FldEnv, around, codesIn, fldOf, fmtNum, fromAcad, mapRefs, pieces, refsIn, seenOf, split, toAcad, valueOf, wraps } from './field';
 import { Al9, Cell, Edge, RowStyle, Side, Tab, TabStyle, covers, heights, isTab, mapFld, seenEnv, stdStyle } from './table';
 import { nearestAci } from './color';
 
@@ -61,7 +61,7 @@ export class Extras {
     };
     const got = code(h, 0);
     if (got === null) return undefined;
-    const t = got.s, vals = got.l.some(x => x.length) && codesIn(t).length === got.l.length ? { of: v, l: got.l } : undefined;
+    const t = fromAcad(got.s), vals = got.l.some(x => x.length) && codesIn(t).length === got.l.length ? { of: v, l: got.l } : undefined;
     const m = keep ? around(t) : [];
     return { t: mt ? pieces(t).map(p => (p.code ? `%<${p.s}>%` : this.k.plain(p.s))).join('') : t, v, ...(vals && { vals }), ...(m.some(s => /[\\{}]/.test(s.replace(/\\[\\{}P]/g, ''))) && { m }) };
   }
@@ -176,7 +176,7 @@ export class TabOut {
     const tail = (code: string, k: number, shown?: string): (number | string)[] => {
       const old = kept?.l[k]; if (old?.length && kept!.of === fl.v) return old;
       const sub = old?.includes('ACFD_FIELD_VALUE') ? old.slice(old.indexOf(93), old.indexOf('ACFD_FIELD_VALUE') - 1) : [93, 0];
-      const v = valueOf(code, env, shown), fmt = split(code)?.fmt ?? '';
+      const v = valueOf(fromAcad(code), env, shown), fmt = split(code)?.fmt ?? '';
       if (!v || v.s.length > 250) return old?.length ? old : [91, 63, 92, 0, 94, 1, 95, 2, 96, 0, 300, '', ...sub, 7, 'ACFD_FIELD_VALUE', 93, 3, 90, 0, 94, 0, 300, fmt, 302, '', 304, 'ACVALUE_END', 301, '', 98, 0];
       const bad = HASH.test(v.s), expr = split(code)?.ev === 'AcExpr', int = (bad && expr) || (v.int && Math.abs(v.n!) < 2 ** 31);
       return [91, 63, 92, 0, 94, bad ? 43 : 59, 95, bad ? 1 : 2, 96, bad ? 3 : 0, 300, '', ...sub, 7, 'ACFD_FIELD_VALUE', 93, bad ? 1 : 4, ...(int ? [90, 1, 91, bad ? 0 : v.n!] : v.n !== undefined ? [90, 2, 140, f(v.n)] : [90, 4, 1, bad ? '' : v.s]), 94, 0, 300, fmt, 302, bad ? '' : v.s, 304, 'ACVALUE_END', 301, v.s, 98, v.s.length];
@@ -198,12 +198,16 @@ export class TabOut {
       });
       return h;
     };
-    return put(fl.t, '_text', owner);
+    return put(toAcad(fl.t), '_text', owner);
   }
+  /** Trường của ô đã ghi cùng chữ trong hình bảng, theo khối của bảng. */
+  private drawn = new Map<string, Map<Cell, string>>();
+  /** Trường của chữ trong hình bảng, ô c dùng chung. rec: khối của bảng. */
+  attachCell(c: Cell, owner: string, rec: string, tab: Tab): string | undefined { return this.attach(c, owner, true, tab, h => { let m = this.drawn.get(rec); if (!m) this.drawn.set(rec, (m = new Map())); m.set(c, h); }); }
   /** Từ điển mở rộng mang trường của một đối tượng chữ. */
-  attach(e: { s: string; fld?: Fld } | undefined, owner: string, mt = false): string | undefined {
+  attach(e: { s: string; fld?: Fld } | undefined, owner: string, mt = false, tab?: Tab, got?: (h: string) => void): string | undefined {
     const fl = e && fldOf(e); if (!fl) return undefined;
-    const { w, H } = this.o, a = H(), b = H(), h = this.field(fl, b, true, mt); if (!h) return undefined;
+    const { w, H } = this.o, a = H(), b = H(), h = this.field(fl, b, true, mt, tab); if (!h) return undefined; got?.(h);
     this.objs.push(() => w(0, 'DICTIONARY', 5, a, 330, owner, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'ACAD_FIELD', 360, b, 0, 'DICTIONARY', 5, b, 102, '{ACAD_REACTORS', 330, a, 102, '}', 330, a, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'TEXT', 360, h));
     return a;
   }
@@ -219,7 +223,7 @@ export class TabOut {
       let fl = one(c.al, 1) | (c.bg === undefined ? 0 : c.bg === null ? 2 : 6) | one(c.color, 8) | one(c.st, 16) | one(c.h, 32);
       for (const [s, e] of bd) fl |= (e.color === undefined ? 0 : 0x40 << si(s)) | (e.lw === undefined ? 0 : 0x400 << si(s)) | (0x4000 << si(s));
       w(171, blk ? 2 : 1, 172, bd.reduce((n, [s]) => n | (1 << si(s)), 0), 173, hid ? 1 : 0, 174, blk?.auto ? 1 : 0, 175, hid ? 1 : c.span?.[1] ?? 1, 176, hid ? 1 : c.span?.[0] ?? 1, 91, fl, 178, 0, 145, f(c.rot ?? 0));
-      const fd = !blk && fldOf(c) ? this.field(c.fld!, own, false, true, t) : undefined;
+      const fd = !blk && fldOf(c) ? this.drawn.get(rec)?.get(c) ?? this.field(c.fld!, own, false, true, t) : undefined;
       if (fd) w(344, fd);
       if (blk) {
         w(340, this.o.recOf(blk.def)!, 144, f(blk.k)); const tags = blk.def.ents.filter((e): e is Entity & TextS & { tag: string } => e.type === 'text' && !!e.tag).map(e => [this.o.attOf(blk.def, e.tag), blk.vals?.[e.tag] ?? e.s] as const).filter(x => x[0]);

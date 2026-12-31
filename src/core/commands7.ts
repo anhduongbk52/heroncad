@@ -172,7 +172,7 @@ export const isVp = (e?: Entity): e is Vp => e?.type === 'viewport';
 export const LAYOUTS = (V: string): Command[] => [
   { name: 'LAYOUT', aliases: ['LO'], label: tr('Layout', 'lệnh'), group: V, run: cLayout },
   { name: 'MVIEW', aliases: ['MV'], label: tr('Tạo khung nhìn'), group: V, run: cMview },
-  { name: 'VPORTS', aliases: ['-VPORTS', 'VIEWPORTS'], label: tr('Chia ô màn hình'), group: V, run: h => (h.doc.layout ? cMview(h) : cVports(h)) },
+  { name: '-VPORTS', aliases: [], label: tr('Chia ô màn hình (dòng lệnh)'), group: V, run: h => (h.doc.layout ? cMview(h) : cVports(h)) },
   { name: 'VPSCALE', aliases: ['VPS'], label: tr('Tỷ lệ khung nhìn'), group: V, run: cVpscale },
   { name: 'VPLAYER', aliases: ['VPL'], label: tr('Layer trong khung nhìn'), group: V, run: cVplayer },
   { name: 'MSPACE', aliases: ['MS'], label: tr('Vào mô hình'), group: V, run: cMspace },

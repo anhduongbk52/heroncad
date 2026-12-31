@@ -5,11 +5,12 @@ import { Color, DimS, Entity, InsertS, LINE_GAP, Shape, TextS, bbox, metrics, li
 import { TextStyle } from './style';
 import { layout, most, runsOf } from './mtext';
 import { BlockDef, insertMat, makeAtts } from './blocks';
-import { Fld, FldEnv, BAD, CellVal, Res, fmtOf, refText, evalTpl, exactOf, fldOf, mapRefs, formula, hasCode, num, rawFld, refsIn, shiftRefs, toFormula } from './field';
+import { Fld, FldEnv, BAD, CellVal, Res, fmtOf, refText, evalTpl, exactOf, fldOf, mapRefs, hasCode, num, rawFld, refsIn, shiftRefs, toFormula } from './field';
 import { mkHatch } from './hatch';
 import { apply, invert } from './ops';
 import { G, askPt, isPt, askDist } from './ask';
 import type { Doc } from './doc';
+import { Easy, Names, renew, renewed } from './easy';
 import type { Runner } from './runner';
 
 export type Al = 0 | 1 | 2;
@@ -119,6 +120,16 @@ export function tabDef(t: Tab): BlockDef {
 }
 export const tabIns = (t: Tab, p: Pt, rot = 0): InsertS => ({ type: 'insert', def: tabDef(t), p, sx: 1, sy: 1, rot });
 export const isTab = (e: Shape | undefined): e is InsertS & { def: BlockDef & { tab: Tab } } => e?.type === 'insert' && !!e.def.tab;
+/** Chữ trong hình bảng ứng với ô có trường, theo số thứ tự trong ents. Chỉ nhận khi trong ô có đúng một chữ và chữ đó khớp với ô. */
+export function cellTexts(d: BlockDef & { tab: Tab }): Map<number, Cell> {
+  const t = d.tab, out = new Map<number, Cell>(), has = t.cells.map(r => r.map(c => !c.blk && !!c.s.trim() && !!fldOf(c))); if (!has.some(r => r.some(x => x))) return out;
+  const R = d.asis ? t.rows : heights(t), up = t.up ?? t.style.up, cov = covers(t), xs = [0], ys = [0], bare = (s: string) => s.replace(/\s+/g, ''), at = (v: number[], x: number) => { let a = 0, b = v.length - 1; if (x < -1e-6 || x > v[b] + 1e-6) return -1; while (b - a > 1) { const m = (a + b) >> 1; if (v[m] <= x) a = m; else b = m; } return a; };
+  t.cols.forEach((w, j) => xs.push(xs[j] + w)); R.forEach((h, i) => ys.push(ys[i] + h));
+  const found = new Map<string, number[]>();
+  d.ents.forEach((e, k) => { if (e.type !== 'text') return; const i = at(ys, (e.p.y - d.base.y) * (up ? 1 : -1)), j = at(xs, e.p.x - d.base.x); if (i < 0 || j < 0) return; const key = (cov.get(`${i},${j}`) ?? [i, j]).join(), l = found.get(key); if (l) l.push(k); else found.set(key, [k]); });
+  has.forEach((r, i) => r.forEach((x, j) => { const l = x && !cov.has(`${i},${j}`) ? found.get(`${i},${j}`) : undefined, c = t.cells[i][j]; if (l?.length === 1 && bare((d.ents[l[0]] as Entity & TextS).s) === bare(c.s)) out.set(l[0], c); }));
+  return out;
+}
 /** Co giãn mọi kích thước của bảng. */
 export function scaleTab(t: Tab, k: number): Tab {
   if (Math.abs(k - 1) < 1e-12) return t;
@@ -383,11 +394,18 @@ export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number, ops: 
   const one = tabIns(t, pt(0, 0)), p = yield* askPt(t.up ?? t.style.up ? tr('Góc dưới bên trái của bảng') : tr('Góc trên bên trái của bảng'), { preview: q => [{ ...one, p: q }] });
   if (isPt(p)) d.add({ ...one, p });
 }
-/** Chữ mới cho ô, giữ định dạng viết ở đầu ô; bắt đầu bằng = là công thức. */
-export function typed(c: Cell, s: string): Cell {
-  if (s === (c.fld && fldOf(c) ? toFormula(c.fld.t) ?? c.s : c.s)) return c;
+/** Tên các bảng theo thứ tự trong bản vẽ: Table1, Table2... own: bảng đang sửa. */
+export function tabNames(d: Doc, own?: number): Names { const l = d.every().filter(e => isTab(e)).map(e => e.id), at = new Map(l.map((id, i) => [id, `Table${i + 1}`])); return { name: id => at.get(id), id: n => l[n - 1], own }; }
+/** Trường của ô viết cho người đọc, cùng bộ đọc ngược lại. */
+export function easyOf(c: Cell, names?: Names): { s: string; z: Easy } {
+  const f = fldOf(c), z = new Easy(names), s = f ? z.show(f.t) : c.s; if (s !== null) return { s, z };
+  const o = new Easy(names); o.fmt = fmtOf(f!.t); return { s: toFormula(f!.t) ?? c.s, z: o };
+}
+/** Chữ mới cho ô, giữ định dạng viết ở đầu ô; bắt đầu bằng = là công thức, {=...} là công thức xen giữa chữ (ô chưa có trường thì chỉ nhận khi biết names, tức là do người dùng gõ). */
+export function typed(c: Cell, s: string, names?: Names): Cell {
+  const was = easyOf(c, names); if (s === was.s) return c;
   const { fld, num: _, mt, blk, ...o } = c, keep = blk && !s.trim() ? { blk } : {};
-  if (/^\s*=\s*\S/.test(s)) { const t = formula(s, c.fld && fldOf(c) ? fmtOf(c.fld.t) : undefined); return { ...o, s: BAD, fld: { t, v: BAD } }; }
+  const t = was.z.read(s, !!names); if (t !== null) { const r = renew(fldOf(c), t), v = r.fld.v; return { ...o, s: v, fld: r.fld, ...(mt && mt.v === c.s && r.raw !== undefined && { mt: { t: r.raw, v } }) }; }
   const p = mt && mt.v === c.s ? /^\{?((?:\\[fFHCWQTAcp][^;\\]*;|\\[LOKlok])+)/.exec(mt.t)?.[1] : undefined;
   return { ...o, ...keep, s, ...(p && s && { mt: { t: `{${p}${s.replace(/[\\{}]/g, '\\$&').replace(/\n/g, '\\P')}}`, v: s } }) };
 }
@@ -407,7 +425,8 @@ export function blank(style: TabStyle, cols: number, rows: number, w: number): T
 /** Đặt chữ có trường: chọn điểm, chiều cao như lệnh FIELD của AutoCAD; edit: thay chữ đang có. */
 export function* fieldCmd(h: Runner, t: string, s: string, edit?: number): G<void> {
   const d = h.doc, fld = hasCode(t) ? { t, v: s } : undefined, old = edit === undefined ? undefined : d.get(edit);
-  if (old?.type === 'text') { const { fld: _, ...o } = old; d.replace(old.id, { ...o, s, ...(fld && { fld }) }); return; }
+  if (old?.type === 'text') { const { fld: _, ...o } = old, r = fld && renewed(fldOf(old), t, s); d.replace(old.id, { ...o, s, ...(r && { fld: r.fld }), ...(old.rich && old.rich.s === old.s && r?.raw !== undefined && { rich: { ...old.rich, raw: r.raw, s } }) }); return; }
+  if (old?.type === 'dim') { const { fld: _, code, text, ...o } = old, r = fld && renewed(fldOf(dimTxt(old)), t, s); d.replace(old.id, { ...o, ...(s.trim() && s.trim() !== '<>' && { text: s, ...(r && { fld: r.fld }), ...(code && code.s === text && r?.raw !== undefined && { code: { raw: r.raw, s } }) }) }); return; }
   for (;;) {
     const one = (p: Pt): Shape => ({ type: 'text', p, h: h.mem.textH, rot: 0, s, ha: 0, va: 0, ...(fld && { fld }) });
     const p = yield* askPt(tr`Điểm đặt chữ (cao ${h.mem.textH})`, { opts: { H: tr('Chiều cao') }, preview: q => [one(q)] });

@@ -30,7 +30,7 @@ import { TextEditor, editText } from './textedit';
 import { dimStyleDialog, styleBar, textStyleDialog, fontFamilies } from './styles';
 import { tableDialog, tableStyleDialog } from './table';
 import { fieldDialog } from './field';
-import { fieldCmd, updateFields } from '../core/table';
+import { dimTxt, fieldCmd, updateFields } from '../core/table';
 import { HOST, fldOf } from '../core/field';
 import { tolDialog } from './tol';
 import { filterDialog } from './qselect';
@@ -49,9 +49,10 @@ import { baseOf, dirOf, isAbs, isDxf, relPath, stem } from '../core/refs';
 import { attachDialog, refManager } from './xref';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
 import { DESK, SHEET, View, canvasTheme } from './view';
-import { Tile, WHOLE, aimed } from '../core/tiles';
+import { type Seam, Tile, WHOLE, aimed, moveSeam, seamTo, seams } from '../core/tiles';
 import { tileDoc } from '../core/vports';
 import { layoutBar, pageSetup } from './layout';
+import { vportsDialog } from './vports';
 import { enterVp, isVp } from '../core/commands7';
 import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
 import { inBox } from '../core/geom';
@@ -165,7 +166,7 @@ function arrange() {
   if (ts || (laid.ts && laid.doc === d && !h.doc.tab)) aim = true;
   const others = ts ? ts.map((_, j) => j).filter(j => j !== i) : []; while (ghosts.length > others.length) ghosts.pop()!.box.remove(); while (ghosts.length < others.length) ghosts.push(newGhost());
   others.forEach((j, n) => { const g = ghosts[n], b = px(ts![j].r); g.i = j; g.v.resize(b.w, b.h, false); size(g.box, b, [g.bc.canvas, g.mc.canvas]); });
-  laid = { doc: d, ts, i, w: W, h: H }; shot = null; moving = false; baseDirty = true; staleGhosts();
+  placeSeams(ts ?? []); laid = { doc: d, ts, i, w: W, h: H }; shot = null; moving = false; baseDirty = true; staleGhosts();
 }
 /** Đưa khung vẽ tới chỗ nhìn mà bản vẽ ghi cho ô đang làm việc. */
 function aimView() {
@@ -184,6 +185,38 @@ function newGhost(): Ghost {
   box.addEventListener('wheel', e => { e.preventDefault(); const ts = tilesNow(); if (!ts) return; const a = box.getBoundingClientRect(); aimGhost(g, ts); g.v.zoom(pt(e.clientX - a.left, e.clientY - a.top), wheelBy(e)); ts[g.i] = { ...ts[g.i], ...g.v.cam }; g.base = g.mark = true; draw(); }, { passive: false });
   stage.insertBefore(box, pane); return g;
 }
+// ---------- Đường ranh giữa các ô ----------
+/** Các thanh kéo nằm trên đường ranh; chỗ hai đường gặp nhau kéo được cả hai. */
+let bars: HTMLElement[] = [], seamDrag: (() => void) | null = null;
+function placeSeams(ts: Tile[]) {
+  seamDrag?.(); for (const b of bars) b.remove(); bars = [];
+  const all = seams(ts), v = all.filter(m => m.up), w = all.filter(m => !m.up), e = 1e-4;
+  const add = (cls: string, x: number, y: number, dx: number, dy: number, ms: Seam[]) => { const b = el('div', { className: `seam ${cls}`, title: tr('Kéo để đổi cỡ ô'), style: `left:${x * 100}%;bottom:${y * 100}%;${dx ? `width:${dx * 100}%;` : ''}${dy ? `height:${dy * 100}%;` : ''}` }); b.addEventListener('pointerdown', p => dragSeam(p, ms)); b.addEventListener('mousedown', p => { p.preventDefault(); input.focus(); }); b.addEventListener('contextmenu', p => p.preventDefault()); bars.push(b); };
+  for (const m of v) add('up', m.at, m.from, 0, m.to - m.from, [m]);
+  for (const m of w) add('flat', m.from, m.at, m.to - m.from, 0, [m]);
+  for (const a of v) for (const b of w) if (a.at > b.from - e && a.at < b.to + e && b.at > a.from - e && b.at < a.to + e) add('both', a.at, b.at, 0, 0, [a, b]);
+  pane.after(...bars);
+}
+/** Trong lúc kéo chỉ có vạch chạy theo chuột, thả ra mới đổi cỡ ô: bản vẽ nặng không phải vẽ lại từng bước. Esc để bỏ. */
+function dragSeam(e: PointerEvent, ms: Seam[]) {
+  e.preventDefault(); if (e.button !== 0 || seamDrag) return;
+  const bar = e.currentTarget as HTMLElement, ts = tilesNow(), p0 = pt(e.clientX, e.clientY); if (!ts) return;
+  const lines = ms.map(m => el('div', { className: `seam-line ${m.up ? 'up' : 'flat'}`, style: m.up ? `left:${m.at * 100}%;bottom:${m.from * 100}%;height:${(m.to - m.from) * 100}%` : `bottom:${m.at * 100}%;left:${m.from * 100}%;width:${(m.to - m.from) * 100}%` }));
+  const want = (q: PointerEvent) => ms.map(m => seamTo(ts, m, m.at + (m.up ? (q.clientX - p0.x) / stage.clientWidth : (p0.y - q.clientY) / stage.clientHeight)));
+  const esc = (k: KeyboardEvent) => { if (k.key === 'Escape') { k.preventDefault(); k.stopPropagation(); stop(); } };
+  const stop = () => { seamDrag = null; bar.onpointermove = bar.onpointerup = bar.onpointercancel = null; window.removeEventListener('keydown', esc, true); for (const l of lines) l.remove(); };
+  seamDrag = stop; closeMenus(); bar.setPointerCapture(e.pointerId); window.addEventListener('keydown', esc, true); stage.append(...lines);
+  bar.onpointermove = q => want(q).forEach((v, n) => { lines[n].style[ms[n].up ? 'left' : 'bottom'] = `${v * 100}%`; });
+  bar.onpointercancel = stop;
+  bar.onpointerup = q => {
+    const to = want(q); stop(); if (tilesNow() !== ts || to.every((v, n) => Math.abs(v - ms[n].at) < 1e-6)) return;
+    keepCam(); tileDoc(h).tiles = ms.reduce((l, m, n) => moveSeam(l, m, to[n]), ts); retile();
+  };
+}
+/** Hiện cách chia vừa đổi. */
+function retile() { arrange(); aimView(); track(); draw(true); drawAgain(); }
+/** Có lúc trình duyệt bỏ sót các lớp vừa đổi cỡ, vẽ lại một lượt là hiện. */
+let resized = 0; const drawAgain = () => { clearTimeout(resized); if (ghosts.length) resized = window.setTimeout(() => draw(true), 250); };
 const wheelBy = (e: WheelEvent) => Math.exp((cfg.wheelFlip ? 1 : -1) * e.deltaY * (e.deltaMode ? 0.05 : 0.0016) * (cfg.wheel / 60));
 function aimGhost(g: Ghost, ts: Tile[]) { g.v.theme = view.theme; g.v.shade = view.shade; if (ts[g.i].h > 0) g.v.look(ts[g.i]); }
 /** Làm việc ở ô khác. Lệnh đang chạy vẫn tiếp tục, điểm đã chỉ vẫn còn. */
@@ -493,7 +526,7 @@ over.addEventListener('dblclick', e => {
   else if (x.type === 'hatch') go('HATCHEDIT');
   else if (x.type === 'insert' && x.def.xref) go('XREF');
   else if (x.type === 'insert' && !x.att?.length) go('BEDIT');
-  else if (x.type === 'text' && fldOf(x)) go('FIELD');
+  else if ((x.type === 'text' && fldOf(x)) || (x.type === 'dim' && fldOf(dimTxt(x)))) go('FIELD');
   else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
 });
 over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) extents(); });
@@ -612,6 +645,8 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Tab' && ms.length) { e.preventDefault(); input.value = ms[pick].name; suggest(); return; }
   if (e.key.length === 1 || e.key === 'Backspace') input.focus();
 });
+// Đóng hộp thoại thì gõ lệnh tiếp được ngay. Chromium trả tiêu điểm về dòng lệnh nhưng con trỏ có khi kẹt ở ô nhập vừa bị gỡ: phím tới nơi mà chữ không vào, phải bỏ tiêu điểm rồi đặt lại.
+document.addEventListener('close', () => { if (writer || document.querySelector('dialog[open]') || document.activeElement?.closest('#chat')) return; input.blur(); input.focus(); }, true);
 window.addEventListener('keyup', e => { if (e.key === 'Shift') { shift = false; track(); draw(); } });
 
 // ---------- File ----------
@@ -1169,7 +1204,7 @@ h.register([
   act('STYLE', tr('Kiểu chữ...'), '', () => { if (!busy()) textStyleDialog(h, () => { refresh(); draw(true); }); }, ['ST', 'DDSTYLE'], tr('Vẽ')),
   act('DIMSTYLE', tr('Kiểu kích thước...'), '', () => { if (!busy()) dimStyleDialog(h, () => { refresh(); draw(true); }); }, ['D', 'DST', 'DDIM', 'DIMSTY'], tr('Kích thước')),
   act('TABLESTYLE', tr('Kiểu bảng...'), '', () => tableStyleDialog(h), ['TS'], tr('Vẽ')),
-  act('FIELD', tr('Trường...'), '', () => { const e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, id = e?.type === 'text' && fldOf(e) ? e.id : undefined; fieldDialog(h, id ? { t: (e as { fld: { t: string } }).fld.t } : {}, (t, v) => { h.sel.clear(); h.exec(h.find('FIELD')!, fieldCmd(h, t, v, id)); refresh(); }); }, [], tr('Vẽ')),
+  act('FIELD', tr('Trường...'), '', () => { const e = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, f = e?.type === 'text' ? fldOf(e) : e?.type === 'dim' ? fldOf(dimTxt(e)) : undefined, id = f && e!.id; fieldDialog(h, f ? { t: f.t } : {}, (t, v) => { h.sel.clear(); h.exec(h.find('FIELD')!, fieldCmd(h, t, v, id)); refresh(); }); }, [], tr('Vẽ')),
   act('TOLERANCE', tr('Dung sai hình học...'), '', () => tolDialog(h, (t, id) => { h.sel.clear(); h.exec(h.find('TOLERANCE')!, tolCmd(h, t, id)); refresh(); }), ['TOL'], tr('Kích thước')),
   act('QSELECT', tr('Lọc chọn...'), '', () => filterDialog(h, f => { h.sel = f; h.log(tr`Đang chọn ${f.size} đối tượng.`); refresh(); }), ['FI', 'FILTER'], tr('Công cụ')),
   { name: 'BEDIT', label: tr('Sửa khối'), aliases: ['BE'], group: tr('Vẽ'), run: function* (r) {
@@ -1226,6 +1261,7 @@ h.register([
     if (!Number.isInteger(a.num) || a.num < 0 || a.num > 32767) { r.log(tr('OSMODE là số nguyên từ 0 đến 32767.'), true); return; }
     set.osnap = !(a.num & 16384); saveOsnap({ on: set.osnap, modes: fromOsmode(a.num) }); status();
   } },
+  act('VPORTS', tr('Chia ô màn hình...'), '', () => { if (h.doc.layout) h.start('MVIEW'); else vportsDialog(h, stage.clientWidth / Math.max(1, stage.clientHeight), () => { refresh(); draw(true); drawAgain(); }, () => input.focus()); }, ['VIEWPORTS'], tr('Xem')),
   act('REPORTBUG', tr('Báo lỗi...'), '', () => { void reportDialog(() => input.focus()); }, ['BUGREPORT'], tr('Xem')),
   act('OPTIONS', tr('Cấu hình...'), '', () => openOptions(), ['OP', 'PREFERENCES', 'CONFIG'], tr('Xem')),
   ...VARS.map(([name, k, label]): Command => ({ name, label, aliases: [], group: tr('Biến'), run: function* (r) {
@@ -1412,11 +1448,11 @@ startMcp({
     refresh(); return to;
   },
 });
-let first = true, resized = 0;
+let first = true;
 new ResizeObserver(() => {
   if (!stage.clientWidth || !stage.clientHeight) return;
   laid.w = 0; arrange(); if (first) { first = false; extents(); } else aimView();
-  paint(); clearTimeout(resized); if (ghosts.length) resized = window.setTimeout(() => draw(true), 250); // có lúc trình duyệt bỏ sót các lớp vừa đổi cỡ, vẽ lại một lượt là hiện
+  paint(); drawAgain();
 }).observe(stage);
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
