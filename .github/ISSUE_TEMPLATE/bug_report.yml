@@ -1,0 +1,20 @@
+name: Bug report
+description: Something in HeronCAD does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This page is public. Do not include private information, and only attach a drawing if you are allowed to share it with everyone.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What were you doing, what happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Error details
+      description: In HeronCAD, type REPORTBUG and use "Copy text". Without an error, give the HeronCAD and Windows versions.
+      render: text

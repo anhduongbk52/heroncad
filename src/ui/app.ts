@@ -1,3 +1,4 @@
+import { afterCrash, caught, ran, reportDialog, setBuiltin, watchErrors } from './report';
 import { fontLine, fontManager, fontsFor, lostFonts, onFonts, swapped } from './fonts';
 import { lackProps } from '../core/dwgprops';
 import { propsDialog } from './dwgprops';
@@ -439,7 +440,7 @@ h.view = { extents, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.po
 
 // ---------- Dòng lệnh ----------
 const log = (s: string, err = false, cls = err ? 'err' : '') => { const l = $('log'); l.append(el('div', { className: cls }, s)); while (l.childElementCount > 300) l.firstElementChild!.remove(); l.scrollTop = l.scrollHeight; };
-h.log = log;
+h.log = log; h.onError = e => caught('command', e); h.onRun = ran; watchErrors();
 const past: string[] = []; let pastAt = 0, pick = 0;
 function matches(): Command[] {
   const w = input.value.trim().toUpperCase();
@@ -711,7 +712,7 @@ async function recover(f?: Picked) {
     log(tr`Đã cứu ${f.name}: ${r.doc.every().length} đối tượng.`); if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`); tellRefs(refs); tellImages(lost);
     const n = tellAudit(h, true), list = (t: string, m: Record<string, number>) => (Object.keys(m).length ? [`${t}\n${count(m)}`] : []); r.doc.markUnsaved(); refresh(); draw(true); await wait(null);
     await ask(tr`Kết quả cứu ${f.name}`, [r.clean && !n && !by ? tr('File không có lỗi nào.') : tr`Giữ được ${r.doc.every().length} đối tượng.`, ...list(tr('Phần hỏng đã bỏ hoặc dựng lại:'), r.lost), ...list(tr('Bỏ qua:'), r.skipped), ...list(tr('Chuyển đổi:'), r.converted), ...(by ? [tr`DWG được đọc nhờ ${by}; chỗ nào nó tự vá thì nó không báo lại, hãy so với bản cũ nếu có.`] : []), ...(n ? [tr`AUDIT đã sửa ${n} lỗi, xem chi tiết ở dòng lệnh.`] : []), tr('File gốc không bị thay đổi. Hãy lưu bản này thành file mới.')].join('\n\n'), [['ok', tr('Đã hiểu')]]);
-  } catch (e) { log(tr`Không cứu được ${f.name}: ${errText(e)}`, true); if (f.dwg) log(tr('DWG hỏng nặng thì ODA File Converter không đọc được. Hãy thử bản .bak cạnh file, hoặc bản DXF nếu có.')); } finally { wait(null); }
+  } catch (e) { caught('recover', e); log(tr`Không cứu được ${f.name}: ${errText(e)}`, true); if (f.dwg) log(tr('DWG hỏng nặng thì ODA File Converter không đọc được. Hãy thử bản .bak cạnh file, hoặc bản DXF nếu có.')); } finally { wait(null); }
   input.focus();
 }
 const openFonts = () => { h.cancel(true); void fontManager(h.doc, hostOf(h.doc), fontFamilies, () => input.focus(), log); };
@@ -732,7 +733,7 @@ async function open() {
     const same = f.path && tabs.find(t => [t.file.src, t.file.target?.path].some(p => p?.toLowerCase() === f.path!.toLowerCase()));
     if (same) { showTab(same); log(tr`${f.name} đang mở sẵn.`); continue; }
     try { const n = await openFile(f); if (n) notes.push(list.length > 1 ? `${f.name}\n${n}` : n); }
-    catch (e) { log(tr`Không mở được ${f.name}: ${errText(e)}`, true); wait(null); if (!f.dwg && (await ask(tr`Không mở được ${f.name}`, tr`${errText(e)}\n\nThử cứu phần còn đọc được? File gốc không bị thay đổi.`, [['', tr('Để sau')], ['yes', tr('Cứu file')]])) === 'yes') await recover(f); }
+    catch (e) { caught('open', e); log(tr`Không mở được ${f.name}: ${errText(e)}`, true); wait(null); if (!f.dwg && (await ask(tr`Không mở được ${f.name}`, tr`${errText(e)}\n\nThử cứu phần còn đọc được? File gốc không bị thay đổi.`, [['', tr('Để sau')], ['yes', tr('Cứu file')]])) === 'yes') await recover(f); }
   }
   if (notes.length) {
     const title = onlyFonts ? (fontGap && propGap ? tr('Thiếu phông chữ và thuộc tính') : propGap ? tr('Thiếu thuộc tính bản vẽ') : tr('Thiếu phông chữ')) : tr('Một số nội dung không giữ nguyên'), body = [...notes, ...(file.target || onlyFonts ? [] : [tr('Khi lưu, bạn sẽ được hỏi nơi lưu mới để bản gốc không bị ghi đè.')])].join('\n\n');
@@ -777,7 +778,7 @@ async function relaunch() {
 async function reopen() {
   let l: string[] = [];
   try { l = JSON.parse(sessionStorage.getItem(REOPEN) ?? '[]'); sessionStorage.removeItem(REOPEN); } catch { /* không có gì để mở lại */ }
-  if (hasDesktop) for (const p of l) { const name = p.split(/[\\/]/).at(-1)!; try { await openFile({ name, path: p, dwg: isDwg(name), read: () => readPath(p) }); } catch (e) { log(tr`Không mở được ${name}: ${errText(e)}`, true); } }
+  if (hasDesktop) for (const p of l) { const name = p.split(/[\\/]/).at(-1)!; try { await openFile({ name, path: p, dwg: isDwg(name), read: () => readPath(p) }); } catch (e) { caught('open', e); log(tr`Không mở được ${name}: ${errText(e)}`, true); } }
 }
 const samePath = (a: string, b: string) => { const k = (s: string) => s.replace(/\//g, '\\').toLowerCase(); return k(a) === k(b); };
 /** Ghi một bản vẽ ra DXF hoặc DWG, hiện thông báo chờ khi phải đổi định dạng. */
@@ -800,7 +801,7 @@ async function save(as = false): Promise<boolean> {
     doc.markSaved(); autoClean(tab); tab.file = { name: r.name, target: r, ...(orig && !samePath(r.path ?? '', orig.path) && { orig }) }; if (tab === cur) file = tab.file;
     log(tr`Đã lưu ${r.name}${r.by ? tr` (DWG ${cfg.dwgVer}, nhờ ${r.by})` : ''}.`); refresh();
     return true;
-  } catch (e) { log(tr`Không lưu được file: ${errText(e)}`, true); return false; }
+  } catch (e) { caught('save', e); log(tr`Không lưu được file: ${errText(e)}`, true); return false; }
 }
 // ---------- Tự lưu ----------
 function autoClean({ id, auto }: Tab) { auto.at = Date.now(); auto.ver = -1; if (auto.has) { auto.has = false; autosave?.autoClear(id).catch(() => {}); } }
@@ -814,7 +815,7 @@ async function autoStep(t: Tab, force = false) {
     if (t.host?.ref) { d = main.fork(); t.host.ref.save(d, true); }
     else if (t.host) { d = main.fork(); saveBlock(d, t.doc, t.host.name, true); } // kèm phần khối đang sửa dở
     const text = writeDxf(d); a.has = true; await autosave.autoWrite({ tab: t.id, name: t.file.name, text, path: hostOf(main) || undefined });
-  } catch (e) { h.log(tr`Không tự lưu được ${t.file.name}: ${errText(e)}`, true); }
+  } catch (e) { caught('autosave', e); h.log(tr`Không tự lưu được ${t.file.name}: ${errText(e)}`, true); }
 }
 setInterval(async () => { stash(); for (const t of [...tabs]) await autoStep(t); }, 10000);
 async function rescue() {
@@ -831,7 +832,7 @@ async function rescue() {
       load(d, { name: r.name.replace(/( \((?:khôi phục|recovered)\))?(\.\w+)$/i, tr(' (khôi phục)$2')) });
       stash(); const t = cur; await autoStep(t, true); if (t.auto.has) await autosave!.autoDrop(r.id);
       log(tr`Đã khôi phục ${r.name}. Hãy lưu lại.`); refresh();
-    } catch (e) { log(tr`Không đọc được bản tự lưu: ${errText(e)}`, true); }
+    } catch (e) { caught('recover', e); log(tr`Không đọc được bản tự lưu: ${errText(e)}`, true); }
   }
 }
 async function wblock() {
@@ -933,7 +934,7 @@ function blockBar() {
 }
 function storeBlock(): boolean {
   h.cancel(true);
-  let why: string | null; try { why = host!.ref ? host!.ref.save() : saveBlock(host!.doc, h.doc, host!.name); } catch (e) { why = errText(e); console.error(e); }
+  let why: string | null; try { why = host!.ref ? host!.ref.save() : saveBlock(host!.doc, h.doc, host!.name); } catch (e) { why = errText(e); console.error(e); caught('block', e); }
   if (why) { h.log(why, true); return false; }
   h.doc.markSaved(); h.log(tr`Đã cập nhật khối "${host!.name}".`); if (h.doc.groups.length) h.log(tr`${h.doc.groups.length} nhóm (GROUP) tạo trong lúc sửa không giữ được trong khối; các đối tượng vẫn còn.`); refresh();
   return true;
@@ -1008,7 +1009,7 @@ async function runScr(s: Scr) {
         await r.go(); do await nap(20); while (document.querySelector('dialog[open]')); last = performance.now();
       } else if (r.at === 'again' || performance.now() - last > 60) { show(); await nap(0); last = performance.now(); }
     }
-  } catch (e) { why = errText(e); console.error(e); }
+  } catch (e) { why = errText(e); console.error(e); caught('block', e); }
   finally {
     if (!why && h.active) h.log(tr`Hết file lệnh khi lệnh ${h.active.cmd.name} còn đang hỏi, nên lệnh được kết thúc.`);
     s.finish(); running = false; scrBar.hidden = true; h.onChange = refresh; h.lastCmd = 'SCRIPT';
@@ -1155,6 +1156,7 @@ h.register([
     if (!Number.isInteger(a.num) || a.num < 0 || a.num > 32767) { r.log(tr('OSMODE là số nguyên từ 0 đến 32767.'), true); return; }
     set.osnap = !(a.num & 16384); saveOsnap({ on: set.osnap, modes: fromOsmode(a.num) }); status();
   } },
+  act('REPORTBUG', tr('Báo lỗi...'), '', () => { void reportDialog(() => input.focus()); }, ['BUGREPORT'], tr('Xem')),
   act('OPTIONS', tr('Cấu hình...'), '', () => openOptions(), ['OP', 'PREFERENCES', 'CONFIG'], tr('Xem')),
   ...VARS.map(([name, k, label]): Command => ({ name, label, aliases: [], group: tr('Biến'), run: function* (r) {
     const a = yield { kind: 'value', msg: `${label} (${name})`, num: true, def: String(Number(cfg[k])) };
@@ -1227,7 +1229,7 @@ async function launch(c: UserCmd, a: Args) {
   } catch (e) { log(`${c.name}: ${errText(e)}`, true); }
   finally { wait(null); waiting.classList.remove('soft'); h.prune(); refresh(); draw(true); input.focus(); }
 }
-const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
+setBuiltin(h.commands.keys()); const user = new UserCmds(h, launch, l => rb.user(l.map(c => c.name)));
 chat = new Chat($('chat'), () => ({ drawing: file.name, selected: host ? [] : [...h.sel] }), () => input.focus(), () => { prefs.chat = false; ui(); input.focus(); });
 $('top').append(el('div', { id: 'bar' }, rb.quick, rb.list, rb.min, el('span', { id: 'filename' }), el('button', { id: 'ai-btn', type: 'button', title: `${tr('Trợ lý AI')} (Ctrl+Shift+A)`, onclick: () => go(h.find('AICHAT')!) }, 'AI')), rb.body, docBar);
 $('rail').append(...([['layers', tr('Layer', 'tab')], ['inspector', tr('Thuộc tính')], ['blocks', tr('Khối', 'tab')], ['library', tr('Thư viện')], ['chat', tr('Trợ lý AI')]] as const).map(([p, l]) => {
@@ -1352,6 +1354,6 @@ new ResizeObserver(() => {
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
 for (const [id, l] of [['tools', tr('Công cụ vẽ')], ['split-v', tr('Đổi bề rộng bảng')], ['split-h', tr('Đổi chiều cao bảng layer')]]) $(id).ariaLabel = l;
-ui(); status(); refresh(); input.focus(); if (paneOn('library')) void library.show(); void scanCad(); reopen().then(rescue);
+ui(); status(); refresh(); input.focus(); if (paneOn('library')) void library.show(); void scanCad(); reopen().then(rescue).then(afterCrash);
 log(tr('Gõ lệnh như trong AutoCAD (L, C, REC, TR, O...). Enter hoặc chuột phải để kết thúc, Esc để hủy.'));
 if (import.meta.env.DEV) Object.assign(window, { heroncad: { h, view, load, readDxf, writeDxf, bbox, unit } });

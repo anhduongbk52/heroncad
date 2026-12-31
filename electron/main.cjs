@@ -1,5 +1,5 @@
 const { moveIn, tr, setLang } = require('./lang.cjs');
-const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session } = require('electron');
+const { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, Menu, session, shell } = require('electron');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const path = require('node:path');
@@ -8,6 +8,40 @@ const { spawn } = require('node:child_process');
 const { countEntities } = require('./dxfcount.cjs');
 
 moveIn(app.getPath('userData')); // trước khi Electron mở bộ nhớ của trang
+
+// ---------- Log lỗi trên máy (errlog.cjs lọc trước khi ghi) ----------
+const { version: VERSION } = require('../package.json'), errlog = require('./errlog.cjs'), log = errlog.makeLog({
+  dir: path.join(app.getPath('userData'), 'logs'), version: VERSION, electron: process.versions.electron,
+  load() {
+    const words = new Set(), files = new Set(), own = path.join(__dirname, '..', 'dist', 'assets');
+    for (const [d, r] of [[__dirname, /\.cjs$/], [own, /\.js$/]]) try { for (const f of fsSync.readdirSync(d).filter(n => r.test(n))) { files.add(f); errlog.wordsOf(fsSync.readFileSync(path.join(d, f), 'utf8'), words); } } catch { /* chưa dựng giao diện */ }
+    return { words, files, templates: Object.entries(require('./en.json')).flatMap(([k, v]) => [[k, v], [v, v]]) };
+  },
+});
+process.on('uncaughtExceptionMonitor', error => log.add({ kind: 'main', error, sync: true })); // chỉ ghi lại, Electron vẫn xử lý như cũ
+process.on('unhandledRejection', error => { console.error(error); log.add({ kind: 'main', error }); });
+app.on('child-process-gone', (_, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) log.add({ kind: 'process', extra: d }); });
+app.on('will-quit', () => { void log.flush(); });
+/** Lỗi trong một yêu cầu của trang: ghi ở đây, nơi còn ngăn xếp thật; trang chỉ nhận được câu báo. */
+const failed = new Map(), handle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (ch, fn) => handle(ch, async (...a) => { failed.delete(ch); try { return await fn(...a); } catch (error) { if (error?.expected) throw error; const kind = { read: 'open', 'ref-read': 'open', save: 'save', 'auto-write': 'autosave' }[ch] ?? 'main', r = log.add({ kind, error }); if (r) failed.set(ch, r); throw error; } });
+ipcMain.on('err-init', (_, a) => log.init(a?.templates, a?.commands));
+ipcMain.handle('err-add', (_, a) => { const ch = /^Error invoking remote method '([\w-]+)'/.exec(String(a?.error?.message ?? ''))?.[1]; return ch ? failed.get(ch) ?? null : log.add({ kind: a?.kind, error: a?.error, cmds: a?.cmds, n: a?.n }); });
+ipcMain.handle('err-report', () => ({ text: log.report(), count: log.count(), version: VERSION, crash: crashed.splice(0).length > 0 }));
+ipcMain.handle('err-clear', () => log.clear());
+ipcMain.handle('err-folder', async () => { await log.flush(); await fs.mkdir(log.dir, { recursive: true }); await shell.openPath(log.dir); });
+ipcMain.handle('err-copy', (_, s) => clipboard.writeText(String(s).slice(0, 100000)));
+const ISSUES = 'https://github.com/anhduongbk52/heroncad/issues/new?';
+/** Chỉ mở đúng trang báo lỗi của HeronCAD trong trình duyệt. Windows chỉ nhận địa chỉ tới 2081 ký tự. */
+ipcMain.handle('err-issue', async (_, u) => { if (typeof u !== 'string' || !u.startsWith(ISSUES) || u.length > 2081) return false; await shell.openExternal(u); return true; });
+const crashed = [];
+/** Trang bị tắt đột ngột: giữ bản tự lưu của nó cho lần nạp lại, vì thẻ mới sẽ đánh số từ đầu. */
+function onCrash(win, wc, d) {
+  if (win.isDestroyed() || ['clean-exit', 'killed'].includes(d.reason)) return;
+  log.add({ kind: 'crash', extra: d, sync: true }); crashed.push(1);
+  try { for (const n of fsSync.readdirSync(autoDir())) if (n.startsWith(`${process.pid}-${wc}-`) && isAuto(n)) fsSync.renameSync(path.join(autoDir(), n), path.join(autoDir(), `0-${Date.now()}-${n.split('-')[2]}`)); } catch { /* chưa có bản tự lưu */ }
+  if (dialog.showMessageBoxSync(win, { type: 'error', buttons: [tr('Đóng cửa sổ'), tr('Nạp lại')], defaultId: 1, cancelId: 0, noLink: true, message: tr('Cửa sổ HeronCAD đã dừng đột ngột.'), detail: tr('Nạp lại để khôi phục bản tự lưu gần nhất và xem nội dung báo lỗi.') }) === 1) win.webContents.reload(); else win.destroy();
+}
 
 const filters = () => [{ name: tr('Bản vẽ DXF'), extensions: ['dxf'] }];
 // Chỉ ghi vào file người dùng đã chọn qua hộp thoại trong phiên này.
@@ -57,7 +91,7 @@ async function readWhole(f) { const b = await fs.readFile(f).catch(() => null); 
 /** Đổi trong một thư mục tạm. Đã cài ODA thì không bao giờ gọi AutoCAD: máy có thể còn file AutoCAD mà không còn quyền dùng. Trả về nội dung file, null nếu không đạt. */
 async function convert(what, prepare, viaAcad, viaOda) {
   const c = await converters();
-  if (!c.acad && !c.oda) throw new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc dùng DXF.`);
+  if (!c.acad && !c.oda) throw Object.assign(new Error(tr`Máy chưa có chương trình ${what} DWG. Hãy cài ODA File Converter (miễn phí, opendesign.com) hoặc dùng DXF.`), { expected: true });
   const dir = await fs.mkdtemp(path.join(app.getPath('temp'), 'heroncad-dwg-')), why = [];
   try {
     await fs.mkdir(path.join(dir, 'in')); await fs.mkdir(path.join(dir, 'out')); await prepare(path.join(dir, 'in'));
@@ -65,7 +99,7 @@ async function convert(what, prepare, viaAcad, viaOda) {
       const data = await run(tool, dir);
       if (data) return { data, by: tool.name };
       why.push(tr`${tool.name} không ${what} được file`);
-    } catch (e) { why.push(`${tool.name}: ${e.message}`); }
+    } catch (e) { why.push(`${tool.name}: ${e.message}`); log.add({ kind: 'dwg', error: e }); }
     throw new Error(tr`Không ${what} được DWG (${why.join('; ')}).`);
   } finally { fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {}); }
 }
@@ -145,7 +179,7 @@ ipcMain.handle('auto-find', async (_, skip) => {
   const all = [];
   for (const id of (await fs.readdir(autoDir()).catch(() => [])).filter(n => isAuto(n) && !skip.includes(n))) {
     const pid = parseInt(id, 10);
-    if (pid === process.pid || (alive(pid) && Date.now() - (await fs.stat(path.join(autoDir(), id))).mtimeMs < 864e5)) continue; // phiên khác còn mở
+    if (pid && (pid === process.pid || (alive(pid) && Date.now() - (await fs.stat(path.join(autoDir(), id))).mtimeMs < 864e5))) continue; // phiên khác còn mở
     try { all.push({ id, ...JSON.parse(await fs.readFile(path.join(autoDir(), id), 'utf8')) }); } catch { /* file hỏng */ }
   }
   const r = all.sort((a, b) => b.time - a.time)[0] ?? null; if (r?.path) picked.add(r.path); // file người dùng đã mở ở lần chạy trước, để nạp lại xref và ảnh
@@ -209,6 +243,7 @@ function openWindow() {
     if (k === 1) ev.preventDefault();
     if (k === 0) win.webContents.send('save-all'); // giao diện lưu xong sẽ tự đóng cửa sổ
   });
+  win.webContents.on('render-process-gone', (_, d) => onCrash(win, wc, d)); win.on('unresponsive', () => log.add({ kind: 'hang' }));
   win.webContents.once('did-finish-load', () => { drawWins.unshift(win); });
   win.on('focus', () => { if (drawWins.includes(win)) drawWins = [win, ...drawWins.filter(w => w !== win)]; });
   win.on('closed', () => { drawWins = drawWins.filter(w => w !== win); });

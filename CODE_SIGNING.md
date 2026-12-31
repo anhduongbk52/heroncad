@@ -21,11 +21,15 @@ The [installer workflow](.github/workflows/installer.yml) builds the installer o
 
 This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
 
-HeronCAD has no account, telemetry, advertising, crash reporting or automatic updates. Drawings stay on your computer unless you use one of these:
+HeronCAD has no account, telemetry, advertising, automatic crash reporting or automatic updates. Drawings stay on your computer unless you use one of these:
 
 - **AI panel** (closed until you open it). It runs [Claude Code](https://claude.com/claude-code), which you install and sign in to yourself. Your messages, the drawing's file name, what is selected and the drawing data the AI reads, including pictures of the drawing, are sent to Anthropic or to the provider you set up in Claude Code. If you leave the panel open, HeronCAD also asks Claude Code whether you are signed in each time it starts. Claude Code may send usage data of its own. See [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy) and [Claude Code data usage](https://code.claude.com/docs/en/data-usage). To stop, close the panel; without Claude Code installed it does nothing.
 - **Other AI assistants** that you connect through MCP. They receive the drawing data they read, under the privacy policy of the assistant you chose.
 - **Files on a network share**. Opening or saving there uses your network. HeronCAD asks before it follows a reference in a drawing to a share you have not opened yourself.
+
+**Error log.** When something fails, HeronCAD writes an entry to `%APPDATA%\heroncad\logs\errors.jsonl` on your computer: the time, the HeronCAD, Electron and Windows versions, the type of error, where in the program it happened, and the names of the last few built-in commands. It does not record drawing content, what you typed, file names, paths, layer or block names, your user name or the computer name: text that is not part of HeronCAD itself is removed before the entry is written. A name that is identical to a word in HeronCAD's own code, such as a layer called "name", can still appear in an error message. The log holds at most 100 entries and drops the oldest.
+
+The log leaves your computer only if you send it. "Report a problem" (`REPORTBUG`) shows everything first and lets you edit it, then either copies it or opens a GitHub page in your browser with the text filled in. Opening that page passes the text to GitHub; it becomes public only when you submit it there. Drawings are never attached. To delete the log, use "Clear log" in the same window or delete the `logs` folder.
 
 Like other programs based on Chromium, HeronCAD may look for proxy settings on your local network when Windows is set to detect them automatically. No drawing or personal data is involved.
 
@@ -33,7 +37,7 @@ Versions 0.1.0 and 0.1.1 can also download a spelling dictionary from Google on 
 
 ## Uninstall
 
-Windows Settings → Apps → HeronCAD → Uninstall. Your settings and autosaved drawings are kept in `%APPDATA%\heroncad`; delete that folder to remove them too.
+Windows Settings → Apps → HeronCAD → Uninstall. Your settings, autosaved drawings and the error log are kept in `%APPDATA%\heroncad`; delete that folder to remove them too.
 
 ## Report a problem
 
@@ -49,12 +53,16 @@ Open an [issue](https://github.com/anhduongbk52/heroncad/issues) if a file that 
 
 **Cách tạo bộ cài.** GitHub tự dựng bộ cài từ mã nguồn trong kho này bằng [installer workflow](.github/workflows/installer.yml). Chỉ file dựng theo cách này mới được gửi đi ký. Bản 0.1.0 và 0.1.1 được đóng gói trên máy của người phát triển.
 
-**Quyền riêng tư.** Chương trình không gửi thông tin nào tới hệ thống khác, trừ khi người dùng, người cài đặt hoặc người vận hành yêu cầu. HeronCAD không có tài khoản, không thu thập số liệu sử dụng, không quảng cáo, không báo lỗi về máy chủ, không tự cập nhật. Bản vẽ chỉ rời máy khi bạn dùng:
+**Quyền riêng tư.** Chương trình không gửi thông tin nào tới hệ thống khác, trừ khi người dùng, người cài đặt hoặc người vận hành yêu cầu. HeronCAD không có tài khoản, không thu thập số liệu sử dụng, không quảng cáo, không tự báo lỗi về máy chủ, không tự cập nhật. Bản vẽ chỉ rời máy khi bạn dùng:
 
 - **Khung AI** (đóng cho tới khi bạn mở). Khung này chạy [Claude Code](https://claude.com/claude-code) do bạn tự cài và tự đăng nhập. Tin nhắn, tên file bản vẽ, phần đang chọn và dữ liệu bản vẽ mà AI đọc, kể cả ảnh chụp bản vẽ, được gửi tới Anthropic hoặc nhà cung cấp bạn đã đặt trong Claude Code. Nếu để khung mở, mỗi lần khởi động HeronCAD cũng hỏi Claude Code xem bạn đã đăng nhập chưa. Claude Code có thể gửi số liệu sử dụng của riêng nó. Xem [chính sách quyền riêng tư của Anthropic](https://www.anthropic.com/legal/privacy) và [cách Claude Code dùng dữ liệu](https://code.claude.com/docs/en/data-usage). Muốn ngừng thì đóng khung; chưa cài Claude Code thì khung không làm gì.
 - **Trợ lý AI khác** mà bạn nối qua MCP: trợ lý nhận dữ liệu bản vẽ mà nó đọc, theo chính sách của bên đó.
 - **File trên ổ mạng**: mở, lưu ở đó thì dùng mạng của bạn. HeronCAD hỏi trước khi theo tham chiếu trong bản vẽ tới ổ mạng bạn chưa tự mở.
 
+**Log lỗi.** Khi có lỗi, HeronCAD ghi một mục vào `%APPDATA%\heroncad\logs\errors.jsonl` trên máy bạn: thời gian, phiên bản HeronCAD, Electron và Windows, loại lỗi, vị trí lỗi trong chương trình và tên vài lệnh có sẵn vừa chạy. Log không ghi nội dung bản vẽ, chữ bạn gõ, tên file, đường dẫn, tên layer hay khối, tên người dùng hay tên máy: chữ nào không thuộc chính HeronCAD đều bị bỏ trước khi ghi. Tên trùng hẳn với một từ trong mã của HeronCAD, ví dụ layer tên "name", vẫn có thể hiện trong câu báo lỗi. Log giữ nhiều nhất 100 mục và tự bỏ mục cũ.
+
+Log chỉ rời máy khi bạn tự gửi. "Báo lỗi" (`REPORTBUG`) hiện toàn bộ nội dung trước và cho sửa, rồi chép vào bộ nhớ tạm hoặc mở trang GitHub trong trình duyệt với nội dung điền sẵn. Mở trang đó là đã chuyển nội dung tới GitHub; nội dung chỉ thành công khai khi bạn bấm gửi ở đó. Bản vẽ không bao giờ được đính kèm. Muốn xóa log thì bấm "Xóa log" trong cửa sổ đó, hoặc xóa thư mục `logs`.
+
 Như các chương trình dựa trên Chromium, HeronCAD có thể dò cấu hình proxy trong mạng nội bộ khi Windows đặt chế độ tự dò; không có dữ liệu bản vẽ hay cá nhân nào trong đó. Riêng bản 0.1.0 và 0.1.1 có thể tải từ điển chính tả từ Google trên máy dùng ngôn ngữ mà Windows không kiểm chính tả được, như tiếng Việt; không gửi dữ liệu bản vẽ. Các bản sau không còn việc này.
 
-**Gỡ cài đặt.** Settings → Apps → HeronCAD → Uninstall. Thiết lập và bản tự lưu được giữ trong `%APPDATA%\heroncad`; xóa thư mục đó nếu muốn bỏ hết.
+**Gỡ cài đặt.** Settings → Apps → HeronCAD → Uninstall. Thiết lập, bản tự lưu và log lỗi được giữ trong `%APPDATA%\heroncad`; xóa thư mục đó nếu muốn bỏ hết.

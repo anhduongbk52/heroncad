@@ -152,5 +152,9 @@
   "Thoát": "Exit",
   "Đang sửa khối {0}. Vẫn thoát?": "Block {0} is being edited. Exit anyway?",
   "Khối chưa có thay đổi nào.": "The block has no changes.",
-  "Đang sửa khối {0}. ": "Block {0} is being edited. "
+  "Đang sửa khối {0}. ": "Block {0} is being edited. ",
+  "Đóng cửa sổ": "Close window",
+  "Nạp lại": "Reload",
+  "Cửa sổ HeronCAD đã dừng đột ngột.": "The HeronCAD window stopped unexpectedly.",
+  "Nạp lại để khôi phục bản tự lưu gần nhất và xem nội dung báo lỗi.": "Reload to recover the latest autosave and see the error report."
 }

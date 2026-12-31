@@ -1,0 +1,20 @@
+name: Báo lỗi (tiếng Việt)
+description: HeronCAD chạy không đúng
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Trang này ai cũng xem được. Đừng ghi thông tin riêng, và chỉ đính kèm bản vẽ nếu bạn được phép chia sẻ công khai.
+  - type: textarea
+    id: what
+    attributes:
+      label: Chuyện gì đã xảy ra?
+      description: Bạn đang làm gì, điều gì xảy ra, bạn mong đợi điều gì?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Thông tin lỗi
+      description: Trong HeronCAD gõ REPORTBUG rồi bấm "Chép nội dung". Nếu không có lỗi trong log, hãy ghi phiên bản HeronCAD và Windows.
+      render: text

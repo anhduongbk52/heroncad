@@ -81,6 +81,9 @@ export class Runner {
   /** Giá trị nhớ giữa các lần chạy lệnh. */
   mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
   log: (s: string, err?: boolean) => void = () => {};
+  /** Lệnh ném lỗi ngoài dự tính, và tên lệnh vừa gọi: cho log lỗi. */
+  onError: (e: unknown) => void = () => {};
+  onRun: (name: string) => void = () => {};
   onChange: () => void = () => {};
   constructor(public doc: Doc) {}
   /** Biến kích thước đang có hiệu lực: kiểu hiện hành cộng các giá trị đặt riêng. */
@@ -110,7 +113,7 @@ export class Runner {
     const c = this.find(word);
     if (!c) { this.log(tr`Không có lệnh "${word}".`, true); return; }
     this.cancel(true);
-    this.lastCmd = c.name;
+    this.lastCmd = c.name; this.onRun(c.name);
     if (c.act) { c.act(); this.onChange(); return; }
     this.exec(c, c.run!(this));
   }
@@ -143,7 +146,7 @@ export class Runner {
       if (r.done) this.finish(); else cur.req = r.value;
     } catch (e) {
       if (e instanceof OpError) this.log(e.message, true);
-      else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); this.doc.rollback(); }
+      else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); this.doc.rollback(); this.onError(e); }
       this.finish();
     }
     this.onChange();

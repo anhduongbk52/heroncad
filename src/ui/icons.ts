@@ -84,6 +84,7 @@ const ICONS: Record<string, string> = {
   LAYMCH: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M13 20h8M18 17l3 3-3 3'), LAYMRG: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M15 16l3 3 3-3M18 19v3'), LAYDEL: p('M12 4 21 9l-9 5-9-5z') + p('M3 13l9 5 9-5', 'dim') + p('M15 16l6 6M21 16l-6 6'),
   QDIM: p('M3 20v-9M9 20v-9M15 20v-9', 'dim') + p('M3 14h12') + p('M18 3l-3 6h4l-2 5'), DIMORDINATE: p('M4 20h16M4 20V8', 'dim') + p('M13 16v-5l3-2V4') + d(13, 18),
   CLOSE: p('M6 3h8l5 5v13H6zM14 3v5h5', 'dim') + p('M9.500 12.500l6 6M15.500 12.500l-6 6'),
+  REPORTBUG: p('M12 3l9.5 17h-19z') + p('M12 9v5M12 16.5v1'),
   OPTIONS: p('M4 7h9M17 7h3M4 17h3M11 17h9') + '<circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>' + p('M4 12h16', 'dim'),
   OSNAP: p('M9 9h6v6H9z') + p('M12 2v5M12 17v5M2 12h5M17 12h5', 'dim'),
   DONUT: '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="4"/>', REVCLOUD: p('M6 8a3 3 0 0 1 5-2 3.500 3.500 0 0 1 6 1 3 3 0 0 1 2 5 3 3 0 0 1-3 5 3.500 3.500 0 0 1-6 0 3 3 0 0 1-5-2 3.500 3.500 0 0 1 1-7z'),
