@@ -16,6 +16,12 @@ beforeAll(() => {
     { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: [{ type: 'text', text: 'sai' }] }] } }, 'x'.repeat(90000), ai({ type: 'text', text: 'Xong' }), user('[Request interrupted by user]'), { type: 'ai-title', aiTitle: 'Vẽ lỗ' }]);
   put(B, [{ type: 'queue-operation' }]); writeFileSync(join(d, 'la.jsonl'), JSON.stringify(user('không phải mã phiên'))); writeFileSync(join(root, 'bi-mat.jsonl'), JSON.stringify(user('bí mật')));
 });
+it('tin nhắn đầu có ảnh lớn vẫn hiện trong danh sách, tên file đính kèm đọc lại được', async () => {
+  const c = join(root, 'chat2'), d = H.dirOf(c); mkdirSync(d, { recursive: true });
+  const m = { parentUuid: null, isSidechain: false, type: 'user', message: { role: 'user', content: [{ type: 'text', text: '<heroncad_state>{"a":"\\"x"}</heroncad_state>' }, { type: 'text', text: 'Vẽ "theo" ảnh' }, { type: 'text', text: '<heroncad_file>{"name":"attached/a.png"}</heroncad_file>' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(300000) } }] } };
+  writeFileSync(join(d, A + '.jsonl'), JSON.stringify(m) + '\n' + JSON.stringify(ai({ type: 'text', text: 'Xong' })));
+  expect((await H.list(c)).map(x => x.title)).toEqual(['Vẽ "theo" ảnh']); expect(await H.load(c, A)).toEqual([{ k: 'me', s: 'Vẽ "theo" ảnh', files: ['attached/a.png'] }, { k: 'ai', s: 'Xong' }]);
+});
 afterAll(() => { if (old === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = old; rmSync(root, { recursive: true, force: true }); });
 
 it('liệt kê cuộc cũ, bỏ file lạ và file không có tin nhắn', async () => { expect((await H.list(cwd)).map(x => [x.id, x.title])).toEqual([[A, 'Vẽ lỗ']]); expect(await H.list(join(root, 'chua-co'))).toEqual([]); });

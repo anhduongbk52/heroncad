@@ -93,9 +93,13 @@ Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.v
 
 Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
 
-Khung này chạy [Claude Code](https://claude.com/claude-code) hoặc [Codex](https://developers.openai.com/codex) có sẵn trên máy bạn; chọn ở OP, trang AI. Dùng bên nào thì AI cũng chỉ có các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Với Codex, HeronCAD tắt công cụ chạy lệnh, sửa file, tìm web và các máy chủ MCP khác của bạn, chỉ riêng cho khung này, và không chạy bản Codex quá cũ chưa khóa được như vậy. Bạn tự đăng nhập bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic (Claude Code) hoặc OpenAI (Codex), hoặc nhà cung cấp bạn đã cấu hình ở đó. HeronCAD không trực thuộc và không được hai công ty này bảo trợ.
+Khung này chạy [Claude Code](https://claude.com/claude-code) hoặc [Codex](https://developers.openai.com/codex) có sẵn trên máy bạn; chọn ở OP, trang AI. Dùng bên nào thì AI cũng chỉ có các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file nào ngoài việc mở, lưu, xuất bản vẽ, đọc file bạn đính kèm và thư mục dự án bạn chọn. Với Codex, HeronCAD tắt công cụ chạy lệnh, sửa file, tìm web và các máy chủ MCP khác của bạn, chỉ riêng cho khung này, và không chạy bản Codex quá cũ chưa khóa được như vậy. Bạn tự đăng nhập bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ, file bạn đính kèm, dữ liệu bản vẽ và tài liệu dự án mà AI đọc được gửi tới Anthropic (Claude Code) hoặc OpenAI (Codex), hoặc nhà cung cấp bạn đã cấu hình ở đó. HeronCAD không trực thuộc và không được hai công ty này bảo trợ.
 
-Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và nói tiếp. Đó là bản ghi Claude Code hoặc Codex giữ trên máy bạn, mỗi bên một danh sách, HeronCAD không chép thêm bản nào. AI chỉ dùng được ổ mạng sau khi bạn đã tự mở một file ở đó.
+Nút **Đính kèm** đưa cho AI ảnh, PDF, Excel (`.xlsx`), TXT hoặc CSV, tối đa 10 file mỗi tin nhắn, mỗi file 30 MB. Kéo thả file vào khung hoặc Ctrl+V để dán ảnh chụp màn hình cũng được. Với PDF, AI nhận chữ và ảnh của bốn trang đầu, tự đọc tiếp các trang sau và phóng to được chỗ chữ nhỏ. Với Excel, AI đọc giá trị đã lưu, không đọc công thức. Bản vẽ DWG, DXF thì mở bằng OPEN, không đính kèm.
+
+Nút **Thư mục dự án** giúp AI hiểu dự án trong mọi cuộc chat. Chọn một thư mục, lần sau HeronCAD vẫn nhớ. Ghi quy ước (layer, kiểu chữ, vật liệu) vào file `HERONCAD.md` trong đó: nút **Sửa quy ước** tạo sẵn file, và AI làm theo mỗi khi vẽ. Các tài liệu khác trong thư mục và thư mục con được liệt kê cho AI, cần file nào nó đọc file đó. AI không đọc được tài liệu ngoài thư mục và không sửa gì trong đó, chỉ thêm được một dòng vào `HERONCAD.md` sau khi bạn đã xem đúng nguyên văn và đồng ý.
+
+Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và nói tiếp. Đó là bản ghi Claude Code hoặc Codex giữ trên máy bạn, mỗi bên một danh sách, HeronCAD không chép thêm bản nào. AI chỉ dùng được ổ mạng sau khi bạn đã tự mở một file hoặc chọn thư mục dự án ở đó. HeronCAD không giữ file đính kèm, nhưng phần đã gửi vẫn nằm trong các bản ghi đó.
 
 ## MCP: để trợ lý AI đọc và vẽ
 
@@ -184,4 +188,4 @@ Xem [CONTRIBUTING.vi.md](CONTRIBUTING.vi.md). Báo lỗi hoặc đề xuất ở
 
 ## Giấy phép
 
-[GPL-3.0](LICENSE) trở lên. Được dùng, sửa và phát hành lại; ai phát hành bản sửa đổi thì cũng phải công khai mã theo cùng giấy phép.
+[GPL-3.0](LICENSE) trở lên. PDF được đọc bằng [pdf.js](https://mozilla.github.io/pdf.js/) (Apache 2.0); giấy phép của nó, của font và bộ giải mã đi kèm nằm ở `resources\app.asar\dist\pdfjs`. Được dùng, sửa và phát hành lại; ai phát hành bản sửa đổi thì cũng phải công khai mã theo cùng giấy phép.

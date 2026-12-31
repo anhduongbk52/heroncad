@@ -4,8 +4,8 @@ const { ipcMain } = require('electron');
 const net = require('node:net'), path = require('node:path'), fs = require('node:fs/promises'), fsSync = require('node:fs');
 const { PIPE, TOOLS } = require('./mcp-tools.cjs');
 
-/** windows(): các cửa sổ bản vẽ, dùng gần nhất đứng đầu; picked, allowed: file được đọc, được ghi; pdf(html, file). */
-module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
+/** windows(): các cửa sổ bản vẽ, dùng gần nhất đứng đầu; picked, allowed: file được đọc, được ghi; pdf(html, file); panel: công cụ riêng của khung chat. */
+module.exports = function mcpHost({ windows, picked, allowed, pdf, panel }) {
   const waits = new Map(); let seq = 0, line = Promise.resolve();
   ipcMain.on('mcp-done', (e, { id, result, error }) => { const w = waits.get(id); if (w && w.from === e.sender.id) { waits.delete(id); w.res({ result, error }); } });
   const ask = (win, name, args) => new Promise(res => {
@@ -15,12 +15,12 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
     waits.set(id, { res: end, from: wc.id }); wc.once('destroyed', gone); wc.send('mcp', { id, name, args });
   });
   const shareOf = p => /^[\\/]{2}[^\\/]+[\\/][^\\/]+/.exec(p)?.[0].replace(/\//g, '\\').toLowerCase() ?? null;
-  const full = (f, exts) => {
+  const full = (f, exts, window) => {
     if (typeof f !== 'string' || !path.isAbsolute(f) || f.includes('\0')) throw new Error(tr('"path" phải là đường dẫn đầy đủ.'));
     if (/^[\\/]{2}[.?][\\/]/.test(f)) throw new Error(tr('Đường dẫn thiết bị không dùng được.'));
     const p = path.resolve(f);
     // Chỉ cần chạm vào \\máy-lạ\ là Windows gửi thông tin đăng nhập sang máy đó, nên AI chỉ dùng được ổ mạng người dùng đã tự mở
-    const sh = shareOf(p); if (sh && ![...picked, ...allowed].some(x => shareOf(x) === sh)) throw new Error(tr`AI chỉ mở, lưu file trên ổ mạng ${sh} sau khi bạn đã tự mở một file ở đó.`);
+    const sh = shareOf(p); if (sh && ![...picked, ...allowed, panel.folder(window)].some(x => x && shareOf(x) === sh)) throw new Error(tr`AI chỉ mở, lưu file trên ổ mạng ${sh} sau khi bạn đã tự mở một file ở đó.`);
     if (!exts.includes(path.extname(p).toLowerCase())) throw new Error(tr`File phải có đuôi ${exts.join(tr(' hoặc '))}.`);
     return p;
   };
@@ -33,6 +33,7 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
   async function go({ name, args, window }) {
     // Trợ lý trong khung chat làm việc với đúng cửa sổ chứa khung đó, kể cả khi người dùng đang ở cửa sổ khác
     const all = windows(), own = all.find(w => w.webContents.id === window), ws = own ? [own, ...all.filter(w => w !== own)] : all, a = args && typeof args === 'object' ? { ...args } : {};
+    if (own && Object.hasOwn(panel.tools, name)) return { result: { parts: await panel.tools[name](own, a) } };
     if (!TOOLS.some(t => t.name === name)) throw new Error(tr`Không có công cụ ${name}.`);
     if (!ws.length) throw new Error(tr('HeronCAD chưa có cửa sổ nào sẵn sàng.'));
     if (name === 'heroncad_drawings') {
@@ -46,7 +47,7 @@ module.exports = function mcpHost({ windows, picked, allowed, pdf }) {
       if (!win) throw new Error(tr`Không có bản vẽ "${a.drawing}". Xem heroncad_drawings.`);
       a.drawing = +m[2];
     }
-    if (name === 'heroncad_open') { a.path = full(a.path, ['.dxf', '.dwg']); if (!(await fs.stat(a.path).catch(() => null))?.isFile()) throw new Error(tr`Không có file ${a.path}.`); picked.add(a.path); }
+    if (name === 'heroncad_open') { a.path = full(a.path, ['.dxf', '.dwg'], own && window); if (!(await fs.stat(a.path).catch(() => null))?.isFile()) throw new Error(tr`Không có file ${a.path}.`); picked.add(a.path); }
     if (name === 'heroncad_save' && a.path !== undefined) { a.path = await fresh(a.path, ['.dxf', '.dwg']); allowed.add(a.path); }
     const to = name === 'heroncad_pdf' ? await fresh(a.path, ['.pdf']) : null;
     const call = ['heroncad_ask', 'heroncad_command_save'].includes(name) && !win.isFocused(); // nháy nút trên thanh tác vụ, không giành tiêu điểm

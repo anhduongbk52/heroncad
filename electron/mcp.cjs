@@ -2,7 +2,8 @@
 /** Cầu MCP: nhận JSON-RPC từ trợ lý AI qua stdin/stdout, chuyển vào HeronCAD đang mở qua đường ống nội bộ. */
 const { tr } = require('./lang.cjs');
 const net = require('node:net'), readline = require('node:readline');
-const { PIPE, TOOLS, INSTRUCTIONS } = require('./mcp-tools.cjs');
+const { PIPE, TOOLS: ALL, PANEL, INSTRUCTIONS } = require('./mcp-tools.cjs');
+const TOOLS = Number(process.env.HERONCAD_WINDOW) ? [...ALL, ...PANEL] : ALL;
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const send = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
 
@@ -30,6 +31,7 @@ async function handle(m) {
       try {
         const r = await call(name, m.params.arguments ?? {});
         if (r.error) return ok({ isError: true, content: [{ type: 'text', text: r.error }] });
+        if (Array.isArray(r.result?.parts)) return ok({ content: r.result.parts.map(p => (p.type === 'image' ? { type: 'image', data: p.data, mimeType: p.mime } : p)) });
         const { image, ...rest } = r.result ?? {};
         return ok({ content: [...(image ? [{ type: 'image', data: image, mimeType: 'image/png' }] : []), { type: 'text', text: JSON.stringify(Array.isArray(r.result) ? r.result : rest) }] });
       } catch (e) { return ok({ isError: true, content: [{ type: 'text', text: e.message }] }); }

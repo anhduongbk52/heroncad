@@ -59,7 +59,7 @@ module.exports = function claude({ cwd }) {
     });
     p.on('error', e => gone(e.message)); p.on('close', () => gone(err.trim().slice(-400)));
     return {
-      send: (text, state) => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: stateNote(state) }, { type: 'text', text }] } }) + '\n'),
+      send: (text, state, files = []) => p.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: stateNote(state) }, { type: 'text', text }, ...files.map(f => (f.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: f.mime, data: f.data } } : f))] } }) + '\n'),
       stop() {
         p.stdin.write(JSON.stringify({ type: 'control_request', request_id: `stop-${Date.now()}`, request: { subtype: 'interrupt' } }) + '\n');
         halt = setTimeout(() => { if (!over) p.kill(); }, 4000); // không chịu dừng thì tắt; lượt sau nối lại phiên cũ

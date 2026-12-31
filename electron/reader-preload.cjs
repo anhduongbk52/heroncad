@@ -1,0 +1,2 @@
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('reader', { asset: (kind, name) => ipcRenderer.invoke('reader-asset', kind, name), onJob: f => ipcRenderer.on('reader-job', async (_, { id, op, bytes, opt }) => { try { ipcRenderer.send('reader-done', { id, result: await f(op, bytes, opt) }); } catch (e) { ipcRenderer.send('reader-done', { id, error: `${e?.name ?? ''} ${e?.message ?? e}`.trim() || 'error' }); } }) });

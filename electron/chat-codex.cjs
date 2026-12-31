@@ -6,7 +6,7 @@
 const { tr } = require('./lang.cjs');
 const { spawn } = require('node:child_process');
 const path = require('node:path'), readline = require('node:readline');
-const { win, STATE, END, find, bridge, stateNote, system } = require('./chat-common.cjs');
+const { win, STATE, END, FILE, fileName, find, bridge, stateNote, system } = require('./chat-common.cjs');
 
 const ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i, MAX = 500;
 /** Bản cài bằng npm để codex.exe trong gói riêng theo loại máy. */
@@ -24,7 +24,7 @@ const input = i => (i.arguments && typeof i.arguments === 'object' ? i.arguments
 const odd = n => tr`Codex mở thêm máy chủ công cụ lạ "${n}" nên HeronCAD đã dừng lại.`;
 const why = e => String(e?.message || tr('Codex báo lỗi.')).slice(0, 600);
 /** Bỏ ghi chú trạng thái bản vẽ, chỉ để lại chữ người dùng đã gõ. */
-const typed = s => { const i = s.startsWith(STATE) ? s.indexOf(END) : -1; return (i < 0 ? (s.startsWith(STATE) ? '' : s) : s.slice(i + END.length)).trim(); };
+const typed = s => { const i = s.startsWith(STATE) ? s.indexOf(END) : -1; return (i < 0 ? (s.startsWith(STATE) ? '' : s) : s.slice(i + END.length)).split(FILE)[0].trim(); };
 
 /** exe: [chương trình, tham số đứng trước...]; để trống thì tự tìm trên máy. */
 module.exports = function codex({ cwd, version, browse, exe }) {
@@ -98,17 +98,17 @@ module.exports = function codex({ cwd, version, browse, exe }) {
     }
     hear.server = null;
     const interrupt = () => { if (turn) s.call('turn/interrupt', { threadId: id, turnId: turn }).catch(() => {}); };
-    async function send(text, state) {
+    async function send(text, state, files) {
       try {
         s = await connect(); if (over) return;
         if (!id) { const n = await thread(s, window, session); if (over) return void s.call('thread/unsubscribe', { threadId: n }).catch(() => {}); id = n; hear.server = s; live.set(id, hear); on({ t: 'session', id }); }
         if (halted) return finish({ t: 'end', error: null });
-        const r = await s.call('turn/start', { threadId: id, environments: [], approvalPolicy: 'never', input: [{ type: 'text', text: stateNote(state) }, { type: 'text', text }] });
+        const r = await s.call('turn/start', { threadId: id, environments: [], approvalPolicy: 'never', input: [{ type: 'text', text: stateNote(state) }, { type: 'text', text }, ...files.map(f => (f.type === 'image' ? { type: 'image', url: `data:${f.mime};base64,${f.data}` } : f))] });
         turn ??= r.turn.id; if (halted) interrupt();
       } catch (e) { fail(e); }
     }
     return {
-      send(text, state) { said = null; slow = false; void send(text, state); },
+      send(text, state, files = []) { said = null; slow = false; void send(text, state, files); },
       stop() { halted = true; interrupt(); halt = setTimeout(() => fail(new Error('')), 6000); },
       end() { if (over) return; over = true; drop(); clearTimeout(halt); if (id && !s.dead) { interrupt(); s.call('thread/unsubscribe', { threadId: id }).catch(() => {}); } },
     };
@@ -125,7 +125,7 @@ module.exports = function codex({ cwd, version, browse, exe }) {
     const out = [];
     for (const u of t.turns) {
       for (const i of u.items) {
-        if (i.type === 'userMessage') { const s = i.content.filter(c => c.type === 'text').map(c => typed(c.text)).filter(Boolean).join('\n'); if (s) out.push({ k: 'me', s }); }
+        if (i.type === 'userMessage') { const l = i.content.filter(c => c.type === 'text').map(c => c.text), s = l.map(typed).filter(Boolean).join('\n'), files = l.map(fileName).filter(Boolean); if (s) out.push({ k: 'me', s, ...(files.length && { files }) }); }
         else if (i.type === 'agentMessage' && i.text.trim()) out.push({ k: 'ai', s: i.text });
         else if (isTool(i)) out.push({ k: 'step', name: i.tool, input: input(i), done: i.status !== 'inProgress', error: failed(i) });
       }

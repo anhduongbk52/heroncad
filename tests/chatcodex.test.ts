@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, expect, it } from 'vitest';
 
 type Ev = { t: string; [k: string]: unknown };
-interface Talk { send(text: string, state: unknown): void; stop(): void; end(): void }
+interface Talk { send(text: string, state: unknown, files?: object[]): void; stop(): void; end(): void }
 interface Codex { status(): Promise<unknown>; login(): Promise<void>; list(): Promise<{ id: string; title: string }[]>; load(id: unknown): Promise<unknown>; talk(o: { window: number; session: string | null; on(e: Ev): void }): Talk; close(): Promise<void> }
 const make = createRequire(import.meta.url)('../electron/chat-codex.cjs') as (o: object) => Codex;
 const ID = '11111111-2222-4333-8444-555555555555', root = mkdtempSync(join(tmpdir(), 'heroncad-x-')), cwd = join(root, 'chat'), log = join(root, 'log'), fake = join(root, 'fake.cjs');
@@ -15,7 +15,7 @@ writeFileSync(fake, `const fs = require('fs'), [mode, log, cwd] = process.argv.s
 const tool = (id, x) => ({ type: 'mcpToolCall', id, server: 'heroncad', tool: 'heroncad_draw', arguments: { entities: [1] }, status: 'completed', result: { content: [] }, error: null, ...x }), bad = { status: 'failed', result: { content: [{ type: 'text', text: 'sai lớp' }] } };
 require('readline').createInterface({ input: process.stdin }).on('line', l => {
   fs.appendFileSync(log, l + '\\n'); const m = JSON.parse(l), ok = result => out({ id: m.id, result }); if (!m.method || m.id === undefined) return;
-  const th = { id: ID, cwd: mode === 'other' ? cwd + '-khac' : cwd, preview: '<heroncad_state>{}</heroncad_state>Vẽ lỗ', name: null, updatedAt: 5, environments: mode === 'old' ? undefined : mode === 'open' ? [{}] : [] };
+  const th = { id: ID, cwd: mode === 'other' ? cwd + '-khac' : cwd, preview: '<heroncad_state>{}</heroncad_state>Vẽ lỗ<heroncad_file>{}</heroncad_file>', name: null, updatedAt: 5, environments: mode === 'old' ? undefined : mode === 'open' ? [{}] : [] };
   switch (m.method) {
     case 'account/read': return ok({ account: null, requiresOpenaiAuth: true });
     case 'account/login/start': return ok({ type: 'chatgpt', authUrl: mode === 'phish' ? 'https://openai.com.evil.example/x' : 'https://auth.openai.com/x' });
@@ -23,7 +23,7 @@ require('readline').createInterface({ input: process.stdin }).on('line', l => {
     case 'thread/start': if (mode === 'foreign') say('mcpServer/startupStatus/updated', { name: 'la', status: 'starting' }); return ok({ thread: th });
     case 'thread/resume': return ok({ thread: th });
     case 'thread/list': return ok({ data: [th, { ...th, preview: '<heroncad_state>' }], nextCursor: null });
-    case 'thread/read': return ok({ thread: { ...th, turns: [{ status: 'failed', error: { message: 'hết lượt' }, items: [{ type: 'userMessage', content: [{ type: 'text', text: '<heroncad_state>{}</heroncad_state>' }, { type: 'text', text: 'Vẽ lỗ' }] }, tool('a', bad), { type: 'reasoning' }, { type: 'mcpToolCall', server: 'codex', tool: 'x' }, { type: 'agentMessage', text: 'Xong' }] }] } });
+    case 'thread/read': return ok({ thread: { ...th, turns: [{ status: 'failed', error: { message: 'hết lượt' }, items: [{ type: 'userMessage', content: [{ type: 'text', text: '<heroncad_state>{}</heroncad_state>' }, { type: 'text', text: 'Vẽ lỗ' }, { type: 'text', text: '<heroncad_file>{"name":"attached/a.png"}</heroncad_file>' }, { type: 'image', url: 'data:' }] }, tool('a', bad), { type: 'reasoning' }, { type: 'mcpToolCall', server: 'codex', tool: 'x' }, { type: 'agentMessage', text: 'Xong' }] }] } });
     case 'turn/start': ok({ turn: { id: 'T' } }); if (mode === 'die') return process.exit(3); if (mode === 'hang') return;
       out({ id: 900, method: 'item/commandExecution/requestApproval', params: { threadId: ID } }); out({ id: 901, method: 'item/permissions/requestApproval', params: { threadId: ID } }); out({ id: 902, method: 'la/lam', params: {} });
       say('error', { willRetry: true, error: {} }); say('error', { willRetry: true, error: {} });
@@ -53,11 +53,12 @@ it('chuyển sự kiện sang khung chat và từ chối mọi yêu cầu xin qu
   await expect.poll(() => sent().filter(m => m.id >= 900)).toEqual([{ id: 900, result: { decision: 'decline' } }, { id: 901, result: { permissions: {}, scope: 'turn' } }, { id: 902, error: expect.anything() }]);
   const note = of('turn/start').input[0].text; expect(note.indexOf('</heroncad_state>')).toBe(note.length - 17);
 });
+it('gửi file đính kèm sau chữ, ảnh thành data URL', async () => { await new Promise<void>(res => boot('ok').talk({ window: 7, session: null, on: e => { if (e.t === 'end' || e.t === 'gone') res(); } }).send('Xem', {}, [{ type: 'text', text: 'F' }, { type: 'image', mime: 'image/png', data: 'QQ==' }])); expect(of('turn/start').input.slice(1)).toEqual([{ type: 'text', text: 'Xem' }, { type: 'text', text: 'F' }, { type: 'image', url: 'data:image/png;base64,QQ==' }]); });
 it('dừng được, kể cả bấm khi chưa kịp bắt đầu', async () => { expect((await run(boot('hang'), null, t => setTimeout(() => t.stop(), 600))).at(-1)).toEqual({ t: 'end', error: null }); await c!.close(); expect((await run(boot('hang'), null, t => t.stop())).at(-1)!.t).toBe('end'); });
 it('Codex tắt giữa chừng thì báo, lần sau chạy lại được', async () => { const x = boot('die'); expect((await run(x)).at(-1)!.t).toBe('gone'); expect((await run(x)).at(-1)!.t).toBe('gone'); });
 it('liệt kê và đọc lại cuộc cũ, chỉ của khung chat này', async () => {
   const x = boot('ok'); expect((await x.list()).map(t => [t.id, t.title])).toEqual([[ID, 'Vẽ lỗ']]); expect(of('thread/list').cwd).toBe(cwd);
-  expect(await x.load(ID)).toEqual([{ k: 'me', s: 'Vẽ lỗ' }, { k: 'step', name: 'heroncad_draw', input: { entities: [1] }, done: true, error: 'sai lớp' }, { k: 'ai', s: 'Xong' }, { k: 'bad', s: 'hết lượt' }]);
+  expect(await x.load(ID)).toEqual([{ k: 'me', s: 'Vẽ lỗ', files: ['attached/a.png'] }, { k: 'step', name: 'heroncad_draw', input: { entities: [1] }, done: true, error: 'sai lớp' }, { k: 'ai', s: 'Xong' }, { k: 'bad', s: 'hết lượt' }]);
   for (const id of ['../x', '', null, {}, ID + '\n']) expect(await x.load(id)).toBeNull();
   await x.close(); expect(await boot('other').load(ID)).toBeNull();
 });

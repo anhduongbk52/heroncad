@@ -230,6 +230,7 @@ async function htmlToPdf(html, out) {
   finally { win.destroy(); await fs.rm(dir, { recursive: true, force: true }); }
 }
 
+const reader = require('./reader.cjs')();
 function openWindow() {
   const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), spellcheck: false } });
   const wc = win.webContents.id; win.on('closed', () => closeStates.delete(wc));
@@ -246,7 +247,7 @@ function openWindow() {
   win.webContents.on('render-process-gone', (_, d) => onCrash(win, wc, d)); win.on('unresponsive', () => log.add({ kind: 'hang' }));
   win.webContents.once('did-finish-load', () => { drawWins.unshift(win); });
   win.on('focus', () => { if (drawWins.includes(win)) drawWins = [win, ...drawWins.filter(w => w !== win)]; });
-  win.on('closed', () => { drawWins = drawWins.filter(w => w !== win); });
+  win.on('closed', () => { drawWins = drawWins.filter(w => w !== win); if (!drawWins.length) reader.close(); }); // cửa sổ ẩn còn mở thì chương trình không thoát
   const own = `${process.pid}-${win.webContents.id}-`;
   win.on('closed', () => { try { for (const n of fsSync.readdirSync(autoDir())) if (n.startsWith(own)) fsSync.rmSync(path.join(autoDir(), n), { force: true }); } catch { /* chưa có bản tự lưu */ } }); // người dùng đã chọn đóng
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -261,6 +262,6 @@ else {
     // Trang chỉ cần danh sách font; máy ảnh, micro, vị trí, thông báo... đều từ chối
     session.defaultSession.setSpellCheckerLanguages([]); session.defaultSession.setSpellCheckerEnabled(false); // không ô nào dùng, mà Chromium tự tải từ điển của ngôn ngữ máy từ mạng
     session.defaultSession.setPermissionRequestHandler((_, p, done) => done(p === 'local-fonts')); session.defaultSession.setPermissionCheckHandler((_, p) => p === 'local-fonts');
-    Menu.setApplicationMenu(null); openWindow(); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf }); require('./chat.cjs')({ owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); });
+    Menu.setApplicationMenu(null); openWindow(); const panel = require('./chat.cjs')({ reader, owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf, panel }); });
 }
 app.on('window-all-closed', () => app.quit());
