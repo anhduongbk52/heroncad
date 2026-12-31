@@ -4,7 +4,7 @@ import { DimS, Entity, Shape, TextS, arcShape, edges, line, textBox, textCorners
 import type { DimGeo } from './dimgeo';
 
 /** jog: tâm thay thế c và chỗ gập j của bán kính lớn. line: dấu gập trên đường kích thước. brk: các chỗ ngắt, hình trong vòng tròn bị bỏ. insp: khung kiểm tra, dạng 0 không khung, 1 đầu tròn, 2 đầu nhọn. */
-export interface DimX { jog?: { c: Pt; j: Pt }; line?: Pt; brk?: { c: Pt; r: number }[]; insp?: { k: 0 | 1 | 2; label: string; rate: string } }
+export interface DimX { jog?: { c: Pt; j: Pt }; line?: Pt; brk?: { c: Pt; r: number }[]; insp?: { k: 0 | 1 | 2; label: string; rate: string }; /** Kích thước chiều dài cung: có đường dẫn từ chữ tới cung; chỉ đo một phần cung. */ lead?: boolean; part?: boolean }
 export const mapX = (x: DimX, M: (p: Pt) => Pt, k: number): DimX => ({ ...x, ...(x.jog && { jog: { c: M(x.jog.c), j: M(x.jog.j) } }), ...(x.line && { line: M(x.line) }), ...(x.brk && { brk: x.brk.map(b => ({ c: M(b.c), r: b.r * k })) }) });
 /** Bán kính gập: q trên đường qua p2, z trên đường qua tâm thay thế. Đường gập nghiêng góc a so với hai đường kia. */
 export function jogPts(d: DimS, a: number): { q: Pt; z: Pt } | null {

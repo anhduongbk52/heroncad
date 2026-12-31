@@ -11,6 +11,7 @@ import { type Vis, faceIn, topOn } from './blocks';
 import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
 import type { Tile, TileSet } from './tiles';
+import type { NamedUcs, NamedView } from './views';
 import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
@@ -43,7 +44,7 @@ interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước nga
 /** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
 export interface Work { out: readonly number[]; put: readonly Entity[] }
 type Vars = Record<string, [number, string][]>;
-interface State { tileSets?: TileSet[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+interface State { tileSets?: TileSet[]; views?: NamedView[]; ucss?: NamedUcs[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -91,6 +92,11 @@ export class Doc {
   /** Các cách chia ô đã đặt tên. */
   get tileSets() { return this.st.tileSets ?? []; }
   set tileSets(tileSets: TileSet[]) { this.setState({ tileSets }); }
+  /** Khung nhìn có tên và hệ trục có tên. */
+  get views() { return this.st.views ?? []; }
+  set views(views: NamedView[]) { this.setState({ views }); }
+  get ucss() { return this.st.ucss ?? []; }
+  set ucss(ucss: NamedUcs[]) { this.setState({ ucss }); }
   get units() { return this.st.units; }
   set units(units: number) { this.setState({ units }); }
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */

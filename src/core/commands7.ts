@@ -1,4 +1,5 @@
 /** Lệnh layout: trang giấy, khung nhìn, chuyển giữa giấy và mô hình. */
+import { cView } from './views';
 import { tr } from './lang';
 import { Box, Pt, boxOf, pt } from './geom';
 import { Entity, Shape, Vtx, bbox, poly } from './entities';
@@ -173,6 +174,7 @@ export const LAYOUTS = (V: string): Command[] => [
   { name: 'LAYOUT', aliases: ['LO'], label: tr('Layout', 'lệnh'), group: V, run: cLayout },
   { name: 'MVIEW', aliases: ['MV'], label: tr('Tạo khung nhìn'), group: V, run: cMview },
   { name: '-VPORTS', aliases: [], label: tr('Chia ô màn hình (dòng lệnh)'), group: V, run: h => (h.doc.layout ? cMview(h) : cVports(h)) },
+  { name: '-VIEW', aliases: ['-V'], label: tr('Khung nhìn có tên (dòng lệnh)'), group: V, run: cView },
   { name: 'VPSCALE', aliases: ['VPS'], label: tr('Tỷ lệ khung nhìn'), group: V, run: cVpscale },
   { name: 'VPLAYER', aliases: ['VPL'], label: tr('Layer trong khung nhìn'), group: V, run: cVplayer },
   { name: 'MSPACE', aliases: ['MS'], label: tr('Vào mô hình'), group: V, run: cMspace },

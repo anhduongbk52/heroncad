@@ -51,9 +51,9 @@ describe('chèn trường vào chữ đang sửa', () => {
     // bôi đen cắt ngang một trường: thay cả trường
     expect(z.read(z.spot(m.s, 5, 8).put(C).s, true, false)).toBe(`${B}${C}y${C}z`);
   });
-  it('ghi DXF rồi đọc lại; chiều dài cung ghi số đo thành chữ', () => {
+  it('ghi DXF rồi đọc lại; chiều dài cung cũng giữ <>', () => {
     const { d, dim, ed } = mk(); ed(dim, '<> ({=Table1!A1})');
     const a = d.add({ type: 'dim', kind: 'angular', arc: true, p1: pt(10, 0), p2: pt(0, 10), p3: pt(15, 15), p4: pt(0, 0), rot: 0, h: 3, dec: 0 } as DimS); ed(a, '<> x{=Table1!B1}');
-    const r = readDxf(writeDxf(d)).doc.list().filter(e => e.type === 'dim') as unknown as DimS[]; expect(r.map(e => e.text)).toEqual(['<> (30)', '16 x4']); expect(r.every(e => fldOf(dimTxt(e)))).toBe(true);
+    const r = readDxf(writeDxf(d)).doc.list().filter(e => e.type === 'dim') as unknown as DimS[]; expect(r.map(e => e.text)).toEqual(['<> (30)', '<> x4']); expect(r.every(e => fldOf(dimTxt(e)))).toBe(true);
   });
 });

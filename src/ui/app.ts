@@ -52,6 +52,7 @@ import { DESK, SHEET, View, canvasTheme } from './view';
 import { type Seam, Tile, WHOLE, aimed, moveSeam, seamTo, seams } from '../core/tiles';
 import { tileDoc } from '../core/vports';
 import { layoutBar, pageSetup } from './layout';
+import { viewsDialog } from './views';
 import { vportsDialog } from './vports';
 import { enterVp, isVp } from '../core/commands7';
 import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
@@ -1283,6 +1284,7 @@ h.register([
     if (!Number.isInteger(a.num) || a.num < 0 || a.num > 32767) { r.log(tr('OSMODE là số nguyên từ 0 đến 32767.'), true); return; }
     set.osnap = !(a.num & 16384); saveOsnap({ on: set.osnap, modes: fromOsmode(a.num) }); status();
   } },
+  act('VIEW', tr('Khung nhìn có tên...'), '', () => viewsDialog(h, () => { refresh(); draw(true); }, () => input.focus()), ['V'], tr('Xem')),
   act('VPORTS', tr('Chia ô màn hình...'), '', () => { if (h.doc.layout) h.start('MVIEW'); else vportsDialog(h, stage.clientWidth / Math.max(1, stage.clientHeight), () => { refresh(); draw(true); drawAgain(); }, () => input.focus()); }, ['VIEWPORTS'], tr('Xem')),
   act('REPORTBUG', tr('Báo lỗi...'), '', () => { void reportDialog(() => input.focus()); }, ['BUGREPORT'], tr('Xem')),
   act('OPTIONS', tr('Cấu hình...'), '', () => openOptions(), ['OP', 'PREFERENCES', 'CONFIG'], tr('Xem')),

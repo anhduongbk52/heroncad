@@ -42,16 +42,23 @@ export function tipShape(name: string, p: Pt, dir: Pt, a: number): { tris: [Pt, 
 export const dimCode = (d: DimS) => (d.code && d.code.s === d.text ? d.code.raw : undefined);
 
 export const dimGeo = (d: DimS): DimGeo => { const g = plainGeo(d); return d.x && (d.x.brk || d.x.line || d.x.insp) ? dressX(d, g) : g; };
+/** Góc quét của đường kích thước cung như được vẽ. Chiều dài cung dưới 90 độ có hai đường gióng song song nên góc hẹp hơn góc của cung. */
+export function arcSpan(d: DimS) {
+  const { c, r, sw } = dimArc(d), yh = dist(c, d.p1) * Math.sin(sw / 2), along = !!d.arc && sw < Math.PI / 2 - 1e-9 && r > yh, xh = along ? Math.sqrt(r * r - yh * yh) : 0;
+  return { along, xh, sw: along ? 2 * Math.atan2(yh, xh) : sw };
+}
 function plainGeo(d: DimS): DimGeo {
   const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? 2 * s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
-  const raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, raw ?? d.text ?? (d.arc ? ARC_SIGN + '<>' : undefined)), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : symbols(T.s), ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
+  const signed = d.arc && s.arcsym !== 2, raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, signed ? (raw ?? d.text ?? '').replace(ARC_SIGN, '') || undefined : raw ?? d.text), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : symbols(T.s), ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
   const box = textBox(base), W0 = lim ? 0 : box.x1 - box.x0, ht = h * s.tfac, tail = (lim ?? (T.up !== undefined ? [T.up, T.low!] : [])).map((t): TextS => ({ ...bare, h: ht, s: t, ha: 0, va: 0 })), sep = lim ? 0 : h * 0.2, W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + sep : 0;
   const W = W0 + W1, H0 = lim ? 0 : box.y1 - box.y0, sag = Math.max(0, ...tail.map(t => layout(t)[0].low)), pitch = (ht * 4) / 3 + sag, HT = tail.length ? ht + pitch + sag : 0, H = Math.max(H0, HT);
   const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {
     const r = readable(a), x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
     if (s.gap < 0) { const w = W / 2 + gap, v = H / 2 + gap, q = [at(-w, -v), at(w, -v), at(w, v), at(-w, v)]; q.forEach((p, i) => deco.push([p, q[(i + 1) % 4]])); }
+    // Dấu cung là nét vẽ, đặt trước chữ hoặc trùm phía trên; chữ vẫn nằm đúng chỗ như khi không có dấu
+    if (signed) { const top = s.arcsym === 1, R = h * (top ? 1.11 : 0.817), o = top ? pt(0, 0) : pt(-W / 2 - R - 0.15 * h, -R / 2), g = top ? 0.761 : Math.PI / 2, q = Array.from({ length: 13 }, (_, i) => { const t = Math.PI / 2 + g * (1 - i / 6); return at(o.x + R * Math.cos(t), o.y + R * Math.sin(t)); }); q.slice(1).forEach((p, i) => deco.push([q[i], p])); }
     // Theo AutoCAD: căn đáy thì chân hàng dưới ngang chân số chính, căn đỉnh thì hai đỉnh ngang nhau
     const mid = s.tolj === 0 ? (H0 - H) / 2 : s.tolj === 2 ? (H - H0) / 2 : 0, low = lim || s.tolj === 0 ? -H / 2 : s.tolj === 2 ? H / 2 - ht - pitch : sag - pitch;
     if (lim) { const [up, dn] = tail.map((t, i) => ({ ...t, p: at(-W / 2, low + (i ? 0 : pitch)), rot: r })); return { at: c, text: dn, more: [up] }; }
@@ -97,8 +104,10 @@ function plainGeo(d: DimS): DimGeo {
     return done(label(add(P(f.c), mul(up, f.off * away)), face), q2);
   }
   if (d.kind === 'angular') {
-    const { c, r, a0, sw } = dimArc(d), am = a0 + sw / 2, tilt = readable(am - Math.PI / 2), own = d.ta === undefined ? undefined : tilt - d.ta, turn = d.tp ? norm(ang(sub(d.tp, c)) - a0) : 0, f = fit(r * sw, own ?? (s.tih ? tilt : 0), own ?? (s.toh ? tilt : 0), d.tp && { c: (turn - sw > TAU - turn ? turn - TAU : turn) * r, off: dist(c, d.tp) - r }), at = (t: number) => a0 + t / Math.max(r, 1e-9), lean = asz / 2 / Math.max(r, asz || 1);
-    for (const [p, no] of [[d.p1, s.se1], [d.p2, s.se2]] as const) if (!no) ext(p, polar(c, r, ang(sub(p, c))));
+    const base = dimArc(d), { c, r } = base, am = base.a0 + base.sw / 2, R0 = dist(c, d.p1), { sw, along, xh } = arcSpan(d);
+    const a0 = am - sw / 2, slide = mul(polar(pt(0, 0), 1, am), xh - R0 * Math.cos(base.sw / 2)), tilt = readable(am - Math.PI / 2), own = d.ta === undefined ? undefined : tilt - d.ta, turn = d.tp ? norm(ang(sub(d.tp, c)) - a0) : 0, f = fit(r * sw, own ?? (s.tih ? tilt : 0), own ?? (s.toh ? tilt : 0), d.tp && { c: (turn - sw > TAU - turn ? turn - TAU : turn) * r, off: dist(c, d.tp) - r }), at = (t: number) => a0 + t / Math.max(r, 1e-9), lean = asz / 2 / Math.max(r, asz || 1);
+    for (const [p, no] of [[d.p1, s.se1], [d.p2, s.se2]] as const) if (!no) ext(p, along ? add(p, slide) : polar(c, r, ang(sub(p, c))));
+    if (d.arc && d.x?.lead) { const e = polar(c, R0, am), q = polar(c, r, am); if (dist(e, q) > 1e-9) { lines.push([q, e]); tip(tipsOf(s)[0], e, unit(sub(q, e))); } }
     const point = (name: string, a: number, g: number) => tip(name, polar(c, r, a), polar(pt(0, 0), 1, a + g * (Math.PI / 2 + lean)));
     if (f.a1) point(t1, a0, f.arrows ? 1 : -1); if (f.a2) point(t2, a0 + sw, f.arrows ? -1 : 1);
     const ta = at(f.c), rot = d.ta ?? (f.a ? 0 : readable(ta - Math.PI / 2)), out = dot(polar(pt(0, 0), 1, ta), polar(pt(0, 0), 1, rot + Math.PI / 2)) < 0 ? -1 : 1, side = s.tad === 2 ? 1 : (s.tad === 4 ? -1 : 1) * out;

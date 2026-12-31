@@ -61,7 +61,7 @@ test('chữ kích thước dời, xoay, đường gióng nghiêng, chiều dài 
   const { d, h, run } = mk(), k = { h: 2.5, dec: 2, rot: 0 }, a = d.add({ type: 'dim', kind: 'linear', p1: pt(0, 0), p2: pt(100, 0), p3: pt(0, 20), ...k }), arc = d.add({ type: 'arc', c: pt(0, 0), r: 50, a0: 0, a1: Math.PI / 2 }); d.commit();
   h.start('DIMTEDIT'); at(h, a, 50, 20); h.submit('70,30'); let e = d.get(a) as Entity & DimS; expect(dist(dimGeo(e).at, pt(70, 30))).toBeLessThan(1e-9); expect(dimValue(e)).toBe(100);
   run('DIMEDIT', [a], 'R', '45'); run('DIMEDIT', [a], 'O', '60');
-  h.start('DIMARC'); at(h, arc, 35.355, 35.355); h.submit('45,45'); const c = d.list().at(-1) as Entity & DimS; expect(dimValue(c)).toBeCloseTo(25 * Math.PI, 9); expect(dimGeo(c).text.s).toMatch(/^⌒78[.,]54/);
+  h.start('DIMARC'); at(h, arc, 35.355, 35.355); h.submit('45,45'); const c = d.list().at(-1) as Entity & DimS; expect(dimValue(c)).toBeCloseTo(25 * Math.PI, 9); expect(dimGeo(c).text.s).toMatch(/^78[.,]54/); expect(dimGeo(c).deco.length).toBeGreaterThanOrEqual(12);
   const r = readDxf(writeDxf(d)).doc.list().filter((x): x is Entity & DimS => x.type === 'dim'); e = d.get(a) as Entity & DimS;
   expect(dist(dimGeo(r[0]).at, dimGeo(e).at)).toBeLessThan(1e-6); expect(r[0].ta).toBeCloseTo(Math.PI / 4); expect(r[0].ob).toBeCloseTo(Math.PI / 3); expect(r[1].arc).toBe(true); expect(r[1].text).toBeUndefined(); expect(dimValue(r[1])).toBeCloseTo(25 * Math.PI, 6);
   const g = grips(e); expect(dist(g[3], dimGeo(e).at)).toBeLessThan(1e-9); expect(dist(dimGeo(moveGrip(e, 3, pt(20, 40)) as DimS).at, pt(20, 40))).toBeLessThan(1e-9);

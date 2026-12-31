@@ -21,7 +21,7 @@ export interface DimStyle {
   // Đơn vị phụ
   alt: number; altu: number; altd: number; altf: number; altrnd: number; apost: string; altz: number;
   // Dung sai
-  tol: number; lim: number; tdec: number; tp: number; tm: number; tolj: number; tzin: number; alttd: number; alttz: number;
+  tol: number; lim: number; tdec: number; tp: number; tm: number; tolj: number; tzin: number; alttd: number; alttz: number; /** Dấu cung của kích thước chiều dài cung: 0 trước chữ, 1 trên chữ, 2 không ghi. */ arcsym: number;
 }
 export type DimKey = Exclude<keyof DimStyle, 'name' | 'lt' | 'jog'>;
 export type DimOver = Partial<Omit<DimStyle, 'name' | 'lt' | 'jog'>>;
@@ -40,7 +40,7 @@ export const VARS: DimVar[] = [
   V('adec', 179, 'i', tr('Số thập phân của góc'), -1, 8), V('dec', 271, 'i', tr('Số thập phân'), 0, 8), V('tdec', 272, 'i', tr('Số thập phân dung sai'), 0, 8), V('altu', 273, 'i', tr('Kiểu số đơn vị phụ'), 1, 8), V('alttd', 274, 'i', tr('Số thập phân dung sai phụ'), 0, 8), V('aunit', 275, 'i', tr('Kiểu số đo góc'), 0, 3),
   V('frac', 276, 'i', tr('Cách viết phân số'), 0, 2), V('upt', 288, 'b', tr('Tự đặt vị trí chữ')), V('lwd', 371, 'i', tr('Bề dày đường kích thước'), -3, 211), V('lwe', 372, 'i', tr('Bề dày đường gióng'), -3, 211),
   V('lunit', 277, 'i', tr('Kiểu số đo dài'), 1, 6), V('dsep', 278, 'i', tr('Dấu thập phân (mã ký tự)'), 32, 126), V('tmove', 279, 'i', tr('Cách dời chữ'), 0, 2), V('just', 280, 'i', tr('Vị trí chữ theo chiều ngang'), 0, 4), V('sd1', 281, 'b', tr('Bỏ nửa đường kích thước 1')), V('sd2', 282, 'b', tr('Bỏ nửa đường kích thước 2')),
-  V('tolj', 283, 'i', tr('Căn dung sai theo chiều đứng'), 0, 2), V('tzin', 284, 'i', tr('Bỏ số 0 của dung sai'), 0, 15), V('altz', 285, 'i', tr('Bỏ số 0 của đơn vị phụ'), 0, 15), V('alttz', 286, 'i', tr('Bỏ số 0 của dung sai phụ'), 0, 15), V('atfit', 289, 'i', tr('Cách xếp khi thiếu chỗ'), 0, 3), V('fxlon', 290, 'b', tr('Đường gióng dài cố định'), 0, 1, true),
+  V('tolj', 283, 'i', tr('Căn dung sai theo chiều đứng'), 0, 2), V('tzin', 284, 'i', tr('Bỏ số 0 của dung sai'), 0, 15), V('altz', 285, 'i', tr('Bỏ số 0 của đơn vị phụ'), 0, 15), V('alttz', 286, 'i', tr('Bỏ số 0 của dung sai phụ'), 0, 15), V('atfit', 289, 'i', tr('Cách xếp khi thiếu chỗ'), 0, 3), V('fxlon', 290, 'b', tr('Đường gióng dài cố định'), 0, 1, true), V('arcsym', 90, 'i', tr('Dấu chiều dài cung'), 0, 2, true),
   V('st', 340, 'y', tr('Kiểu chữ')), V('ldr', 341, 't', tr('Mũi tên đường dẫn')), V('blk', 342, 't', tr('Mũi tên')), V('blk1', 343, 't', tr('Mũi tên thứ nhất')), V('blk2', 344, 't', tr('Mũi tên thứ hai')),
 ];
 
@@ -48,7 +48,7 @@ export const VARS: DimVar[] = [
 export const ACAD: DimStyle = {
   name: 'Standard', clrd: 0, dle: 0, dli: 0.38, sd1: 0, sd2: 0, clre: 0, exe: 0.18, exo: 0.0625, se1: 0, se2: 0, fxlon: 0, fxl: 1, blk: '', blk1: '', blk2: '', ldr: '', sah: 0, asz: 0.18, tsz: 0, cen: 0.09,
   clrt: 0, txt: 0.18, tfac: 1, tad: 0, just: 0, tvp: 0, gap: 0.09, tih: 1, toh: 1, atfit: 3, tix: 0, soxd: 0, tmove: 0, scale: 1, tofl: 0, lwd: -2, lwe: -2, frac: 0, upt: 0, lunit: 2, dec: 4, dsep: 46, rnd: 0, post: '', lfac: 1, zin: 0, aunit: 0, adec: 0, azin: 0,
-  alt: 0, altu: 2, altd: 2, altf: 25.4, altrnd: 0, apost: '', altz: 0, tol: 0, lim: 0, tdec: 4, tp: 0, tm: 0, tolj: 1, tzin: 0, alttd: 2, alttz: 0,
+  alt: 0, altu: 2, altd: 2, altf: 25.4, altrnd: 0, apost: '', altz: 0, tol: 0, lim: 0, tdec: 4, tp: 0, tm: 0, tolj: 1, tzin: 0, alttd: 2, alttz: 0, arcsym: 0,
 };
 /** Kiểu hệ mét của bản vẽ mới, theo ISO-25 của AutoCAD. */
 export const METRIC: DimStyle = { ...ACAD, dli: 7.5, exe: 1.25, exo: 0.625, asz: 2.5, cen: 2.5, txt: 2.5, tad: 1, gap: 0.625, tih: 0, toh: 0, tofl: 1, dec: 2, zin: 8, adec: 2, azin: 2, altf: 1 / 25.4, altd: 3, alttd: 3, tdec: 2, tzin: 8, tolj: 1 };
@@ -60,6 +60,8 @@ export const textH = (s: DimOver & Pick<DimStyle, 'txt' | 'scale'>) => (s.st?.h 
 export const decOf = (s: DimStyle, kind: DimKind) => (kind === 'angular' && s.adec >= 0 ? s.adec : s.dec);
 /** Kiểu con dành riêng cho một loại kích thước: tên cha + $ + mã. */
 export const CHILD: Record<DimKind, number> = { linear: 0, aligned: 0, angular: 2, diameter: 3, radius: 4, ordinate: 6 };
+/** Loại dùng để chọn kiểu con và số thập phân: chiều dài cung là số đo dài. */
+export const famOf = (d: { kind: DimKind; arc?: boolean }): DimKind => (d.arc ? 'aligned' : d.kind);
 export const parentName = (n: string) => n.replace(/\$[0-7]$/, '');
 export const childOf = (n: string) => { const m = /\$([0-7])$/.exec(n); return m ? +m[1] : null; };
 export const diff = (a: DimStyle, b: DimStyle) => VARS.filter(v => (v.t === 'y' ? (a.st?.name ?? 'Standard') !== (b.st?.name ?? 'Standard') : v.t === 'r' ? Math.abs((a[v.k] as number) - (b[v.k] as number)) > 1e-9 : a[v.k] !== b[v.k]));

@@ -2,7 +2,7 @@
 import { tr } from './lang';
 import { askNum, askOpt, askText, num } from './ask';
 import { DimS, Entity, styled } from './entities';
-import { CHILD, DimStyle, TIPS, VARS, parentName, textH, tipName } from './dimstyle';
+import { CHILD, DimStyle, TIPS, VARS, parentName, textH, tipName, famOf } from './dimstyle';
 import { dressed, redress } from './dimgeo';
 import type { Doc } from './doc';
 import type { TextStyle } from './style';
@@ -21,7 +21,7 @@ export function setDimStyles(d: Doc, list: DimStyle[], from: Map<DimStyle, DimSt
       if (e.type !== 'dim' || !e.ds) return e;
       const was = parentName(e.ds.name), top = [...now].find(([o]) => o.name === was)?.[1].name ?? was;
       // Kiểu con vừa thêm hoặc bỏ cho loại kích thước này cũng phải có tác dụng
-      const ds = list.find(s => s.name === `${top}$${CHILD[e.kind]}`) ?? list.find(s => s.name === top) ?? e.ds;
+      const ds = list.find(s => s.name === `${top}$${CHILD[famOf(e)]}`) ?? list.find(s => s.name === top) ?? e.ds;
       if (ds === e.ds) return e;
       n++; return { ...redress(e, ds, true), id: e.id, layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && { lw: e.lw }), ...(e.lts !== undefined && { lts: e.lts }), ...(e.tra !== undefined && { tra: e.tra }), ...(e.inv && { inv: e.inv }), ...(e.sp && { sp: e.sp }), ...(e.cl && { cl: e.cl }), ...(e.tl && { tl: e.tl }), ...(e.wl && { wl: e.wl }) } as Entity;
     });
@@ -67,7 +67,7 @@ export function applyDim(d: Doc, ids: Iterable<number>): number {
 /** Đổi các kích thước sang kiểu name, bỏ giá trị đặt riêng của chúng. Kiểu hiện hành giữ nguyên. */
 export function useDim(d: Doc, ids: Iterable<number>, name: string): number {
   let n = 0;
-  d.run(() => { for (const id of ids) { const e = d.get(id), top = d.findDim(name); if (e?.type !== 'dim' || !top) continue; d.replace(id, redress(e, d.findDim(`${top.name}$${CHILD[e.kind]}`) ?? top, false)); n++; } });
+  d.run(() => { for (const id of ids) { const e = d.get(id), top = d.findDim(name); if (e?.type !== 'dim' || !top) continue; d.replace(id, redress(e, d.findDim(`${top.name}$${CHILD[famOf(e)]}`) ?? top, false)); n++; } });
   return n;
 }
 /** Đổi chữ đang chọn sang kiểu chữ; như AutoCAD, kiểu có chiều cao cố định thì chữ theo chiều cao đó. */

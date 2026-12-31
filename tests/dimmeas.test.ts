@@ -6,12 +6,12 @@ import { DimS, dimValue } from '../src/core/entities';
 import { pt } from '../src/core/geom';
 
 /** Mã 42 trong phần AcDbDimension của từng DIMENSION. */
-const measures = (t: string) => { const L = t.split('\r\n'), out: number[] = []; let type = '', sub = ''; for (let i = 0; i + 1 < L.length; i += 2) { if (L[i] === '0') { type = L[i + 1]; sub = ''; } if (L[i] === '100') sub = L[i + 1]; if (type === 'DIMENSION' && sub === 'AcDbDimension' && L[i] === '42') out.push(+L[i + 1]); } return out; };
+const measures = (t: string) => { const L = t.split('\r\n'), out: number[] = []; let type = '', sub = ''; for (let i = 0; i + 1 < L.length; i += 2) { if (L[i] === '0') { type = L[i + 1]; sub = ''; } if (L[i] === '100') sub = L[i + 1]; if (type.endsWith('DIMENSION') && sub === 'AcDbDimension' && L[i] === '42') out.push(+L[i + 1]); } return out; };
 describe('số đo thật (42) của DIMENSION', () => {
   const p = { p1: pt(0, 0), p2: pt(30, 40), p3: pt(20, 60), rot: 0 }, corner = { p1: pt(10, 0), p2: pt(0, 10), p3: pt(7, 7), p4: pt(0, 0), rot: 0 };
   const cases: [string, Partial<DimS>, number][] = [
     ['dài', { kind: 'linear', ...p }, 30], ['dài đứng', { kind: 'linear', ...p, rot: Math.PI / 2 }, 40], ['thẳng', { kind: 'aligned', ...p }, 50], ['bán kính', { kind: 'radius', ...p }, 50], ['đường kính', { kind: 'diameter', ...p }, 50],
-    ['góc, radian', { kind: 'angular', ...corner }, Math.PI / 2], ['góc phía ngoài', { kind: 'angular', ...corner, p3: pt(-7, -7) }, Math.PI * 1.5], ['cung, ghi thành góc', { kind: 'angular', arc: true, ...corner }, Math.PI / 2], ['tọa độ X', { kind: 'ordinate', p1: pt(12, 5), p2: pt(12, 30), p3: pt(12, 30), p4: pt(0, 0), rot: 0 }, 12],
+    ['góc, radian', { kind: 'angular', ...corner }, Math.PI / 2], ['góc phía ngoài', { kind: 'angular', ...corner, p3: pt(-7, -7) }, Math.PI * 1.5], ['chiều dài cung', { kind: 'angular', arc: true, ...corner }, Math.PI * 5], ['tọa độ X', { kind: 'ordinate', p1: pt(12, 5), p2: pt(12, 30), p3: pt(12, 30), p4: pt(0, 0), rot: 0 }, 12],
   ];
   for (const [n, g, v] of cases) it(n, () => { const d = new Doc(); d.add({ type: 'dim', h: 2.5, dec: 2, ...g } as DimS); const m = measures(writeDxf(d)); expect(m).toHaveLength(1); expect(m[0]).toBeCloseTo(v, 6); });
   it('nhân DIMLFAC, trừ góc; có cả trong khối và còn sau khi mở lại', () => {
