@@ -1,6 +1,6 @@
 {
   "name": "heroncad",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "2D CAD for technical drawing with AutoCAD-style commands",
   "private": true,
   "license": "GPL-3.0-or-later",
