@@ -1,7 +1,7 @@
 /** Cửa sổ ẩn, cách ly, để giải mã ảnh và PDF: file hỏng hay độc cũng chỉ làm sập cửa sổ này. Trang ở src/ui/reader.ts. */
 const { tr } = require('./lang.cjs');
-const { app, BrowserWindow, ipcMain } = require('electron');
-const fs = require('node:fs/promises'), path = require('node:path');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
+const fs = require('node:fs/promises'), path = require('node:path'), { pathToFileURL } = require('node:url');
 
 const DIRS = { cMapUrl: 'cmaps', standardFontDataUrl: 'standard_fonts', wasmUrl: 'wasm' }, data = path.join(__dirname, '..', 'dist', 'pdfjs');
 module.exports = function reader({ wait = 45000, idle = 60000 } = {}) {
@@ -10,9 +10,15 @@ module.exports = function reader({ wait = 45000, idle = 60000 } = {}) {
   const from = e => win && !win.isDestroyed() && e.sender === win.webContents;
   ipcMain.handle('reader-asset', (e, kind, name) => { if (!from(e) || !Object.hasOwn(DIRS, kind) || !/^[\w-]+\.\w+$/.test(name)) throw new Error('reader'); return fs.readFile(path.join(data, DIRS[kind], name)); });
   ipcMain.on('reader-done', (e, r) => { if (from(e) && job && r?.id === job.id) job.res(r); });
+  /** Phiên riêng trong bộ nhớ: không chung thiết lập với cửa sổ bản vẽ, chỉ tải được trang này và mã của nó, không ra mạng. */
+  function apart() {
+    const s = session.fromPartition('reader'), own = pathToFileURL(path.join(__dirname, '..', 'dist') + path.sep).href;
+    s.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !(url === `${own}reader.html` || /^assets\/[\w.-]+$/.test(url.startsWith(own) ? url.slice(own.length) : '') || /^(blob|data):/.test(url)) }));
+    s.setPermissionRequestHandler((_, __, done) => done(false)); s.setPermissionCheckHandler(() => false); return s;
+  }
   function open() {
     if (ready) return ready;
-    const w = win = new BrowserWindow({ show: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'reader-preload.cjs'), sandbox: true, spellcheck: false, backgroundThrottling: false } });
+    const w = win = new BrowserWindow({ show: false, width: 200, height: 200, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'reader-preload.cjs'), session: apart(), sandbox: true, spellcheck: false, backgroundThrottling: false } });
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', ev => ev.preventDefault());
     w.webContents.on('render-process-gone', () => { job?.rej(new Error(tr('Không đọc được file: file hỏng hoặc quá nặng.'))); if (win === w) close(); });
     return (ready = w.loadFile(path.join(__dirname, '..', 'dist', 'reader.html')).then(() => w));

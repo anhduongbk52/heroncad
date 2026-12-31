@@ -25,7 +25,20 @@ const plain = s => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, k) => { if (k[0] 
 const attr = (s, k) => { const m = new RegExp(`(?:^|\\s)${k}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(s); return m ? plain(m[1] ?? m[2]) : undefined; };
 /** Bỏ tiền tố không gian tên của thẻ: vài chương trình ghi <x:row> thay cho <row>. */
 const bare = s => s.replace(/<(\/?)[\w.-]+:/g, '<$1');
-const words = s => [...s.replace(/<rPh\b[\s\S]*?<\/rPh>/g, '').matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map(m => plain(m[1])).join('');
+/** Từng thẻ <name>: [thuộc tính, nội dung]. Mỗi chữ chỉ đọc một lần, nên thẻ mở mà không đóng cũng không làm chậm. */
+function* tags(s, name) {
+  const open = new RegExp(`<${name}(?=[\\s/>])`, 'g'), close = `</${name}>`; let end = 0;
+  for (let m; (m = open.exec(s)); ) {
+    const gt = s.indexOf('>', open.lastIndex); if (gt < 0) return;
+    if (s[gt - 1] === '/') { yield [s.slice(open.lastIndex, gt - 1), '', m.index]; open.lastIndex = gt + 1; continue; }
+    end = s.indexOf(close, gt); if (end < 0) return;
+    yield [s.slice(open.lastIndex, gt), s.slice(gt + 1, end), m.index]; open.lastIndex = end + close.length;
+  }
+}
+const inner = (s, name) => { for (const [, b] of tags(s, name)) return b; return ''; };
+/** Chỉ lấy thuộc tính, cho thẻ không cần nội dung hoặc không chắc có thẻ đóng. */
+function* heads(s, name) { const open = new RegExp(`<${name}(?=[\\s/>])`, 'g'); for (let m; (m = open.exec(s)); ) { const gt = s.indexOf('>', open.lastIndex); if (gt < 0) return; yield s.slice(open.lastIndex, gt); open.lastIndex = gt; } }
+const words = s => { let out = '', at = 0; for (const [a, b, i] of tags(s, 'rPh')) { out += s.slice(at, i); at = i + a.length + b.length + 11; } return [...tags(out + s.slice(at), 't')].map(m => plain(m[1])).join(''); };
 const isDate = f => /[ymdhs]/i.test(f.replace(/"[^"]*"|\\.|\[(?!h+\]|m+\]|s+\])[^\]]*\]|_.|\*./gi, '')) && !/^general$/i.test(f);
 const two = n => String(n).padStart(2, '0');
 function when(v, y1904) {
@@ -37,24 +50,26 @@ function when(v, y1904) {
 module.exports = function xlsx(buf) {
   const zip = unzip(buf), get = n => { const f = zip.get(n.toLowerCase()); return f ? bare(f()) : ''; };
   const book = get('xl/workbook.xml'); if (!book) throw new Error(tr('File Excel bị hỏng hoặc đặt mật khẩu.'));
-  const links = new Map([...get('xl/_rels/workbook.xml.rels').matchAll(/<Relationship\b([^>]*)>/g)].map(m => [attr(m[1], 'Id'), attr(m[1], 'Target') ?? '']));
-  const shared = [...get('xl/sharedStrings.xml').matchAll(/<si(?:\s[^>]*)?(?:\/>|>([\s\S]*?)<\/si>)/g)].map(m => words(m[1] ?? ''));
-  const style = get('xl/styles.xml'), own = new Map([...style.matchAll(/<numFmt\b([^>]*)>/g)].map(m => [attr(m[1], 'numFmtId'), attr(m[1], 'formatCode') ?? '']));
-  const dates = [...(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(style)?.[1] ?? '').matchAll(/<xf\b([^>]*)>/g)].map(m => { const id = attr(m[1], 'numFmtId') ?? '0', n = +id; return own.has(id) ? isDate(own.get(id)) : (n >= 14 && n <= 22) || (n >= 45 && n <= 47); });
-  const y1904 = /^(1|true)$/.test(attr(/<workbookPr\b([^>]*)>/.exec(book)?.[1] ?? '', 'date1904') ?? ''), out = [];
-  for (const [, a] of book.matchAll(/<sheet\b([^>]*)>/g)) {
+  const links = new Map([...heads(get('xl/_rels/workbook.xml.rels'), 'Relationship')].map(a => [attr(a, 'Id'), attr(a, 'Target') ?? '']));
+  const shared = [...tags(get('xl/sharedStrings.xml'), 'si')].map(m => words(m[1]));
+  const style = get('xl/styles.xml'), own = new Map([...heads(style, 'numFmt')].map(a => [attr(a, 'numFmtId'), attr(a, 'formatCode') ?? '']));
+  const dates = [...heads(inner(style, 'cellXfs'), 'xf')].map(a => { const id = attr(a, 'numFmtId') ?? '0', n = +id; return own.has(id) ? isDate(own.get(id)) : (n >= 14 && n <= 22) || (n >= 45 && n <= 47); });
+  const y1904 = /^(1|true)$/.test(attr([...heads(book, 'workbookPr')][0] ?? '', 'date1904') ?? ''), out = [];
+  for (const a of heads(book, 'sheet')) {
     const to = links.get(attr(a, '[\\w.-]+:id')) ?? '', xml = get(to.startsWith('/') ? to.slice(1) : path.join('xl', to)), hidden = (attr(a, 'state') ?? 'visible') !== 'visible';
     out.push(`${out.length ? '\n' : ''}## ${attr(a, 'name') ?? ''}${hidden ? ' (hidden)' : ''}`);
-    let row = 0, col = 0, line = []; const end = () => { if (line.length) out.push(`${row}: ${line.join(' | ')}`); line = []; };
-    for (const m of xml.matchAll(/<row\b([^>]*)>|<c(?:\s([^>]*?))?(?:\/>|>([\s\S]*?)<\/c>)/g)) {
-      if (m[1] !== undefined) { end(); row = +(attr(m[1], 'r') ?? row + 1); col = 0; continue; }
-      const c = m[2] ?? '', body = m[3] ?? '', ref = /^[A-Z]+/.exec(attr(c, 'r') ?? '')?.[0]; col = ref ? [...ref].reduce((s, x) => s * 26 + x.charCodeAt(0) - 64, 0) : col + 1;
-      const kind = attr(c, 't'), v = plain(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(body)?.[1] ?? '');
-      const s = kind === 's' ? shared[+v] ?? '' : kind === 'inlineStr' ? words(body) : kind === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v !== '' && (kind ?? 'n') === 'n' && dates[+(attr(c, 's') ?? 0)] ? when(+v, y1904) : v;
-      let name = ''; for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
-      if (s.trim()) line.push(`${name}=${s.trim().replace(/\s*\r?\n\s*/g, ' / ')}`);
+    let row = 0;
+    for (const [r, cells] of tags(xml, 'row')) {
+      row = +(attr(r, 'r') ?? row + 1); let col = 0; const line = [];
+      for (const [c, body] of tags(cells, 'c')) {
+        const ref = /^[A-Z]{1,3}(?![A-Z])/.exec(attr(c, 'r') ?? '')?.[0]; col = ref ? [...ref].reduce((s, x) => s * 26 + x.charCodeAt(0) - 64, 0) : col + 1;
+        const kind = attr(c, 't'), v = plain(inner(body, 'v'));
+        const s = kind === 's' ? shared[+v] ?? '' : kind === 'inlineStr' ? words(body) : kind === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : v !== '' && (kind ?? 'n') === 'n' && dates[+(attr(c, 's') ?? 0)] ? when(+v, y1904) : v;
+        let name = ''; for (let n = col; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+        if (s.trim()) line.push(`${name}=${s.split('\n').map(x => x.trim()).filter(Boolean).join(' / ')}`);
+      }
+      if (line.length) out.push(`${row}: ${line.join(' | ')}`);
     }
-    end();
   }
   return out.join('\n');
 };

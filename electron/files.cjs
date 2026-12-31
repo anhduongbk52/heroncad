@@ -31,7 +31,7 @@ async function readFile(reader, name, bytes, { page, from, area } = {}) {
     return [wrap({ name, kind, pages: r.total, shown: r.pages.map(p => ({ page: p.page, sizeMm: p.size, text: text(p.text) })), ...(zoom && { area: zoom }), ...(last < r.total && !zoom && { nextPage: last + 1 }) }), ...r.pages.map(pic)];
   }
   if (kind === 'sheet' || kind === 'text') {
-    const all = kind === 'sheet' ? require('./xlsx.cjs')(bytes) : decode(bytes);
+    const all = kind === 'sheet' ? await require('./xlsx-worker.cjs')(bytes) : decode(bytes);
     if (at && at >= all.length) throw new Error(tr`${name} chỉ có ${all.length} ký tự.`);
     let end = Math.min(all.length, at + CHARS); if (end < all.length) { const nl = all.lastIndexOf('\n', end); if (nl > at + CHARS / 2) end = nl + 1; }
     return [wrap({ name, kind, length: all.length, ...(at && { from: at }), ...(end < all.length && { nextFrom: end }), text: all.slice(at, end) })];

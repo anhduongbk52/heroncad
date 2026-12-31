@@ -33,11 +33,12 @@ async function read(dir, name) {
   const f = await locate(dir, name); if ((await fs.stat(f)).size > SIZE) throw new Error(tr`${name} lớn hơn ${SIZE / 1e6} MB.`);
   return fs.readFile(f);
 }
-/** Phần ghi kèm tin nhắn: quy ước và danh sách tài liệu. */
-async function brief(dir) {
+const notesOf = dir => read(dir, NOTES).then(decode).catch(() => '');
+/** Phần ghi kèm tin nhắn: quy ước và danh sách tài liệu. notes: null khi người dùng chưa đồng ý dùng. */
+async function brief(dir, notes) {
   if (!(await fs.stat(dir).catch(() => null))?.isDirectory()) return { folder: dir, error: 'The folder cannot be reached.' };
-  const { files, more } = await list(dir), notes = await read(dir, NOTES).then(decode).catch(() => ''), some = files.slice(0, 200);
-  return { folder: dir, notes: notes.slice(0, NOTE_MAX), ...(notes.length > NOTE_MAX && { notesTruncated: true }), files: some.map(f => f.name), ...((more || some.length < files.length) && { moreFiles: true }) };
+  const { files, more } = await list(dir), some = files.slice(0, 200);
+  return { folder: dir, ...(notes === null ? { notesNotTrusted: true } : { notes: notes.slice(0, NOTE_MAX) }), ...(notes?.length > NOTE_MAX && { notesTruncated: true }), files: some.map(f => f.name), ...((more || some.length < files.length) && { moreFiles: true }) };
 }
 /** Tạo file quy ước nếu chưa có; không bao giờ ghi đè. */
 async function notesFile(dir) {
@@ -52,4 +53,4 @@ async function remember(dir, line) {
   try { new TextDecoder('utf-8', { fatal: true }).decode(old); if (old.subarray(0, 8000).includes(0)) throw new Error('utf-16'); } catch { throw new Error(tr`${NOTES} không phải UTF-8 nên không ghi thêm được. Hãy lưu lại file bằng mã UTF-8.`); }
   const crlf = old.includes('\r\n') ? '\r\n' : '\n'; await fs.appendFile(f, `${old.length && old.at(-1) !== 10 ? crlf : ''}${line}${crlf}`, 'utf8');
 }
-module.exports = { NOTES, locate, list, read, brief, notesFile, noteLine, remember };
+module.exports = { NOTES, locate, list, read, notesOf, brief, notesFile, noteLine, remember };

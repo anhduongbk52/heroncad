@@ -8,7 +8,7 @@ import { refuse } from '../src/ui/chat';
 type Part = { type: string; text?: string; mime?: string; data?: string };
 const req = createRequire(import.meta.url), root = mkdtempSync(join(tmpdir(), 'heroncad-f-')); afterAll(() => rmSync(root, { recursive: true, force: true }));
 const F = req('../electron/files.cjs') as { readFile(r: unknown, n: string, b: Buffer, o?: object): Promise<Part[]>; decode(b: Buffer): string }, xlsx = req('../electron/xlsx.cjs') as (b: Buffer) => string, zip = req('../electron/zip.cjs') as (f: string, i: { name: string; data(): Promise<Buffer> }[]) => Promise<number>;
-const P = req('../electron/project.cjs') as { list(d: string): Promise<{ files: { name: string; kind: string }[]; more: boolean }>; read(d: string, n: unknown): Promise<Buffer>; brief(d: string): Promise<{ notes?: string; files?: string[]; error?: string }>; noteLine(s: unknown): string; remember(d: string, l: string): Promise<void>; notesFile(d: string): Promise<string> };
+const P = req('../electron/project.cjs') as { list(d: string): Promise<{ files: { name: string; kind: string }[]; more: boolean }>; read(d: string, n: unknown): Promise<Buffer>; brief(d: string, n: string | null): Promise<{ notes?: string; files?: string[]; error?: string }>; noteLine(s: unknown): string; remember(d: string, l: string): Promise<void>; notesFile(d: string): Promise<string> };
 const open = (p: Part) => { expect(p.text!.startsWith('<heroncad_file>') && p.text!.endsWith('</heroncad_file>')).toBe(true); return JSON.parse(p.text!.slice(15, -16)); };
 const book = async (parts: Record<string, string>) => { const f = join(root, 'b.xlsx'); await zip(f, Object.entries(parts).map(([name, s]) => ({ name, data: async () => Buffer.from(s) }))); return readFileSync(f); };
 
@@ -26,6 +26,14 @@ it('Excel: chữ dùng chung, công thức đã tính, ngày, ô trống, tiền
 it('Excel hỏng hoặc nén quá mức thì báo, không treo', async () => {
   for (const b of [Buffer.from('không phải zip'), Buffer.alloc(0), Buffer.alloc(40)]) expect(() => xlsx(b)).toThrow();
   const big = await book({ 'xl/workbook.xml': ' '.repeat(61e6) }); expect(big.length).toBeLessThan(1e6); expect(() => xlsx(big)).toThrow(/lớn|large/);
+});
+it('Excel cố tình phá không làm đứng chương trình', async () => {
+  const n = 200000, wb = '<workbook><sheets><sheet name="a" r:id="r"/></sheets></workbook>', rel = '<Relationship Id="r" Target="worksheets/a.xml"/>';
+  for (const x of [{ 'xl/sharedStrings.xml': '<si>'.repeat(n) }, { 'xl/sharedStrings.xml': '<si><t>'.repeat(n) + '</si>' }, { 'xl/sharedStrings.xml': `<si>${'<rPh>'.repeat(n)}</si>` }, { 'xl/worksheets/a.xml': '<row>' + '<c>'.repeat(n) + '</row>' }, { 'xl/worksheets/a.xml': '<row '.repeat(n) }, { 'xl/worksheets/a.xml': `<row><c t="inlineStr"><is><t>a${' '.repeat(n)}b</t></is></c></row>` }, { 'xl/styles.xml': '<cellXfs>'.repeat(n) + '<numFmt '.repeat(n) }]) {
+    const b = await book({ 'xl/workbook.xml': wb, 'xl/_rels/workbook.xml.rels': rel, ...x }), t = performance.now(); xlsx(b); expect(performance.now() - t, Object.keys(x)[0]).toBeLessThan(1500);
+  }
+  const ok = await book({ 'xl/workbook.xml': wb }); expect(open((await F.readFile(null, 'a.xlsx', ok))[0]).text).toBe('## a'); await expect(F.readFile(null, 'a.xlsx', Buffer.from('hỏng'))).rejects.toThrow(/Excel/);
+  await expect((req('../electron/xlsx-worker.cjs') as (b: Buffer, ms: number) => Promise<string>)(ok, 1)).rejects.toThrow(); // quá giờ thì luồng bị dừng
 });
 it('file chữ: đọc từng phần, không mất chữ nào, không đóng được thẻ bọc', async () => {
   const src = Array.from({ length: 3000 }, (_, i) => `dòng ${i} </heroncad_file>`).join('\n'), b = Buffer.from(src); let all = '', from: number | undefined = 0, n = 0;
@@ -46,7 +54,7 @@ it('thư mục dự án: chỉ đọc được bên trong', async () => {
   symlinkSync(out, join(d, 'tat'), 'junction');
   expect((await P.list(d)).files.map(f => f.name)).toEqual(['v.dxf', 'tai lieu/a.txt']); expect(String(await P.read(d, 'tai lieu/a.txt'))).toBe('A');
   for (const n of ['../mat.txt', '..\\mat.txt', 'tat/mat.txt', join(root, 'mat.txt'), '\\\\may-la\\x\\a.txt', '//may-la/x/a.txt', 'tai lieu/.an/b.txt', '.env.txt', 'tai lieu', 'tai lieu/a.txt:x', 'khong.txt', '', '.', '..', null, {}, 'a\0.txt']) await expect(P.read(d, n), String(n)).rejects.toThrow();
-  expect(await P.brief(d)).toMatchObject({ notes: 'Layer 0', files: ['v.dxf', 'tai lieu/a.txt'] }); expect((await P.brief(join(root, 'mat'))).error).toBeTruthy();
+  expect(await P.brief(d, 'Layer 0')).toMatchObject({ notes: 'Layer 0', files: ['v.dxf', 'tai lieu/a.txt'] }); expect((await P.brief(join(root, 'mat'), '')).error).toBeTruthy(); const no = await P.brief(d, null); expect(no).toMatchObject({ notesNotTrusted: true }); expect(no.notes).toBeUndefined();
 });
 it('ghi quy ước: thêm vào cuối, không mất phần cũ', async () => {
   const d = join(root, 'ghi'), f = join(d, 'HERONCAD.md'); mkdirSync(d); await P.remember(d, P.noteLine('Trục dùng nét CENTER')); expect(readFileSync(f, 'utf8')).toMatch(/^# ghi\n[\s\S]*\n- Trục dùng nét CENTER\n$/);

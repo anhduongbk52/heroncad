@@ -23,8 +23,11 @@ process.on('unhandledRejection', error => { console.error(error); log.add({ kind
 app.on('child-process-gone', (_, d) => { if (!['clean-exit', 'killed'].includes(d.reason)) log.add({ kind: 'process', extra: d }); });
 app.on('will-quit', () => { void log.flush(); });
 /** Lỗi trong một yêu cầu của trang: ghi ở đây, nơi còn ngăn xếp thật; trang chỉ nhận được câu báo. */
-const failed = new Map(), handle = ipcMain.handle.bind(ipcMain);
-ipcMain.handle = (ch, fn) => handle(ch, async (...a) => { failed.delete(ch); try { return await fn(...a); } catch (error) { if (error?.expected) throw error; const kind = { read: 'open', 'ref-read': 'open', save: 'save', 'auto-write': 'autosave' }[ch] ?? 'main', r = log.add({ kind, error }); if (r) failed.set(ch, r); throw error; } });
+const failed = new Map(), handle = ipcMain.handle.bind(ipcMain), on = ipcMain.on.bind(ipcMain);
+/** Cửa sổ bản vẽ do openWindow mở. Cửa sổ đọc PDF, ảnh bị chiếm quyền cũng không gọi được gì, trừ kênh reader-* tự kiểm người gửi. */
+const pages = new Set(), okFrom = (ch, e) => pages.has(e.sender.id) || ch.startsWith('reader-');
+ipcMain.on = (ch, fn) => on(ch, (e, ...a) => { if (okFrom(ch, e)) fn(e, ...a); else e.returnValue = null; });
+ipcMain.handle = (ch, fn) => handle(ch, async (...a) => { if (!okFrom(ch, a[0])) throw new Error('sender'); failed.delete(ch); try { return await fn(...a); } catch (error) { if (error?.expected) throw error; const kind = { read: 'open', 'ref-read': 'open', save: 'save', 'auto-write': 'autosave' }[ch] ?? 'main', r = log.add({ kind, error }); if (r) failed.set(ch, r); throw error; } });
 ipcMain.on('err-init', (_, a) => log.init(a?.templates, a?.commands));
 ipcMain.handle('err-add', (_, a) => { const ch = /^Error invoking remote method '([\w-]+)'/.exec(String(a?.error?.message ?? ''))?.[1]; return ch ? failed.get(ch) ?? null : log.add({ kind: a?.kind, error: a?.error, cmds: a?.cmds, n: a?.n }); });
 ipcMain.handle('err-report', () => ({ text: log.report(), count: log.count(), version: VERSION, crash: crashed.splice(0).length > 0 }));
@@ -233,7 +236,7 @@ async function htmlToPdf(html, out) {
 const reader = require('./reader.cjs')();
 function openWindow() {
   const win = new BrowserWindow({ width: 1440, height: 900, minWidth: 820, minHeight: 560, backgroundColor: '#15191d', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), spellcheck: false } });
-  const wc = win.webContents.id; win.on('closed', () => closeStates.delete(wc));
+  const wc = win.webContents.id; pages.add(wc); win.on('closed', () => { pages.delete(wc); closeStates.delete(wc); });
   win.webContents.on('will-prevent-unload', ev => {
     const { dirty, blocks } = closeStates.get(wc) ?? { dirty: true, blocks: [] }, names = blocks.map(b => `"${b}"`).join(', '); closeStates.delete(wc);
     if (!dirty && names) { // mới mở khối ra, chưa đổi gì: không có gì để lưu

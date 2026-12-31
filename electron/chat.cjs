@@ -4,7 +4,7 @@
  */
 const { tr } = require('./lang.cjs');
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
-const fs = require('node:fs'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
 const { readFile, kindOf, SIZE } = require('./files.cjs'), project = require('./project.cjs'), { stateNote } = require('./chat-common.cjs');
 
 /** Mỗi tin nhắn; và phần giữ trong bộ nhớ cho cả cuộc để AI đọc tiếp trang sau. */
@@ -16,8 +16,24 @@ module.exports = function chat({ owns, reader }) {
   const ais = { claude: require('./chat-claude.cjs')({ cwd }), codex: require('./chat-codex.cjs')({ cwd, version: app.getVersion(), browse: u => shell.openExternal(u) }) };
   /** Thư mục dự án chọn gần nhất, dùng cho cửa sổ mở sau. Chỉ hộp thoại của hệ thống mới đổi được. */
   const memo = path.join(app.getPath('userData'), 'project.json');
-  let last = null; try { const f = JSON.parse(fs.readFileSync(memo, 'utf8')).folder; if (typeof f === 'string' && path.isAbsolute(f)) last = f; } catch { /* chưa chọn */ }
-  const setFolder = (t, f) => { t.folder = last = f; fs.promises.writeFile(memo, JSON.stringify({ folder: f })).catch(() => {}); };
+  let last = null, trust = {}; try { const m = JSON.parse(fs.readFileSync(memo, 'utf8')), f = m.folder; if (m.trust && typeof m.trust === 'object') trust = m.trust; if (typeof f === 'string' && path.isAbsolute(f)) last = f; } catch { /* chưa chọn */ }
+  const keep = () => { fs.promises.writeFile(memo, JSON.stringify({ folder: last, trust })).catch(() => {}); };
+  const setFolder = (t, f) => { t.folder = last = f; keep(); };
+  /** AI làm theo HERONCAD.md, nên thư mục nhận từ người khác có thể cài sẵn chỉ dẫn xấu: người dùng phải xem và đồng ý, nội dung đổi thì hỏi lại. Tự mở ra sửa trong lần chạy này thì khỏi hỏi. */
+  const mark = s => createHash('sha256').update(s).digest('hex'), refused = new Map(), editing = new Set();
+  const accept = (dir, s) => { refused.delete(dir); trust = Object.fromEntries([...Object.entries(trust).filter(([d]) => d !== dir).slice(-49), [dir, mark(s)]]); keep(); };
+  async function rules(win, dir) {
+    for (;;) {
+      const s = await project.notesOf(dir), h = mark(s); if (!s.trim() || trust[dir] === h) return s;
+      if (editing.has(dir)) { accept(dir, s); return s; }
+      if (refused.get(dir) === h) return null;
+      const show = s.replace(/\r/g, '').replace(/\n\s*\n+/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/\p{Cf}/gu, ''), cut = show.length > 1200;
+      const { response: r } = await dialog.showMessageBox(win, { type: 'warning', buttons: [tr('Dùng'), tr('Không dùng'), tr('Mở file xem')], defaultId: 1, cancelId: 1, noLink: true, message: tr`Cho AI làm theo ${project.NOTES} trong "${path.basename(dir)}"?`, detail: `${tr('Chỉ đồng ý khi bạn biết ai viết file này. AI sẽ coi đây là chỉ dẫn của bạn.')}\n\n${show.slice(0, 1200)}${cut ? `\n${tr`… còn ${show.length - 1200} ký tự nữa, hãy mở file để xem hết.`}` : ''}` });
+      if (r === 0) { if (mark(await project.notesOf(dir)) !== h) continue; accept(dir, s); return s; }
+      if (r === 1) { refused.set(dir, h); return null; }
+      const f = await project.locate(dir, project.NOTES); if (await shell.openPath(f)) shell.showItemInFolder(f);
+    }
+  }
   const end = t => { const r = t.run; t.run = t.turn = t.told = null; t.busy = t.stopped = false; r?.end(); };
   const clear = t => { end(t); t.session = null; t.files.clear(); };
   const mine = e => { if (!owns(e.sender)) throw new Error('chat'); let t = talks.get(e.sender.id); if (!t) { talks.set(e.sender.id, (t = { ai: 'claude', run: null, session: null, busy: false, stopped: false, turn: null, told: null, folder: last, files: new Map() })); const id = e.sender.id; e.sender.once('destroyed', () => { end(t); talks.delete(id); }); } return t; };
@@ -62,7 +78,7 @@ module.exports = function chat({ owns, reader }) {
     if (t.busy) throw new Error(tr('AI đang trả lời. Hãy đợi hoặc bấm Dừng.'));
     const turn = (t.turn = {}); t.busy = true; let names = [];
     try {
-      names = take(t, files); const parts = await inline(t, names), now = t.folder ? await project.brief(t.folder) : null, key = JSON.stringify(now);
+      names = take(t, files); const parts = await inline(t, names), now = t.folder ? await project.brief(t.folder, await rules(BrowserWindow.fromWebContents(e.sender), t.folder)) : null, key = JSON.stringify(now);
       if (t.turn !== turn) return; // đã sang cuộc khác trong lúc đọc file
       if (t.stopped) { names.forEach(n => t.files.delete(n)); t.busy = t.stopped = false; t.turn = null; e.sender.send('chat', { t: 'end', error: null, stopped: true }); return; }
       if (!t.run) start(e.sender, t);
@@ -74,10 +90,10 @@ module.exports = function chat({ owns, reader }) {
   /** Xem, chọn, bỏ, mở thư mục dự án; mở file quy ước để sửa. */
   ipcMain.handle('chat-folder', async (e, what) => {
     const t = mine(e);
-    if (what === 'pick') { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: tr('Chọn thư mục dự án cho AI'), properties: ['openDirectory'], ...(t.folder && { defaultPath: t.folder }) }); if (!r.canceled && r.filePaths[0]) setFolder(t, r.filePaths[0]); }
+    if (what === 'pick') { const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender), { title: tr('Chọn thư mục dự án cho AI'), properties: ['openDirectory'], ...(t.folder && { defaultPath: t.folder }) }); if (!r.canceled && r.filePaths[0]) { setFolder(t, r.filePaths[0]); refused.delete(t.folder); await rules(BrowserWindow.fromWebContents(e.sender), t.folder); } }
     else if (what === 'drop') setFolder(t, null);
     else if (what === 'show' && t.folder) { const bad = await shell.openPath(t.folder); if (bad) throw new Error(bad); }
-    else if (what === 'notes' && t.folder) { const f = await project.notesFile(t.folder); if (await shell.openPath(f)) shell.showItemInFolder(f); }
+    else if (what === 'notes' && t.folder) { const dir = t.folder, old = await rules(BrowserWindow.fromWebContents(e.sender), dir), f = await project.notesFile(dir); if (old !== null) editing.add(dir); if (await shell.openPath(f)) shell.showItemInFolder(f); }
     return t.folder && { path: t.folder, name: path.basename(t.folder) || t.folder };
   });
   app.on('will-quit', () => { talks.forEach(end); for (const a of Object.values(ais)) a.close(); });
@@ -101,7 +117,7 @@ module.exports = function chat({ owns, reader }) {
         const r = await dialog.showMessageBox(win, { type: 'question', buttons: [tr('Ghi'), tr('Không')], defaultId: 1, cancelId: 1, noLink: true, message: tr`AI muốn ghi thêm vào ${project.NOTES} của dự án "${path.basename(dir)}":`, detail: line, signal: AbortSignal.timeout(240000) });
         if (!win.isDestroyed()) win.flashFrame(false);
         if (r.response !== 0) throw new Error(tr('Người dùng không đồng ý ghi.'));
-        await project.remember(dir, line); return text({ saved: line });
+        const old = await project.notesOf(dir), known = !old || trust[dir] === mark(old); await project.remember(dir, line); if (known) accept(dir, await project.notesOf(dir)); return text({ saved: line });
       },
     },
   };
