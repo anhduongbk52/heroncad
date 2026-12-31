@@ -23,3 +23,25 @@ it('đọc DXF nhị phân, mã nhóm 2 byte và 1 byte', () => {
   }
   expect(() => decodeDxf(enc(file('AC1032'), true).slice(0, 150))).toThrow(/cụt hoặc hỏng/);
 });
+
+/** Chữ đã mã hóa sẵn theo từng bảng mã, vì trình duyệt chỉ có bộ giải mã. */
+const PAGES = [
+  ['ANSI_949', '한국어 도면', 'c7d1b1b9beee20b5b5b8e9'],
+  ['KSC5601', '한국어', 'c7d1b1b9beee'],
+  ['ANSI_950', '繁體中文 許功蓋', 'c163c5e9a4a4a4e520b35ca55cbb5c'],
+  ['ANSI_932', '日本語 表示ソ', '93fa967b8cea20955c8ea6835c'],
+  ['ANSI_936', '简体中文', 'bcf2cce5d6d0cec4'],
+  ['ANSI_874', 'ภาษาไทย', 'c0d2c9d2e4b7c2'],
+  ['ANSI_1258', 'Đuong Ø', 'd0756f6e6720d8'],
+  ['ANSI_1251', 'Чертёж', 'd7e5f0f2b8e6'],
+  ['ANSI_1252', 'Ø25 ±0.1', 'd8323520b1302e31'],
+  ['LA_LUNG', 'Ø25', 'd83235'],
+];
+it('đọc chữ của DXF đời cũ theo bảng mã khai báo, cả dạng chữ lẫn nhị phân', () => {
+  for (const [cp, s, hex] of PAGES) {
+    const raw = String.fromCharCode(...Buffer.from(hex, 'hex')), v = file('AC1015').map(([c, k, x]): V => [c, k, x === 'MAT DUNG' ? '@@' : x]); v.splice(4, 0, [9, 's', '$DWGCODEPAGE'], [3, 's', cp]);
+    const put = (b: Buffer) => { const i = b.indexOf('@@'), r = Buffer.concat([b.subarray(0, i), Buffer.from(raw, 'latin1'), b.subarray(i + 2)]); return r.buffer.slice(r.byteOffset, r.byteOffset + r.length) as ArrayBuffer; };
+    const text = v.filter(([, k]) => k !== 'x').map(([c, , x]) => `${c}\n${x}\n`).join('');
+    for (const b of [put(Buffer.from(enc(v, true))), put(Buffer.from(text))]) { const t = readDxf(decodeDxf(b)).doc.list()[1]; expect((t as unknown as TextS).s, cp).toBe(s); }
+  }
+});

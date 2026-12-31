@@ -51,6 +51,9 @@ export function kindOf(c: number): 's' | 'd' | 'h' | 'i' | 'l' | 'b' | 'x' {
   return c >= 160 && c < 170 ? 'l' : c >= 290 && c < 300 ? 'b' : 's';
 }
 export const isBinary = (buf: ArrayBuffer) => new TextDecoder('latin1').decode(buf.slice(0, 18)) === 'AutoCAD Binary DXF';
+/** Bảng mã chữ của DXF trước 2007 theo $DWGCODEPAGE; tên lạ thì coi như chữ Tây Âu. */
+const CJK: Record<string, string> = { 932: 'shift_jis', 936: 'gbk', gb2312: 'gbk', 949: 'euc-kr', ksc5601: 'euc-kr', 950: 'big5', big5: 'big5' };
+const codePage = (s = ''): string => { const n = s.trim().toLowerCase().replace(/^ansi_/, ''); return CJK[n] ?? (/^(125[0-8]|874)$/.test(n) ? `windows-${n}` : 'windows-1252'); };
 /** Chuyển DXF nhị phân sang dạng chữ để dùng chung một bộ đọc. */
 function decodeBinary(buf: ArrayBuffer, soft: boolean): string {
   const u = new Uint8Array(buf), d = new DataView(buf), out: string[] = [];
@@ -74,7 +77,7 @@ function decodeBinary(buf: ArrayBuffer, soft: boolean): string {
           if (e < 0) throw new RangeError();
           v = dec.decode(u.subarray(i, e)).replace(/[\r\n]+/g, ' '); i = e + 1;
           if (name === '$ACADVER' && c === 1 && v >= 'AC1021') dec = new TextDecoder('utf-8');
-          else if (name === '$DWGCODEPAGE' && c === 3 && dec.encoding !== 'utf-8') { const n = /(\d+)$/.exec(v)?.[1]; try { dec = new TextDecoder(`windows-${n}`); } catch { /* giữ 1252 */ } }
+          else if (name === '$DWGCODEPAGE' && c === 3 && dec.encoding !== 'utf-8') dec = new TextDecoder(codePage(v));
           name = c === 9 ? v : '';
         }
       }
@@ -93,9 +96,9 @@ function decodeBinary(buf: ArrayBuffer, soft: boolean): string {
 export function decodeDxf(buf: ArrayBuffer, soft = false): string {
   const head = new TextDecoder('latin1').decode(buf.slice(0, 20000));
   if (isBinary(buf)) return decodeBinary(buf, soft);
-  const ver = /\$ACADVER\s+1\s+(AC\d+)/.exec(head)?.[1] ?? '', cp = /\$DWGCODEPAGE\s+3\s+ANSI_(\d+)/i.exec(head)?.[1];
+  const ver = /\$ACADVER\s+1\s+(AC\d+)/.exec(head)?.[1] ?? '', cp = /\$DWGCODEPAGE\s+3\s+(\S+)/i.exec(head)?.[1];
   let enc = 'utf-8';
-  if (ver && ver < 'AC1021') enc = cp && cp.startsWith('125') ? `windows-${cp}` : cp === '932' ? 'shift_jis' : cp === '936' ? 'gbk' : 'windows-1252';
+  if (ver && ver < 'AC1021') enc = codePage(cp);
   if (enc !== 'utf-8') { try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { /* không phải UTF-8, dùng bảng mã khai báo */ } }
   return new TextDecoder(enc).decode(buf);
 }
