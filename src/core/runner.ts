@@ -179,7 +179,7 @@ export class Runner {
     this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune();
   }
   /** Báo các vùng gạch vừa mất liên kết. */
-  told() { const n = this.doc.loosened; this.doc.loosened = 0; if (n) this.log(n === 1 ? tr('Đã bỏ liên kết của vùng gạch với đường bao.') : tr`Đã bỏ liên kết của ${n} vùng gạch với đường bao.`); }
+  told() { const n = this.doc.loosened; this.doc.loosened = 0; if (n) this.log(n === 1 ? tr('Đã bỏ liên kết của vùng gạch với đường bao.') : tr`Đã bỏ liên kết của ${n} vùng gạch với đường bao.`); const k = this.doc.unpinned; this.doc.unpinned = 0; if (k) this.log(k === 1 ? tr('Kích thước không còn bám vào hình.') : tr`${k} kích thước không còn bám vào hình.`); }
   prune() { if (this.far.size) { const b = this.ref?.back; if (![...this.far].every(i => b?.get(i))) this.far = new Set([...this.far].filter(i => b?.get(i))); } for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */

@@ -18,6 +18,7 @@ import { TabStyle, stdStyle } from './table';
 import { FldEnv, HOST } from './field';
 import type { MlStyle } from './mline';
 import { follow, rebond } from './bond';
+import { Pin, attach, followDim, pinIds, rebondDims } from './dimbond';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
 export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; desc?: string }
@@ -238,7 +239,7 @@ export class Doc {
   /** Mảnh cắt ra từ id nằm cùng nhóm với nó. */
   joinGroups(id: number, more: number[]) { if (more.length && this.groupsOf(id).length) this.setGroups(this.st.groups.map(g => (g.ids.includes(id) ? { ...g, ids: [...g.ids, ...more] } : g))); }
   private renumber(m: Map<number, number>) {
-    for (const id of [...this.bonds()]) { const e = this.ents.get(id); if (e?.type === 'hatch' && e.bond?.ids.some(l => l.some(i => m.has(i)))) this.put(id, { ...e, bond: { ...e.bond, ids: e.bond.ids.map(l => l.map(i => m.get(i) ?? i)) } }); }
+    for (const id of [...this.bonds()]) { const e = this.ents.get(id); if (e?.type === 'dim' && e.bond?.some(p => pinIds(p).some(i => m.has(i)))) this.put(id, { ...e, bond: e.bond.map(p => ({ ...p, id: m.get(p.id) ?? p.id, ...(p.id2 !== undefined && { id2: m.get(p.id2) ?? p.id2 }), ...(p.vp !== undefined && { vp: m.get(p.vp) ?? p.vp }) })) }); else if (e?.type === 'hatch' && e.bond?.ids.some(l => l.some(i => m.has(i)))) this.put(id, { ...e, bond: { ...e.bond, ids: e.bond.ids.map(l => l.map(i => m.get(i) ?? i)) } }); }
     if (this.hidden.size) this.hidden = new Set([...this.hidden].map(i => m.get(i) ?? i));
     if (this.st.groups.some(g => g.ids.some(i => m.has(i)))) this.setState({ groups: this.st.groups.map(g => ({ ...g, ids: g.ids.map(i => m.get(i) ?? i) })) });
   }
@@ -307,25 +308,37 @@ export class Doc {
 
   lwOf(e: Props): number { return ownLw(e) ?? this.layer(e.wl ?? e.layer).lw; }
 
-  // ---------- Gạch mặt cắt liên kết ----------
-  /** Id các vùng gạch có liên kết; null là chưa lập. */
+  // ---------- Gạch mặt cắt, kích thước liên kết ----------
+  /** Id các vùng gạch và kích thước có liên kết; null là chưa lập. */
   private tied: Set<number> | null = null;
   /** Số vùng gạch vừa mất liên kết, chờ báo cho người dùng. */
   loosened = 0;
-  private bonds() { if (!this.tied) { this.tied = new Set(); for (const e of this.ents.values()) if (e.type === 'hatch' && e.bond) this.tied.add(e.id); } return this.tied; }
+  /** Số kích thước vừa rời khỏi hình của nó. */
+  unpinned = 0;
+  /** DIMASSOC của bản vẽ: 2 là kích thước mới bám vào hình. */
+  get dimAssoc() { const n = parseInt(this.vars.DIMASSOC?.find(p => p[0] === 280)?.[1] ?? '2', 10); return n === 0 || n === 1 ? 1 : 2; }
+  set dimAssoc(n: number) { this.setState({ vars: { ...this.st.vars, DIMASSOC: [[280, String(n)]] } }); }
+  private bonds() { if (!this.tied) { this.tied = new Set(); for (const e of this.ents.values()) if ((e.type === 'hatch' || e.type === 'dim') && e.bond) this.tied.add(e.id); } return this.tied; }
   /** Cuối một bước: vùng gạch có đường bao vừa đổi thì tính lại, ngay trong bước đó. */
   private follow(t: Tx) {
     if (!t.ents.size) return;
     const hit = (id: number) => t.ents.has(id), had = (id: number) => { const r = t.ents.get(id); return r ? r[0] : this.ents.get(id); };
-    for (const id of [...this.bonds()]) {
+    const get = (i: number) => this.ents.get(i), mine = [...this.bonds()]; let more: { fresh: Entity[]; live: Entity[] } | null = null;
+    const news = () => (more ??= (() => { const l = [...t.ents].filter(([i, r]) => r[0] !== this.ents.get(i) && this.ents.has(i)); return { fresh: l.filter(([, r]) => !r[0]).map(([i]) => this.ents.get(i)!), live: l.filter(([, r]) => r[0]).map(([i]) => this.ents.get(i)!) }; })());
+    for (const id of mine) {
+      const e = this.ents.get(id); if (e?.type !== 'dim' || !e.bond || !(hit(id) || e.bond.some(p => pinIds(p).some(hit)))) continue;
+      const n = followDim(e, { get, had, hit, get fresh() { return news().fresh; }, get live() { return news().live; }, find: (d, s) => attach(this, d, undefined, [s])[0] as Pin | undefined });
+      if (n !== e) { this.put(id, n); if (!n.bond) this.unpinned++; }
+    }
+    for (const id of mine) {
       const e = this.ents.get(id); if (e?.type !== 'hatch' || !e.bond || !(hit(id) || e.bond.ids.some(l => l.some(hit)))) continue;
       const n = follow(e, i => this.ents.get(i), had, hit); if (n !== e) { this.put(id, n); if (!n.bond) this.loosened++; }
     }
   }
-  /** from vừa được chép thành các đối tượng to: vùng gạch chép cùng đường bao thì liên kết với bản chép của đường bao. */
+  /** from vừa được chép thành các đối tượng to: vùng gạch, kích thước chép cùng hình của nó thì liên kết với bản chép của hình. */
   retie(from: readonly Entity[], to: readonly number[]) {
-    if (!from.some(e => e.type === 'hatch' && e.bond)) return;
-    const was = to.map(i => this.ents.get(i)!), es = [...was]; this.loosened += rebond(from, es);
+    if (!from.some(e => (e.type === 'hatch' || e.type === 'dim') && e.bond)) return;
+    const was = to.map(i => this.ents.get(i)!), es = [...was]; this.loosened += rebond(from, es); rebondDims(from, es, i => this.ents.get(i), new Map(from.map((e, i) => [e.id, to[i]])));
     this.run(() => es.forEach((e, i) => { if (e !== was[i]) this.put(e.id, e); }));
   }
   begin() { this.tx ??= { log: [], ents: new Map(), state: [this.st, this.st], rev: ++this.revs }; }
@@ -432,7 +445,7 @@ export class Doc {
     const s = this.sp((e ?? this.ents.get(id))?.sp ?? 0);
     if (!this.loading && !this.byAi && !this.touched.has(id)) this.touched.set(id, this.ents.get(id));
     if (e) this.ents.set(id, e); else this.ents.delete(id);
-    if (this.tied) { if (e?.type === 'hatch' && e.bond) this.tied.add(id); else this.tied.delete(id); }
+    if (this.tied) { if ((e?.type === 'hatch' || e?.type === 'dim') && e.bond) this.tied.add(id); else this.tied.delete(id); }
     this.cache = s.list = null; this.version++;
     const x = s.ix;
     if (!x) return;
@@ -463,7 +476,7 @@ export class Doc {
     return this.run(() => {
       s = this.restyle(s);
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
-      if (s.type === 'hatch' && s.bond) { const { bond, ...r } = s; s = r; } // bản chép không theo đường bao của bản gốc: xem retie
+      if ((s.type === 'hatch' || s.type === 'dim') && s.bond) { const { bond, ...r } = s; s = r as Shape; } // bản chép không theo hình của bản gốc: xem retie
       const id = this.nextId++;
       const props: Props = { layer: p?.layer ?? this.home(s) };
       const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw, lts = p ? p.lts : this.lts;
@@ -709,7 +722,7 @@ export class Doc {
     if (this.tx) return this.replace(id, s);
     this.begin(); this.tx!.look = id; this.replace(id, s); this.commit();
     const b = this.undos.at(-1), a = this.undos.at(-2);
-    if (a && b?.look === id && a.look === id) { a.ents.get(id)![1] = b.ents.get(id)![1]; a.rev = b.rev; this.undos.pop(); }
+    if (a && b?.look === id && a.look === id) { for (const [k, [o, n]] of b.ents) { const r = a.ents.get(k); if (r) r[1] = n; else a.ents.set(k, [o, n]); } a.rev = b.rev; this.undos.pop(); }
   }
   setPslt(on: boolean) { this.setState({ pslt: on }); }
   /** Thay toàn bộ danh sách layout khi đọc file. */

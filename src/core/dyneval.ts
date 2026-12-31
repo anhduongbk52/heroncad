@@ -2,6 +2,7 @@
 import { Pt, TAU, add, ang, dist, dot, mul, norm, perp, polar, pt, sub, unit } from './geom';
 import type { AttS, Entity, HatchS, InsertS, Props, Shape, TextS } from './entities';
 import { follow, rebond } from './bond';
+import { rebondDims } from './dimbond';
 import { type BlockDef, insertMat, makeAtts, tagsOf, uses } from './blocks';
 import { type Keep, type Klass, type Raw, boundTo, up } from './dynkeep';
 import { type DNode, type Pair, type VSet, fromBits, fromText } from './dynnode';
@@ -204,7 +205,7 @@ function save(e: InsertS, d: BlockDef, g: Graph, st: State): Keep {
 /** Lần chèn mới từ tình trạng st. Tên khối ẩn danh do nơi đưa vào bản vẽ đặt. */
 function build(e: InsertS, d: BlockDef, g: Graph, st: State): InsertS {
   look(st, g); if (st.ents.some(x => x.type === 'hatch' && x.bond)) { const now = new Map(st.ents.map(x => [x.id, x])), had = new Map(st.was.map(x => [x.id, x])); st.ents = st.ents.map(x => (x.type === 'hatch' && x.bond ? follow(x, i => now.get(i), i => had.get(i), () => true) : x)); }
-  const ents = st.ents.map((x, i) => ({ ...x, id: i + 1 })); rebond(st.ents, ents); const def: BlockDef = { name: '*U', base: d.base, ents, of: d }, n: InsertS = { ...e, def, rep: save(e, d, g, st) }; if (!e.att?.length) return n;
+  const ents = st.ents.map((x, i) => ({ ...x, id: i + 1 })); rebond(st.ents, ents); rebondDims(st.ents, ents); const def: BlockDef = { name: '*U', base: d.base, ents, of: d }, n: InsertS = { ...e, def, rep: save(e, d, g, st) }; if (!e.att?.length) return n;
   const was = new Map(tagsOf(e.def).map(t => [t.tag, t])), now = new Map(tagsOf(def).map(t => [t.tag, t])), at = (t?: Entity & TextS) => t && JSON.stringify([t.p, t.rot, t.h, t.inv]), made = makeAtts(n, (t, v) => e.att!.find(a => a.tag === t)?.s ?? v);
   return { ...n, att: e.att.map((a): AttS & Props => { const w = was.get(a.tag), q = now.get(a.tag), m = made?.find(x => x.tag === a.tag); if (!w || !q || !m || at(w) === at(q)) return a; const { inv, ...r } = { ...m, ...(a.fld && { fld: a.fld }) } as AttS & Props; return q.inv ? { ...r, inv: true as const } : r; }) };
 }

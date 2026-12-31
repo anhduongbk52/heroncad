@@ -4,6 +4,7 @@ import { Bond, Entity, HatchS, Shape, Vtx, bbox, edges, isClosed } from './entit
 import { flatten, inside, sameForm } from './hatch';
 import { Loop, buildRegions, faceAt, trace } from './region';
 import { bare } from './width';
+import { rebondDims } from './dimbond';
 import * as O from './ops';
 
 /** Một vòng biên và các đối tượng tạo nên nó. */
@@ -155,7 +156,7 @@ export function rebond(from: readonly Entity[], to: Entity[]): number {
   next.forEach((e, i) => { to[i] = e; }); return lost;
 }
 /** Hình của khối: vùng gạch chỉ giữ liên kết với đường bao cùng nằm trong khối. */
-export const inBlock = (es: readonly Entity[], to: Entity[] = [...es]): Entity[] => { rebond(es, to); return to; };
+export const inBlock = (es: readonly Entity[], to: Entity[] = [...es]): Entity[] => { rebond(es, to); rebondDims(es, to); return to; };
 /** Những vòng của một mạng đường, kèm ít đối tượng nhất đủ tạo nên từng vòng. */
 export const rimsOf = (ls: readonly Loop[], es: readonly Entity[]): Rim[] => ls.map(l => {
   let rest = l.segs; const out: Entity[] = [];

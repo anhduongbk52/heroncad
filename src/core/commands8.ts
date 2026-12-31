@@ -16,6 +16,7 @@ import { type CalVal, feedCal, parseCal, showCal } from './cal';
 import { SNAP_NAMES } from './snap';
 import { LWEIGHTS, nearLw } from './doc';
 import type { Doc, Group } from './doc';
+import { addDim } from './dimbond';
 import * as O from './ops';
 import type { Cmd, Command } from './runner';
 import { Runner, parseNum } from './runner';
@@ -270,7 +271,7 @@ function* cDimArc(h: Runner): Cmd {
   const p1 = primAt(k, k.sw > 0 ? 0 : 1), p2 = primAt(k, k.sw > 0 ? 1 : 0), m = primAt(k, 0.5), { h: th, ds, ov, st, lf, dec } = h.doc.dimProps('aligned');
   // Đường kích thước luôn nằm trên góc của cung, chuột chỉ quyết định bán kính
   const mk = (q: Pt): DimS => ({ type: 'dim', kind: 'angular', arc: true, p1, p2, p3: polar(k.c, Math.max(dist(k.c, q), 1e-6), ang(sub(m, k.c))), p4: k.c, rot: 0, h: th, dec, ds, ...(ov && { ov }), ...(st && { st }), ...(lf !== undefined && { lf }) });
-  const q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, preview: q => [mk(q)] }); if (isPt(q)) h.doc.add(mk(q));
+  const q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, preview: q => [mk(q)] }); if (isPt(q)) addDim(h.doc, mk(q));
 }
 const straightDim = (e: Entity): e is Entity & DimS => isDim(e) && (e.kind === 'linear' || e.kind === 'aligned');
 const dirOf = (d: DimS) => (d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)));

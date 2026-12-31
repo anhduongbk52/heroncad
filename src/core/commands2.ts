@@ -20,6 +20,7 @@ import type { Doc } from './doc';
 import { parentName } from './dimstyle';
 import { styleOf } from './dimgeo';
 import { isTab } from './table';
+import { addDim } from './dimbond';
 import type { Ans, Cmd, Command, Runner } from './runner';
 
 export type Picked = { e: Entity; p: Pt };
@@ -110,7 +111,7 @@ function* cCenterLine(h: Runner): Cmd {
 
 // ---------- Kích thước ----------
 function* cDimAngular(h: Runner): Cmd {
-  const place = function* (c: Pt, mk: (q: Pt) => DimS | null): Cmd {
+  const place = function* (c: Pt, mk: (q: Pt) => DimS | null, on?: [Pt, Pt]): Cmd {
     const ok = (q: Pt) => { const d = dist(q, c) > 1e-9 ? mk(q) : null; return d && dimArc(d).sw > 1e-9 ? d : null; };
     let text: string | undefined;
     for (;;) {
@@ -119,7 +120,7 @@ function* cDimAngular(h: Runner): Cmd {
       if (!isPt(q)) { const s = yield* askFree(tr('Chữ kích thước (<> là giá trị đo)'), text ?? '<>'); text = !s || s === '<>' ? undefined : s; continue; }
       const d = ok(q);
       if (!d) throw new O.OpError(tr('Không xác định được góc.'));
-      h.doc.add({ ...d, ...(text && { text }) }); return;
+      addDim(h.doc, { ...d, ...(text && { text }) }, on); return;
     }
   };
   const a = yield* pickAs(h, tr('Chọn cung, đường tròn hoặc đường thẳng'), a => round(a.e, a.p) ?? straight(a), '', { opts: { V: tr('Đỉnh và hai điểm') } }); // Enter là chỉ đỉnh, như AutoCAD
@@ -150,7 +151,7 @@ function* cDimAngular(h: Runner): Cmd {
   if (!isPick(b)) return;
   const m = b.v, c = intersect({ k: 's', ...ab(l) }, { k: 's', ...ab(m) }, true, true)[0];
   if (!c) throw new O.OpError(tr('Hai đường song song nên không có góc.'));
-  yield* place(c, q => { const r = rays(c, [l.a, l.b], [m.a, m.b], q); return r && mkDim(h, { kind: 'angular', p1: r[0], p2: r[1], p3: q, p4: c }); });
+  yield* place(c, q => { const r = rays(c, [l.a, l.b], [m.a, m.b], q); return r && mkDim(h, { kind: 'angular', p1: r[0], p2: r[1], p3: q, p4: c }); }, [a.p, b.p]);
 }
 const ab = (l: LineS) => ({ a: l.a, b: l.b });
 /** Nối tiếp hoặc chung gốc từ kích thước thẳng gần nhất. */
@@ -173,7 +174,7 @@ const chain = (baseline: boolean) => function* (h: Runner): Cmd {
     if (!isPt(a)) { if ('opt' in a && a.opt === 'U') { const [n, p] = marks.pop()!; h.doc.back(n); prev = p; } else prev = yield* pick(); continue; }
     const e = mk(a);
     if (dimValue(e) < 1e-9) { h.log(tr('Kích thước theo phương này bằng 0.'), true); continue; }
-    marks.push([h.doc.mark(), d]); h.doc.add(e); prev = e;
+    marks.push([h.doc.mark(), d]); addDim(h.doc, e); prev = e;
   }
 };
 

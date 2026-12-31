@@ -13,6 +13,7 @@ import type { Cmd, Runner } from './runner';
 import { G, askOpt, askPt, isPt, select } from './ask';
 import { boundOf } from './hatch';
 import { rebond } from './bond';
+import { rebondDims } from './dimbond';
 import { mapFld } from './table';
 import { refsIn } from './field';
 
@@ -91,7 +92,7 @@ export class RefEdit {
   give(ids: Iterable<number>): number {
     const t = this.doc, es = [...ids].map(i => t.get(i)).filter((e): e is Entity => !!e); if (!es.length) return 0;
     const w = t.work ?? { out: [], put: [] }; let n = Math.max(this.main.top, ...w.put.map(e => e.id + 1));
-    const to = es.map(e => ({ ...e, id: n++, ...(this.main.space && { sp: this.main.space }) }) as Entity); rebond(es, to);
+    const to = es.map(e => ({ ...e, id: n++, ...(this.main.space && { sp: this.main.space }) }) as Entity); rebond(es, to); rebondDims(es, to);
     t.run(() => { t.setWork({ out: w.out, put: [...w.put, ...to] }); t.remove(es.map(e => e.id)); });
     return es.length;
   }
@@ -150,8 +151,12 @@ export class RefEdit {
 }
 const uneven = (name: string) => tr`Khối "${name}" được chèn với tỷ lệ X khác tỷ lệ Y: cung tròn, chữ, kích thước vẽ tại chỗ sẽ bị méo khi ghi vào khối.`;
 const middle = (t: TextS & Entity): Pt => { const b = textBox(t), x = (b.x0 + b.x1) / 2, y = (b.y0 + b.y1) / 2, c = Math.cos(t.rot), s = Math.sin(t.rot); return add(t.p, pt(x * c - y * s, x * s + y * c)); };
+/** Chỗ bám của kích thước, không kể vị trí đã tính: hai lần tính lệch nhau ở số lẻ cuối. */
+const ids4 = (e: Entity) => (e.type === 'dim' ? e.bond?.map(({ at, t, ...p }) => p) : undefined);
 /** Mặt cắt trong to còn liên kết với đường bao thì trỏ sang id mới. keep: đối tượng đã đúng, không đụng tới. */
 function bond(from: readonly Entity[], to: Entity[], ids: Map<number, number>, keep: (i: number) => boolean = () => false, get?: (id: number) => Entity | undefined) {
+  // Kích thước: dựng lại từ liên kết đang có, chỉ thay đối tượng khi khác bản cũ để khối không đổi thì không bị ghi lại
+  if ([...from, ...to].some(e => e.type === 'dim' && e.bond)) { const next = [...to]; rebondDims(from, next, undefined, ids); next.forEach((n, i) => { const e = from[i]; if (n.type !== 'dim' || e?.type !== 'dim') return; let d: Entity = n; if (!e.bond && n.bond) { const { bond, ...r } = n; d = r as Entity; } if (JSON.stringify(ids4(d)) !== JSON.stringify(ids4(to[i]))) to[i] = d; }); }
   if (!from.some(e => e.type === 'hatch' && e.bond)) return;
   const old = new Map(from.map(e => [e.id, e])), now = new Map(to.map(e => [e.id, e]));
   from.forEach((e, i) => {

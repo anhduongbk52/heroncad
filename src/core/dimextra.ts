@@ -7,6 +7,7 @@ import { isPick, pickOne } from './commands2';
 import { expand } from './blocks';
 import { dimGeo } from './dimgeo';
 import { DimE, DimX, crossings, jogPts } from './dimx';
+import { addDim } from './dimbond';
 import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
 
@@ -37,7 +38,7 @@ function* cDimJogged(h: Runner): Cmd {
   // Chữ và đoạn nhọn nằm giữa cung và chỗ gập
   const mk = (q: Pt, j: Pt): DimS => { const d: DimS = { ...base(q), x: { jog: { c, j } } }, g = jogPts(d, Math.PI / 4), u = unit(sub(d.p2, o)); if (!g) return d; const t = dot(sub(q, o), u), lo = dot(sub(g.q, o), u); return { ...d, p3: add(o, mul(u, t > r || (t > lo && t < r) ? t : (lo + r) / 2)) }; };
   const auto = (q: Pt) => mid(c, base(q).p2), q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, preview: q => [mk(q, auto(q))] }); if (!isPt(q)) return;
-  const j = yield* askPt(tr('Vị trí chỗ gập'), { noSnap: true, preview: j => [mk(q, j)] }); h.doc.add(mk(q, isPt(j) ? j : auto(q)));
+  const j = yield* askPt(tr('Vị trí chỗ gập'), { noSnap: true, preview: j => [mk(q, j)] }); addDim(h.doc, mk(q, isPt(j) ? j : auto(q)));
 }
 const straight = (e?: Entity): e is DimE => isDim(e) && (e.kind === 'linear' || e.kind === 'aligned');
 function* cJogLine(h: Runner): Cmd {

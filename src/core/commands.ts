@@ -17,6 +17,8 @@ import { MORE10 } from './commands10';
 import { XCLIP } from './xclip';
 import { SETUP } from './setup';
 import { DIMEXTRA } from './dimextra';
+import { DIMASSOCS } from './dimassoc';
+import { addDim } from './dimbond';
 import { ARRAYS, ArrSpec, flatArray, mkArray } from './array';
 import { SPLINEDIT } from './splinedit';
 import { MLINES } from './mline';
@@ -934,7 +936,7 @@ const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
   for (;;) {
     const c = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, opts: { T: tr('Chữ'), ...(kind === 'linear' && { H: tr('Ngang'), V: tr('Đứng'), R: tr('Xoay') }) }, preview: q => [mk(q)] });
     if (!c) return;
-    if (isPt(c)) { const d = mk(c); if (dimValue(d) < 1e-9) { h.log(tr('Kích thước theo phương này bằng 0.'), true); if (dir === null) return; dir = null; continue; } h.doc.add(d); return; }
+    if (isPt(c)) { const d = mk(c); if (dimValue(d) < 1e-9) { h.log(tr('Kích thước theo phương này bằng 0.'), true); if (dir === null) return; dir = null; continue; } addDim(h.doc, d); return; }
     if (!('opt' in c)) continue;
     if (c.opt === 'T') text = yield* dimText(text);
     else if (c.opt === 'H') dir = 0;
@@ -952,7 +954,7 @@ const dimRound = (kind: 'radius' | 'diameter') => function* (h: Runner): Cmd {
   for (;;) {
     const q = yield* askPt(tr('Vị trí chữ kích thước'), { noSnap: true, opts: { T: tr('Chữ') }, preview: q => [full(q)] });
     if (!q) return;
-    if (isPt(q)) { h.doc.add(full(q)); return; }
+    if (isPt(q)) { addDim(h.doc, full(q)); return; }
     text = yield* dimText(text);
   }
 };
@@ -1050,6 +1052,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MORE10, ...XCLIP, ...SETUP, ...DIMEXTRA, ...ARRAYS, ...SPLINEDIT, ...MLINES, ...BLOCKATT, ...CMDLINE, ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MORE10, ...XCLIP, ...SETUP, ...DIMEXTRA, ...DIMASSOCS, ...ARRAYS, ...SPLINEDIT, ...MLINES, ...BLOCKATT, ...CMDLINE, ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

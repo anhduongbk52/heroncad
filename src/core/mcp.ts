@@ -25,6 +25,7 @@ import { TableData, tableCmd, tableOf } from './table';
 import { boundsOf } from './ops';
 import { paperName } from './vport';
 import { scaleText } from './scale';
+import { tieDim } from './dimbond';
 
 export class McpError extends Error {}
 type J = Record<string, unknown>;
@@ -159,15 +160,15 @@ function propsOf(o: J, d: Doc, made: Set<string>, base?: Props): Props {
 function draw(c: Ctx, a: J) {
   const d = c.doc, l = Array.isArray(a.entities) && a.entities.length ? (a.entities as J[]) : bad(tr('"entities" phải là danh sách đối tượng, ít nhất một.')), { h } = runner(c), made = new Set<string>();
   if (l.length > 5000) bad(tr('Mỗi lần vẽ tối đa 5000 đối tượng.'));
-  const ids = once(d, () => l.map((o, i) => {
+  const ids = once(d, () => { const ids = l.map((o, i) => {
     try {
       if (!o || typeof o !== 'object') bad(tr('phải là một đối tượng JSON.'));
       const p = propsOf(o, d, made);
-      if (o.type !== 'table') return d.add(fromJson(o, d, h), p);
+      if (o.type !== 'table') return d.add(fromJson(o, d, h), p); // kích thước bám vào hình sau khi vẽ đủ, vì hình có thể nằm sau trong danh sách
       const at = ptOf(o, 'at'); h.exec({ name: 'TABLE', aliases: [], label: '', group: '' }, tableCmd(h, tableJson(o, h))); h.point(at);
       const id = d.list().at(-1)!.id; d.setProps([id], p); return id;
     } catch (e) { return e instanceof McpError ? bad(tr`entities[${i}]: ${e.message} Chưa vẽ đối tượng nào.`) : bad(`entities[${i}]: ${(e as Error).message}`); }
-  }));
+  }); ids.forEach(i => tieDim(d, i)); return ids; });
   const b = boundsOf(ids.map(i => d.get(i)!));
   return { ids, ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }), ...(made.size && { newLayers: [...made] }) };
 }

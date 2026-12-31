@@ -205,10 +205,10 @@ export class TabOut {
   /** Trường của chữ trong hình bảng, ô c dùng chung. rec: khối của bảng. */
   attachCell(c: Cell, owner: string, rec: string, tab: Tab): string | undefined { return this.attach(c, owner, true, tab, h => { let m = this.drawn.get(rec); if (!m) this.drawn.set(rec, (m = new Map())); m.set(c, h); }); }
   /** Từ điển mở rộng mang trường của một đối tượng chữ. */
-  attach(e: { s: string; fld?: Fld } | undefined, owner: string, mt = false, tab?: Tab, got?: (h: string) => void): string | undefined {
-    const fl = e && fldOf(e); if (!fl) return undefined;
-    const { w, H } = this.o, a = H(), b = H(), h = this.field(fl, b, true, mt, tab); if (!h) return undefined; got?.(h);
-    this.objs.push(() => w(0, 'DICTIONARY', 5, a, 330, owner, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'ACAD_FIELD', 360, b, 0, 'DICTIONARY', 5, b, 102, '{ACAD_REACTORS', 330, a, 102, '}', 330, a, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'TEXT', 360, h));
+  attach(e: { s: string; fld?: Fld } | undefined, owner: string, mt = false, tab?: Tab, got?: (h: string) => void, more: string[] = []): string | undefined {
+    const { w, H } = this.o, fl = e && fldOf(e), alone = () => { if (!more.length) return undefined; const a = H(); this.objs.push(() => w(0, 'DICTIONARY', 5, a, 330, owner, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, more[0], 360, more[1])); return a; }; if (!fl) return alone();
+    const a = H(), b = H(), h = this.field(fl, b, true, mt, tab); if (!h) return alone(); got?.(h);
+    this.objs.push(() => w(0, 'DICTIONARY', 5, a, 330, owner, 100, 'AcDbDictionary', 280, 1, 281, 1, ...(more.length ? [3, more[0], 360, more[1]] : []), 3, 'ACAD_FIELD', 360, b, 0, 'DICTIONARY', 5, b, 102, '{ACAD_REACTORS', 330, a, 102, '}', 330, a, 100, 'AcDbDictionary', 280, 1, 281, 1, 3, 'TEXT', 360, h));
     return a;
   }
   /** Phần AcDbTable của bản ghi; w(2, tên khối) và điểm chèn đã được ghi trước. */
@@ -237,6 +237,8 @@ export class TabOut {
       w(94, 0, 300, num ? esc(num.fmt) : '', 302, esc(num ? num.v : txt.length > 250 ? '' : txt), 304, 'ACVALUE_END');
     });
   }
+  /** Chỉ các từ điển của đối tượng, khi không có bảng hay trường nào. */
+  loose() { this.objs.forEach(o => o()); }
   /** Ghi các đối tượng phụ; trả các mục cho từ điển gốc. */
   objects(root: string, all: TabStyle[]) {
     const { w, H, f, esc } = this.o; all.forEach(s => this.styleH(s));

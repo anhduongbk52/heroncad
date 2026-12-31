@@ -11,6 +11,7 @@ import { type Rich, layout } from './mtext';
 import { FONTS, faceOf, type Face, type Styled, type TextStyle } from './style';
 import { type Ink, setText } from './glyphs';
 import type { DimX } from './dimx';
+import type { Pin } from './dimbond';
 import type { ArrSpec } from './array';
 import type { Fld } from './field';
 import { BlockDef, expand } from './blocks';
@@ -53,7 +54,7 @@ export interface Cut { v: Pt[]; off?: true; inv?: true }
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm: ngắt, gập, khung kiểm tra. */ x?: DimX; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm: ngắt, gập, khung kiểm tra. */ x?: DimX; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number; /** Chỗ bám của các điểm vào hình (DIMASSOC = 2). */ bond?: Pin[] }
 export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }

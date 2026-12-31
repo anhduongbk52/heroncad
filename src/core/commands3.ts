@@ -3,6 +3,7 @@ import { isDep } from './refs';
 import { tr } from './lang';
 import { Pt, add, dot, mul, polar, pt, sub, unit, same } from './geom';
 import { DimS, Entity, HatchS, Shape } from './entities';
+import { addDim } from './dimbond';
 import * as O from './ops';
 import { G, askNum, askOpt, askPt, deg, isPt, num, select, strip, askAng, nested } from './ask';
 import { PATTERNS, hatchSegs, restyle } from './hatch';
@@ -122,7 +123,7 @@ function* cOrdinate(h: Runner): Cmd {
     for (;;) {
       const q = yield* askPt(tr('Vị trí chữ'), { base: p, noSnap: true, opts: { X: tr('Tọa độ X'), Y: tr('Tọa độ Y') }, preview: q => (same(p, q) ? [] : [ordinate(h, p, q, rot(q))]) });
       if (!q) return;
-      if (isPt(q)) { if (!same(p, q)) h.doc.add(ordinate(h, p, q, rot(q))); break; }
+      if (isPt(q)) { if (!same(p, q)) addDim(h.doc, ordinate(h, p, q, rot(q))); break; }
       if ('opt' in q) force = q.opt === 'X' ? 0 : Math.PI / 2;
     }
   }
@@ -166,7 +167,7 @@ function* cQdim(h: Runner): Cmd {
     if (!isPt(a)) { if ('opt' in a) h.mem.qdim = a.opt; continue; }
     const ds = quickDims(h, es, a, h.mem.qdim);
     if (!ds.length) throw new O.OpError(h.mem.qdim === 'R' || h.mem.qdim === 'D' ? tr('Trong phần đã chọn không có đường tròn hay cung.') : tr('Không đủ điểm để ghi kích thước.'));
-    ds.forEach(d => h.doc.add(d)); h.log(tr`Đã ghi ${ds.length} kích thước.`);
+    ds.forEach(d => addDim(h.doc, d)); h.log(tr`Đã ghi ${ds.length} kích thước.`);
     return;
   }
 }
