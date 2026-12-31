@@ -13,7 +13,7 @@ import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
 import { TextStyle } from './style';
-import { makeAtts } from './blocks';
+import { makeAtts, nameOf } from './blocks';
 import { swapped } from './mtext';
 import { retext, sizeLead } from './leader';
 import type { Doc } from './doc';
@@ -562,7 +562,7 @@ export function describe(e: Entity, d: Doc): string {
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);
   else if (e.type === 'ellipse') more.push(tr`tâm ${at(e.c)}`); else if (e.type === 'xline') more.push(e.ray ? tr('tia') : tr('vô hạn'), tr`qua ${at(e.p)}`, tr`góc ${num(norm(ang(e.u)) / deg)}°`); else if (e.type === 'spline') more.push(e.fit ? tr`đi qua ${e.fit.length} điểm` : tr`${e.c.length} điểm điều khiển`, tr`bậc ${e.deg}`, e.closed ? tr('kín') : tr('hở')); else if (e.type === 'poly') more.push(tr`${e.v.length} đỉnh`, e.closed ? tr('kín') : tr('hở'), ...(isWide(e) ? [tr`bề rộng ${evenWidth(e) === null ? tr('thay đổi') : num(evenWidth(e)!)}`] : []));
   else if (e.type === 'text') more.push(`"${e.s}"`, tr`tại ${at(e.p)}`, tr`cao ${num(e.h)}`); else if (e.type === 'point') more.push(tr`tại ${at(e.p)}`);
-  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${e.def.name}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'wipe') more.push(tr`${e.v.length} đỉnh`); else if (e.type === 'image') more.push(`"${e.def.name}"`, refPath(e.def, d.path), tr`tại ${at(e.o)}`, `${num(len(e.u))} × ${num(len(e.v))}`, tr`góc ${num(ang(e.u) / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'viewport') more.push(tr`tỷ lệ ${scaleText(e.k * (d.layouts.find(l => l.id === e.sp)?.u ?? 1))}`, tr`khổ ${num(e.w)} × ${num(e.h)}`, ...(e.lock ? [tr('khóa tỷ lệ')] : []), ...(e.off ? [tr('đang tắt')] : [])); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
+  else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${nameOf(e.def)}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'wipe') more.push(tr`${e.v.length} đỉnh`); else if (e.type === 'image') more.push(`"${e.def.name}"`, refPath(e.def, d.path), tr`tại ${at(e.o)}`, `${num(len(e.u))} × ${num(len(e.v))}`, tr`góc ${num(ang(e.u) / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'viewport') more.push(tr`tỷ lệ ${scaleText(e.k * (d.layouts.find(l => l.id === e.sp)?.u ?? 1))}`, tr`khổ ${num(e.w)} × ${num(e.h)}`, ...(e.lock ? [tr('khóa tỷ lệ')] : []), ...(e.off ? [tr('đang tắt')] : [])); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
   if (L) more.push(tr`dài ${num(L)}`);
   if (S) more.push(tr`diện tích ${num(S)}`);
   return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype === 'BYBLOCK' ? 'ByBlock' : e.ltype}` : ''}${e.lts ? tr`, tỷ lệ nét ${e.lts}` : ''}${e.lw !== undefined && e.lw >= 0 ? tr`, dày ${(e.lw / 100).toFixed(2)} mm` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
@@ -570,7 +570,7 @@ export function describe(e: Entity, d: Doc): string {
 function* cList(h: Runner): Cmd { const es = yield* select(h); es.slice(0, 50).forEach(e => h.log(describe(e, h.doc))); if (es.length > 50) h.log(tr`... và ${es.length - 50} đối tượng khác.`); }
 function* cId(h: Runner): Cmd { const p = yield* askPt(tr('Điểm cần xem tọa độ')); if (isPt(p)) h.log(`X = ${num(p.x)}, Y = ${num(p.y)}`); }
 function* cSimilar(h: Runner): Cmd {
-  const es = yield* select(h, tr('Chọn đối tượng mẫu, Enter để tiếp tục')), k = (e: Entity) => `${e.type} ${e.layer} ${e.type === 'insert' ? e.def.name : ''}`, ks = new Set(es.map(k));
+  const es = yield* select(h, tr('Chọn đối tượng mẫu, Enter để tiếp tục')), k = (e: Entity) => `${e.type} ${e.layer} ${e.type === 'insert' ? nameOf(e.def) : ''}`, ks = new Set(es.map(k));
   h.sel = new Set(h.doc.list().filter(e => h.doc.isEditable(e) && ks.has(k(e))).map(e => e.id));
   h.log(tr`Đang chọn ${h.sel.size} đối tượng cùng loại và cùng layer.`);
 }

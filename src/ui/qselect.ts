@@ -1,4 +1,5 @@
 /** Hộp thoại lọc chọn (QSELECT, FILTER). */
+import { nameOf } from '../core/blocks';
 import { tr } from '../core/lang';
 import { Color, Entity, TYPE_NAMES } from '../core/entities';
 import { Criteria, FilterMode, PROPS, Prop, filterSel } from '../core/filter';
@@ -16,7 +17,7 @@ export function filterDialog(h: Runner, done: (s: Set<number>) => void) {
   let mode: FilterMode = h.req ? 'add' : h.sel.size ? mem.mode : 'new';
   const count = el('p', { className: 'plot-info' });
   const pick = (label: string, opts: [string, string][], v: string, set: (v: string) => void) => { const s = el('select', { onchange: () => { set(s.value); update(); } }, ...opts.map(([k, l]) => el('option', { value: k }, l))); s.value = v; if (s.selectedIndex < 0) { s.selectedIndex = 0; set(s.value); } return el('label', {}, el('span', {}, label), s); };
-  const any: [string, string] = ['', tr('Bất kỳ')], cols = uniq(e => e.color), blocks = uniq(e => (e.type === 'insert' && !e.def.tol ? e.def.name : undefined));
+  const any: [string, string] = ['', tr('Bất kỳ')], cols = uniq(e => e.color), blocks = uniq(e => (e.type === 'insert' && !e.def.tol ? nameOf(e.def) : undefined));
   const text = el('input', { value: c.text ?? '', placeholder: tr('Bất kỳ'), oninput: () => { c.text = text.value.trim() || undefined; update(); } });
   const num = el('input', { value: c.num === undefined ? '' : String(c.num), className: 'num', ariaLabel: tr('Giá trị so sánh'), oninput: () => { const v = parseFloat(num.value.replace(',', '.')); c.num = Number.isFinite(v) ? v : undefined; update(); } });
   const result = () => filterSel(d0, h.sel, c, mode);

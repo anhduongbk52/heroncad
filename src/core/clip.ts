@@ -4,6 +4,7 @@ import { Pt, pt, sub } from './geom';
 import { Entity, InsertS, Shape } from './entities';
 import { BlockDef, makeAtts, uses } from './blocks';
 import { Doc, Layer } from './doc';
+import { tiedDown } from './dyneval';
 import { readDxf, writeDxf } from './dxf';
 import { askPt, isPt, moved } from './ask';
 import { fieldsOf, moveRefs } from './table';
@@ -77,15 +78,16 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
   t.ltypes = d.ltypes; t.setLtscale(d.ltscale); t.styles = d.styles; t.dimStyles = d.dimStyles; t.dimStyle = d.dimStyle; t.dimOver = d.dimOver;
   for (const l of d.layers) if (l.name === '0') t.updateLayer('0', l); else t.addLayer(l);
   for (const b of d.blocks) if (b !== def && !uses(b, def.name)) t.defineBlock(b);
-  const m = def.base.x || def.base.y ? O.translate(pt(-def.base.x, -def.base.y)) : null;
+  const m = !def.dyn && (def.base.x || def.base.y) ? O.translate(pt(-def.base.x, -def.base.y)) : null;
   t.retie(def.ents, def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv })));
   t.textStyle = d.textStyle; t.settle();
   return t;
 }
-/** Ghi bản vẽ tạm trở lại khối; cả thao tác là một bước hoàn tác. Trả về lý do nếu không được. */
-export function saveBlock(d: Doc, t: Doc, name: string): string | null {
-  const def: BlockDef = { name, base: pt(0, 0), ents: t.list() };
+/** Ghi bản vẽ tạm trở lại khối; cả thao tác là một bước hoàn tác. spare: khi ràng buộc không cho lưu thì cất phần đang sửa thành một khối thường tên khác (dùng cho bản tự lưu). Trả về lý do nếu không được. */
+export function saveBlock(d: Doc, t: Doc, name: string, spare = false): string | null {
+  const old = d.block(name), def: BlockDef = { name, base: old?.dyn ? old.base : pt(0, 0), ents: t.list(), ...(old?.dyn && { dyn: old.dyn }) };
   if (uses(def, name)) return tr('Khối không thể chứa chính nó.');
+  const held = tiedDown(old, def.ents); if (held && !spare) return held; if (held) { def.name = freeName(d, name); delete def.dyn; def.ents = def.ents.map(({ tie, ...e }) => e as Entity); }
   d.begin();
   for (const l of t.layers) { const o = d.layers.find(x => x.name === l.name); if (!o) d.addLayer(l); else if (JSON.stringify(o) !== JSON.stringify(l)) d.updateLayer(l.name, l); }
   for (const b of t.blocks) if (d.block(b.name) !== b) d.defineBlock(b);

@@ -1,4 +1,5 @@
 /** Công cụ cho bản vẽ kỹ thuật: đánh số chi tiết, ký hiệu cắt lìa, chữ theo đường, thống kê khối, tiếp tuyến, đặc trưng tiết diện. */
+import { nameOf } from './blocks';
 import { tr } from './lang';
 import { Pt, TAU, add, ang, bulgePrim, cross, dist, intersect, mid, mul, norm, perp, polar, primAt, primLen, primNearest, pt, same, sub, unit } from './geom';
 import { DimS, Entity, PolyS, Shape, TextS, Vtx, area, curveLen, edges, isClosed, line, metrics, nearest, poly, prims, styled } from './entities';
@@ -217,7 +218,7 @@ function* cBlockList(h: Runner): Cmd {
   const use = (es: Entity[]) => es.flatMap(e => (e.type === 'insert' && !generated(e.def) && !/^BANG_ACAD_\d+$/i.test(e.def.name) ? [e] : [])), sel = [...h.sel].flatMap(i => h.doc.get(i) ?? []), ins = use(sel.length ? sel : h.doc.visible());
   if (!ins.length) throw new O.OpError(tr('Không có khối nào để thống kê.'));
   const by = new Map<string, number>();
-  for (const e of ins) by.set(e.def.name, (by.get(e.def.name) ?? 0) + 1);
+  for (const e of ins) by.set(nameOf(e.def), (by.get(nameOf(e.def)) ?? 0) + 1);
   const rows = [...by].sort((a, b) => a[0].localeCompare(b[0], 'vi', { numeric: true })).map(([k, n], i) => [String(i + 1), k, String(n)]);
   h.log(tr`${by.size} loại khối, ${ins.length} khối${sel.length ? tr(' trong phần chọn') : tr(' trên các layer đang hiện')}.`);
   h.sel.clear();

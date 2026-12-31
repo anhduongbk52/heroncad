@@ -1,4 +1,5 @@
 /** Lọc chọn đối tượng theo thuộc tính (QSELECT, FILTER). */
+import { nameOf } from './blocks';
 import { tr } from './lang';
 import { Color, Entity, area, curveLen, dimValue } from './entities';
 import type { Doc } from './doc';
@@ -23,7 +24,7 @@ export function matches(e: Entity, c: Criteria): boolean {
   if (c.layer && e.layer !== c.layer) return false;
   if (c.color !== undefined && (c.color === 'BYLAYER' ? e.color !== undefined : e.color !== c.color)) return false;
   if (c.ltype && (c.ltype === 'BYLAYER' ? e.ltype !== undefined : e.ltype !== c.ltype)) return false;
-  if (c.block && !(e.type === 'insert' && e.def.name === c.block)) return false;
+  if (c.block && !(e.type === 'insert' && nameOf(e.def) === c.block)) return false;
   if (c.text && !texts(e).some(s => s.toLowerCase().includes(c.text!.toLowerCase()))) return false;
   if (c.prop && c.num !== undefined) {
     const v = measure(e, c.prop), tol = 1e-4 * Math.max(1, Math.abs(c.num));

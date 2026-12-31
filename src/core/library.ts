@@ -42,7 +42,7 @@ const sigs = new WeakMap<BlockDef, string>();
 /** Dấu nhận dạng nội dung khối: bỏ số thứ tự, làm tròn số lẻ, kiểu chữ và khối con chỉ xét tên. */
 function sig(d: BlockDef): string {
   let s = sigs.get(d); if (s) return s;
-  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || k === 'bond' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
+  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || k === 'bond' || k === 'tie' || k === 'rep' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
   // Thứ tự khóa trong đối tượng tùy nơi tạo ra nó
   s = JSON.stringify(JSON.parse(s), (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   sigs.set(d, s); return s;
@@ -56,7 +56,7 @@ export function bringBlock(doc: Doc, it: LibItem, how: Clash = 'use'): BlockDef 
   for (const n of bad) if (how === 'rename' || doc.block(n)!.xref) { const own = all(it.def).find(b => same(b.name, n))!.name; let i = 1, t = `${own}_${i}`; while (doc.block(t) || taken.has(t.toLowerCase())) t = `${own}_${++i}`; taken.add(t.toLowerCase()); ren.set(n, t); }
   bring(doc, { es: [{ type: 'insert', def: it.def, p: pt(0, 0), sx: 1, sy: 1, rot: 0, layer: '0', id: 1 } as Entity], base: pt(0, 0), layers: it.from.layers.map(({ frozen, ...l }) => l), ltypes: it.from.ltypes });
   const lay = (n: string) => doc.layers.find(l => l.name === n)?.name ?? doc.layers.find(l => same(l.name, n))?.name ?? '0', own = <T extends Props>(e: T): T => ({ ...e, layer: lay(e.layer) }), memo = new Map<BlockDef, BlockDef>();
-  const go = (d: BlockDef): BlockDef => { const hit = memo.get(d); if (hit) return hit; const r = { ...d, name: ren.get(d.name.toLowerCase()) ?? d.name, ents: d.ents.map(e => { const n = own(e); return n.type === 'insert' ? ({ ...n, def: go(n.def), ...(n.att && { att: n.att.map(own) }) } as Entity) : n; }) }; memo.set(d, r); return r; };
+  const go = (d: BlockDef): BlockDef => { const hit = memo.get(d); if (hit) return hit; const r = { ...d, name: ren.get(d.name.toLowerCase()) ?? d.name, ents: d.ents.map(e => { const n = own(e); return n.type === 'insert' ? ({ ...n, def: go(n.def), ...(n.att && { att: n.att.map(own) }) } as Entity) : n; }), ...(d.of && { of: go(d.of) }) }; memo.set(d, r); return r; };
   const put = (d: BlockDef): BlockDef => { const id = doc.add({ type: 'insert', def: d, p: pt(0, 0), sx: 1, sy: 1, rot: 0 }), r = (doc.get(id) as Entity & InsertS).def; doc.remove([id]); return r; };
   for (const d of all(it.def)) {
     const n = go(d), key = d.name.toLowerCase();

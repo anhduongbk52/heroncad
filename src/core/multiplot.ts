@@ -6,7 +6,7 @@ import type { Cmd, Runner } from './runner';
 import type { Ink } from './ctb';
 import { printable } from './doc';
 import { bbox } from './entities';
-import { expand, insertMat, partOn } from './blocks';
+import { expand, insertMat, nameOf, partOn } from './blocks';
 import { valuesOf } from './frame';
 import { Pt, add, ang, dist, dot, mul, norm, polar, pt, sub } from './geom';
 import { apply as applyP, boundsOf, rotation, transform } from './ops';
@@ -86,7 +86,7 @@ export function sheetsOf(d: Doc, es: Entity[]): Found {
     let r: Omit<Sheet, 'id' | 'sp' | 'label'> | null = null; if (e.type === 'insert') r = ofInsert(d, e);
     else { const p = polyRect(e); if (p) { texts ??= d.list(e.sp ?? 0).filter(x => d.isVisible(x)).flatMap((x): Entity[] => (x.type === 'insert' ? expand(d.face(x) as typeof x) : [x])).filter(x => x.type === 'text'); r = aim(p, reading(texts, p) ?? 0); } }
     if (!r) { skipped++; continue; }
-    const v = e.type === 'insert' ? valuesOf(e) : {}; all.push({ ...r, id: e.id, sp: e.sp ?? 0, plain: e.type !== 'insert', label: v.SO_BAN_VE || v.TEN_BAN_VE || (e.type === 'insert' && !e.def.name.startsWith('*') ? e.def.name : '') });
+    const v = e.type === 'insert' ? valuesOf(e) : {}; all.push({ ...r, id: e.id, sp: e.sp ?? 0, plain: e.type !== 'insert', label: v.SO_BAN_VE || v.TEN_BAN_VE || (e.type === 'insert' && !nameOf(e.def).startsWith('*') ? nameOf(e.def) : '') });
   }
   const inside = (a: Sheet, b: Sheet) => corners(a).every(p => holds(b, p)), out: typeof all = [];
   // Đường bao vẽ quanh nhiều khung của HeronCAD không phải là một tờ
@@ -129,7 +129,7 @@ export function* cSheets(h: Runner, done: (f: Found) => void): Cmd {
     if (!a || !('opt' in a)) break;
     const p = yield* pickOne(h, tr('Chọn một khối mẫu')); if (!isPick(p)) continue;
     if (p.e.type !== 'insert') { h.log(tr('Đối tượng này không phải khối.'), true); continue; }
-    const n = p.e.def.name.toLowerCase(); for (const e of h.doc.visible()) if (e.type === 'insert' && e.def.name.toLowerCase() === n) h.sel.add(e.id);
+    const n = nameOf(p.e.def).toLowerCase(); for (const e of h.doc.visible()) if (e.type === 'insert' && nameOf(e.def).toLowerCase() === n) h.sel.add(e.id);
   }
   const es = [...h.sel].flatMap(i => h.doc.get(i) ?? []); if (!es.length) return;
   const f = sheetsOf(h.doc, es);

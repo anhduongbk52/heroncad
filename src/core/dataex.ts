@@ -1,7 +1,7 @@
 /** Trích số liệu: đếm khối, đọc thuộc tính, layer, chiều dài, diện tích rồi lọc, gộp, xếp thành bảng, XLSX hoặc CSV. */
 import { tr } from './lang';
 import { Entity, InsertS, Props, Shape, TYPE_NAMES, area, curveLen } from './entities';
-import { insertMat } from './blocks';
+import { insertMat, nameOf } from './blocks';
 import { flatLoops, inside } from './hatch';
 import { generated } from './clip';
 import { compose, transform, type Mat } from './ops';
@@ -55,7 +55,7 @@ export function collect(doc: Doc, s: Pick<Spec, 'space' | 'nested' | 'xref' | 'h
     const g = m ? (transform(e as Shape, m) as Shape) : (e as Shape), v: Obj['v'] = { type: TYPE_NAMES[e.type], name: TYPE_NAMES[e.type], layer, space: where, file, color: e.color === undefined || e.color === 256 ? byLayer : e.color === 0 ? by : typeof e.color === 'number' ? e.color : String(e.color), ltype: e.ltype ?? byLayer, lw: e.lw === undefined || e.lw < 0 ? byLayer : e.lw / 100, lts: e.lts ?? 1 };
     let k = `t:${e.type}`;
     if (g.type === 'insert') {
-      k = `b:${g.def.name}`; Object.assign(v, { name: g.def.name, x: g.p.x * q, y: g.p.y * q, rot: (((g.rot * 180) / Math.PI) % 360 + 360) % 360, sx: Math.abs(g.sx), sy: Math.abs(g.sy), mirror: g.sx * g.sy < 0 ? tr('Có') : tr('Không') });
+      k = `b:${nameOf(g.def)}`; Object.assign(v, { name: nameOf(g.def), x: g.p.x * q, y: g.p.y * q, rot: (((g.rot * 180) / Math.PI) % 360 + 360) % 360, sx: Math.abs(g.sx), sy: Math.abs(g.sy), mirror: g.sx * g.sy < 0 ? tr('Có') : tr('Không') });
       for (const a of (e as InsertS).att ?? []) if (a.tag !== 'HERONPART') v[ATT + a.tag] = typed(a.s);
     } else if (g.type === 'text') { v.text = g.s; v.x = g.p.x * q; v.y = g.p.y * q; v.rot = (((g.rot * 180) / Math.PI) % 360 + 360) % 360; }
     else if (g.type === 'hatch') v.area = hatchArea(g) * q * q;

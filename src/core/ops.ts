@@ -429,7 +429,7 @@ function reArc(e: ArcS, a: Pt, z: Pt): ArcS {
   const p = bulgePrim(a, z, (2 * e.r * (1 - Math.cos(sweep(e.a0, e.a1) / 2))) / c); return p.k === 'a' ? { ...e, ...arcShape(p) } : e;
 }
 /** Dời đỉnh từ v sang w: đoạn cong giữ chiều cao cung như AutoCAD, nên bulge đổi theo chiều dài dây. */
-const bend = (v: Vtx[], w: Vtx[], closed: boolean): Vtx[] => w.map((q, i) => { const j = (i + 1) % v.length; if (!q.b || (!closed && !j)) return q; const a = dist(v[i], v[j]), z = dist(q, w[j]); return Math.abs(a - z) < 1e-9 || z < 1e-9 ? q : { ...q, b: (q.b * a) / z }; });
+export const bend = (v: Vtx[], w: Vtx[], closed: boolean): Vtx[] => w.map((q, i) => { const j = (i + 1) % v.length; if (!q.b || (!closed && !j)) return q; const a = dist(v[i], v[j]), z = dist(q, w[j]); return Math.abs(a - z) < 1e-9 || z < 1e-9 ? q : { ...q, b: (q.b * a) / z }; });
 /** Kéo giãn: đỉnh nằm trong một trong các khung b dời theo d, đỉnh khác đứng yên. */
 export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
   const has = (p: Pt) => (Array.isArray(b) ? b.some(x => inBox(x, p)) : inBox(b, p)), mv = <T extends Pt>(p: T): T => (has(p) ? { ...p, ...add(p, d) } : p);

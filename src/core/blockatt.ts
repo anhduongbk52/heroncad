@@ -1,26 +1,27 @@
 /** BATTMAN: quản lý thuộc tính của khối; SPELL: soát chính tả. */
 import { tr } from './lang';
 import { Entity, InsertS, TextS, bbox } from './entities';
-import { G, askDist, askOpt, askText, num } from './ask';
-import { BlockDef, makeAtts, same, tagsOf } from './blocks';
+import { G, askDist, askOpt, askText, num, select } from './ask';
+import { BlockDef, makeAtts, nameOf, same, tagsOf } from './blocks';
 import { isPick, pickOne } from './commands2';
 import { misspelt, suggest } from './spell';
 import { pt } from './geom';
 import { retyped } from './mtext';
 import * as O from './ops';
+import { resetDyn } from './dyneval';
 import type { Cmd, Command, Runner } from './runner';
 
 const err = (s: string): never => { throw new O.OpError(s); };
 /** Dựng lại thuộc tính của mọi lần chèn theo định nghĩa, giữ giá trị đã điền; from: tag mới → tag cũ. */
-function sync(h: Runner, name: string, from: Map<string, string>, was: Map<number, InsertS['att']>) { for (const e of h.doc.every()) if (e.type === 'insert' && same(e.def.name, name)) { const old = was.get(e.id); h.doc.replace(e.id, { ...e, att: makeAtts(e, (t, v) => old?.find(x => x.tag === (from.get(t) ?? t))?.s ?? v) }); } }
+function sync(h: Runner, name: string, from: Map<string, string>, was: Map<number, InsertS['att']>) { for (const e of h.doc.every()) if (e.type === 'insert' && same(nameOf(e.def), name)) { const old = was.get(e.id); h.doc.replace(e.id, { ...e, att: makeAtts(e, (t, v) => old?.find(x => x.tag === (from.get(t) ?? t))?.s ?? v) }); } }
 /** Thay danh sách thuộc tính của khối, đối tượng khác giữ nguyên thứ tự. */
 export function setTags(h: Runner, d: BlockDef, tags: (Entity & TextS)[], from = new Map<string, string>()) {
-  const was = new Map(h.doc.every().flatMap(e => (e.type === 'insert' && same(e.def.name, d.name) ? [[e.id, e.att] as const] : []))), rest = d.ents.filter(e => !(e.type === 'text' && e.tag)), e = h.doc.defineBlock({ ...d, ents: [...rest, ...tags].map((e, i) => (e.id === i + 1 ? e : { ...e, id: e.id })) }); if (e) return err(e); sync(h, d.name, from, was);
+  const was = new Map(h.doc.every().flatMap(e => (e.type === 'insert' && same(nameOf(e.def), d.name) ? [[e.id, e.att] as const] : []))), rest = d.ents.filter(e => !(e.type === 'text' && e.tag)), e = h.doc.defineBlock({ ...d, ents: [...rest, ...tags].map((e, i) => (e.id === i + 1 ? e : { ...e, id: e.id })) }); if (e) return err(e); sync(h, d.name, from, was);
 }
 function* cBattman(h: Runner): Cmd {
   const bs = h.doc.blocks.filter(b => !b.xref && !b.tab && tagsOf(b).length); if (!bs.length) return err(tr('Bản vẽ không có khối nào có thuộc tính.'));
-  const own = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined; let name = own?.type === 'insert' && tagsOf(own.def).length ? own.def.name : ''; h.sel.clear();
-  if (!name) { const a = yield* pickOne(h, tr('Chọn khối có thuộc tính'), { opts: { N: tr('Gõ tên') } }); if (!a) return; if (isPick(a)) { if (a.e.type !== 'insert' || !tagsOf(a.e.def).length) return err(tr('Khối này không có thuộc tính.')); name = a.e.def.name; } else { const n = yield* askText(tr`Tên khối (${bs.slice(0, 12).map(b => b.name).join(', ')})`, bs[0].name); if (!n) return; name = bs.find(b => same(b.name, n))?.name ?? err(tr`Không có khối "${n}".`); } }
+  const own = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined; let name = own?.type === 'insert' && tagsOf(own.def).length ? nameOf(own.def) : ''; h.sel.clear();
+  if (!name) { const a = yield* pickOne(h, tr('Chọn khối có thuộc tính'), { opts: { N: tr('Gõ tên') } }); if (!a) return; if (isPick(a)) { if (a.e.type !== 'insert' || !tagsOf(a.e.def).length) return err(tr('Khối này không có thuộc tính.')); name = nameOf(a.e.def); } else { const n = yield* askText(tr`Tên khối (${bs.slice(0, 12).map(b => b.name).join(', ')})`, bs[0].name); if (!n) return; name = bs.find(b => same(b.name, n))?.name ?? err(tr`Không có khối "${n}".`); } }
   const askTag = function* (tags: (Entity & TextS & { tag: string })[]): G<number> { const n = tags.length > 1 ? yield* askText(tr`Mã thuộc tính (${tags.map(t => t.tag).join(', ')})`, tags[0].tag) : tags[0].tag; const i = tags.findIndex(t => t.tag.toLowerCase() === (n ?? '').toLowerCase()); if (i < 0) h.log(tr`Không có thuộc tính "${n ?? ''}".`, true); return i; };
   for (;;) {
     const d = h.doc.block(name)!, tags = tagsOf(d); if (!tags.length) return; h.log(tr`Khối ${name}: ${tags.map((t, i) => `${i + 1}. ${t.tag} = "${t.s}" (${t.prompt || t.tag}, ${num(t.h)}${t.hid ? tr(', ẩn') : ''})`).join('; ')}`);
@@ -59,7 +60,13 @@ function* cSpell(h: Runner): Cmd {
   }
   h.log(seen ? tr`Đã xem ${seen} từ, sửa ${fixed} chỗ.` : tr('Không thấy từ tiếng Việt nào viết sai. Tiếng Anh và từ không dấu chưa được soát.'));
 }
+function* cReset(h: Runner): Cmd {
+  const es = yield* select(h, tr('Chọn khối động cần trả về ban đầu, Enter để tiếp tục')); let n = 0;
+  h.doc.begin(); for (const e of es) { const r = e.type === 'insert' && resetDyn(e); if (!r || e.type !== 'insert') continue; const was = e.def; h.doc.replace(e.id, r); if (was.of) h.doc.removeBlock(was.name); n++; } h.doc.commit(); h.sel.clear();
+  h.log(n ? tr`Đã trả ${n} khối động về ban đầu.` : tr('Phần chọn không có khối động nào đã đổi hình.'), !n);
+}
 export const BLOCKATT: Command[] = [
+  { name: 'RESETBLOCK', aliases: [], label: tr('Trả khối động về ban đầu'), group: tr('Vẽ'), run: cReset },
   { name: 'BATTMAN', aliases: ['BATTMGR'], label: tr('Quản lý thuộc tính khối'), group: tr('Vẽ'), run: cBattman },
   { name: 'SPELL', aliases: ['SP'], label: tr('Soát chính tả tiếng Việt'), group: tr('Công cụ'), run: cSpell },
 ];

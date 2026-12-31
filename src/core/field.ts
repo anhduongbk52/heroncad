@@ -1,4 +1,5 @@
 /** Trường (FIELD) và biểu thức: mã viết như AutoCAD, %<\AcVar Date \f "d/M/yyyy">%. Tham chiếu đối tượng dùng id trong bản vẽ: %<\_ObjId 12>%. */
+import { nameOf } from './blocks';
 import { locale } from './lang';
 import { type DwgProps, propVar } from './dwgprops';
 import { TAU, Pt } from './geom';
@@ -104,7 +105,7 @@ export function propOf(e: Shape & { layer?: string; ltype?: string; lts?: number
     case 'rotation': return e.type === 'insert' || e.type === 'text' ? { n: e.rot, ang: true } : null;
     case 'height': return e.type === 'text' ? N(e.h) : null;
     case 'textstring': case 'contents': return e.type === 'text' ? { s: e.s } : null;
-    case 'name': case 'effectivename': return e.type === 'insert' ? { s: e.def.name } : null;
+    case 'name': case 'effectivename': return e.type === 'insert' ? { s: nameOf(e.def) } : null;
     case 'measurement': return e.type === 'dim' ? N(dimValue(e)) : null;
     case 'numberofvertices': return e.type === 'poly' ? N(e.v.length) : null;
     default: return null;

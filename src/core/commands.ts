@@ -34,6 +34,7 @@ import { PATTERNS, hatchSegs, mkHatch } from './hatch';
 import { Regions, buildRegions, loopsAt, regionAt } from './region';
 import { Rim, inBlock, mkBond, rimsOf } from './bond';
 import { type BlockDef, badName, makeAtts, tagsOf } from './blocks';
+import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
 import type { Ans, Cmd, Command, Req, Runner } from './runner';
 
 /** Đầu cuối của nét vẽ gần nhất và hướng đi ra, để vẽ nối tiếp. */
@@ -964,7 +965,12 @@ function* cZoom(h: Runner): Cmd {
 }
 /** Kéo điểm nắm của đối tượng đang chọn. */
 export function* gripCmd(h: Runner, e: Entity, i: number): Cmd {
-  const g = O.grips(e)[i], a = yield* askPt(tr('Vị trí mới của điểm nắm'), { base: g, preview: q => [O.moveGrip(e, i, q)] });
+  const g = gripsOf(e)[i], d = g.dyn;
+  if (d && e.type === 'insert') {
+    if (d.kind === 'flip' || d.kind === 'list') { let n = d.kind === 'flip' ? flipDyn(e, d) : null; if (d.kind === 'list') { const o = d.prop!.opts!, v = yield* askText(tr`${d.prop!.label} (${o.map((x, i) => `${i + 1}. ${x}`).join(', ')})`, String(d.prop!.v)); if (!v) return; n = setDyn(e, d.prop!.id, d.prop!.key, o.find(x => x === v) ?? o[Number(v) - 1] ?? v); } if (n) place(h.doc, e.id, n); else throw new O.OpError(tr('Giá trị không có trong danh sách của khối động.')); return; }
+    const a = yield* askPt(d.prop ? tr`Vị trí mới của điểm nắm ${d.prop.label}` : tr('Vị trí mới của điểm nắm'), { base: g, preview: q => { const n = dragDyn(e, d.id, q); return n ? [n] : []; } }), n = isPt(a) && dragDyn(e, d.id, a); if (n) place(h.doc, e.id, n); return;
+  }
+  const a = yield* askPt(tr('Vị trí mới của điểm nắm'), { base: g, preview: q => [O.moveGrip(e, i, q)] });
   if (isPt(a)) h.doc.replace(e.id, O.moveGrip(e, i, a));
 }
 export const GRIP: Command = { name: 'GRIP', aliases: [], label: tr('Điểm nắm'), group: '' };

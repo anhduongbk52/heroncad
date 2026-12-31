@@ -7,7 +7,7 @@ import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly,
 import { Picked, isPick, pickAs, pickOne } from './commands2';
 import { isDep } from './refs';
 import { swapped } from './mtext';
-import { explodeInsert, makeAtts, badName as badBlock } from './blocks';
+import { explodeInsert, makeAtts, nameOf, badName as badBlock } from './blocks';
 import { VARS, textH, tipName, TIPS, DimOver, DimStyle } from './dimstyle';
 import { applyDim, badName, setDimStyles, setTextStyles } from './dimcmd';
 import { mkSpline } from './spline';
@@ -147,7 +147,7 @@ function* cAddSelected(h: Runner): Cmd {
   const one = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, a = one ? { e: one } : yield* pickOne(h, tr('Chọn đối tượng mẫu'));
   if (!a || typeof a === 'string') return;
   const e = a.e, c = h.find(e.type === 'dim' ? (e.arc ? 'DIMARC' : DRAWDIM[e.kind]) : DRAW[e.type] ?? '')?.run ?? err(tr('Không vẽ thêm được loại đối tượng này.')), d = h.doc, was = { layer: d.current, color: d.color, ltype: d.ltype, lw: d.lw, lts: d.lts };
-  h.sel.clear(); if (e.type === 'insert' && !e.def.tab) h.mem.block = e.def.name; if (e.type === 'text') h.mem.textH = e.h; if (e.type === 'hatch') { h.mem.hatch = e.pattern; h.mem.hScale = e.scale; h.mem.hAngle = e.angle; }
+  h.sel.clear(); if (e.type === 'insert' && !e.def.tab) h.mem.block = nameOf(e.def); if (e.type === 'text') h.mem.textH = e.h; if (e.type === 'hatch') { h.mem.hatch = e.pattern; h.mem.hScale = e.scale; h.mem.hAngle = e.angle; }
   const set = (p: typeof was) => { if (d.current !== p.layer) d.setCurrent(p.layer); d.color = p.color; d.ltype = p.ltype; d.lw = p.lw; d.lts = p.lts; };
   set({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts });
   try { yield* c(h); } finally { set(was); }
@@ -333,8 +333,8 @@ function* cBurst(h: Runner): Cmd {
 const swapAll = (h: Runner, e: Entity, parts: Entity[], src: (Entity | undefined)[] = []) => { const to = parts.map(p => h.doc.add(p as Shape, strip(p))); h.doc.joinGroups(e.id, to); h.doc.remove(e.id); back(h, src, to); };
 function* cAttSync(h: Runner): Cmd {
   const a = yield* pickOne(h, tr('Chọn một khối có thuộc tính')); if (!isPick(a)) return; const b = a.e; if (b.type !== 'insert' || !b.def.ents.some(e => e.type === 'text' && e.tag)) return err(tr('Khối này không có thuộc tính.'));
-  let n = 0; for (const e of h.doc.every()) if (e.type === 'insert' && e.def.name === b.def.name && h.doc.isEditable(e)) { h.doc.replace(e.id, { ...e, att: makeAtts(e, (t, v) => e.att?.find(x => x.tag === t)?.s ?? v) }); n++; }
-  h.log(tr`Đã cập nhật thuộc tính của ${n} lần chèn khối ${b.def.name}.`);
+  let n = 0; for (const e of h.doc.every()) if (e.type === 'insert' && nameOf(e.def) === nameOf(b.def) && h.doc.isEditable(e)) { h.doc.replace(e.id, { ...e, att: makeAtts(e, (t, v) => e.att?.find(x => x.tag === t)?.s ?? v) }); n++; }
+  h.log(tr`Đã cập nhật thuộc tính của ${n} lần chèn khối ${nameOf(b.def)}.`);
 }
 function* cRename(h: Runner): Cmd {
   const d = h.doc, o = yield* askOpt(tr('Đổi tên loại nào'), { B: tr('Khối'), LA: 'Layer', S: tr('Kiểu chữ'), D: tr('Kiểu kích thước'), LO: 'Layout', G: tr('Nhóm') }, 'B');

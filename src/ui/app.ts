@@ -5,7 +5,7 @@ import { lang, locale, nextLang, saveLang, tr } from '../core/lang';
 import { Box, Pt, add, ang, boxOf, dist, mul, polar, pt, sub, dot, unit } from '../core/geom';
 import { Entity, Shape, TYPE_NAMES, inWindow, bbox } from '../core/entities';
 import { Doc } from '../core/doc';
-import { faceIn } from '../core/blocks';
+import { faceIn, nameOf } from '../core/blocks';
 import { NEW } from '../core/dimstyle';
 import { Command, Runner, parseNum, rubber } from '../core/runner';
 import { frameCmd, frameOf } from '../core/frame';
@@ -13,7 +13,8 @@ import { frameDialog } from './frame';
 import { COMMANDS, GRIP, gripCmd, insertCmd } from '../core/commands';
 import { active as modes, glyph, osnap, osnapDialog, osnapMenu, saveOsnap } from './osnap';
 import { SNAP_NAMES, Snap, SnapMode, Tracker, findSnap, fromOsmode, toOsmode } from '../core/snap';
-import { Grip, boundsOf, grips } from '../core/ops';
+import { Grip, boundsOf } from '../core/ops';
+import { type DynGrip, gripsOf, place, setDyn, whyDyn } from '../core/dyneval';
 import { nested } from '../core/ask';
 import { RefEdit, refcloseCmd, refeditCmd, refsetCmd, whyNot, inPlace } from '../core/refedit';
 import { Clip, PasteMode, extract, generated, makeClip, openBlock, pack, pasteCmd, saveBlock, unpack } from '../core/clip';
@@ -147,13 +148,28 @@ function paintMark(r: number, all: boolean) {
   if (!h.active && chosen.length && cfg.grips && chosen.length <= cfg.gripMax) {
     const k = cfg.grip, bar = 1.6 * k; mc.fillStyle = '#2f7fd6'; mc.strokeStyle = '#dcecff'; mc.lineWidth = 1;
     for (const e of chosen) for (const [g] of knobs(e)) { const s = view.toS(g);
+      if (g.dyn) { dynKnob(g.dyn, s, k); continue; }
       if (g.hub) { mc.beginPath(); mc.arc(s.x, s.y, k + 1, 0, 7); mc.fill(); mc.stroke(); continue; }
       if (g.edge) { const u = sub(view.toS(add(g, g.edge)), s); mc.save(); mc.translate(s.x, s.y); mc.rotate(Math.atan2(u.y, u.x)); mc.fillRect(-bar, -k / 2, 2 * bar, k); mc.strokeRect(-bar, -k / 2, 2 * bar, k); mc.restore(); continue; }
       mc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); mc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
   }
 }
 /** Điểm nắm nhìn thấy được, kèm số thứ tự; cạnh quá ngắn trên màn hình thì bỏ điểm giữa. */
-const knobs = (e: Entity) => grips(e).map((g, i): [Grip, number] => [g, i]).filter(([g]) => !g.edge || Math.hypot(g.edge.x, g.edge.y) * view.scale > 8 * cfg.grip);
+/** Điểm nắm của khối động, hình như AutoCAD: mũi tên kéo, tròn xoay, hai mũi tên lật, tam giác mở danh sách. */
+function dynKnob(g: DynGrip, s: Pt, k: number) {
+  const t = view.toS(add(g.p, g.dir ?? pt(1, 0))), a = Math.atan2(t.y - s.y, t.x - s.x), l = k + 2, path = (...ps: number[]) => { mc.beginPath(); for (let i = 0; i < ps.length; i += 2) if (i) mc.lineTo(ps[i] * l, ps[i + 1] * l); else mc.moveTo(ps[i] * l, ps[i + 1] * l); mc.closePath(); mc.fill(); mc.stroke(); };
+  mc.save(); mc.fillStyle = '#35c4ea'; mc.translate(s.x, s.y);
+  if (g.kind === 'turn') { mc.beginPath(); mc.arc(0, 0, l, 0, 7); mc.fill(); mc.stroke(); } else if (g.kind === 'list') path(-1.1, -0.7, 1.1, -0.7, 0, 0.9);
+  else { if (g.dir) mc.rotate(a); if (g.kind === 'flip') { mc.rotate(Math.PI / 2); path(0.2, -1, 1.4, 0, 0.2, 1); path(-0.2, -1, -1.4, 0, -0.2, 1); } else if (g.dir) path(-0.6, -1.1, 1.3, 0, -0.6, 1.1); else path(-0.9, -0.9, 0.9, -0.9, 0.9, 0.9, -0.9, 0.9); }
+  mc.restore();
+}
+/** Danh sách giá trị mở từ điểm nắm của khối động. */
+function dynMenu(x: Entity, g: DynGrip, p: Pt) {
+  if (x.type !== 'insert' || !g.prop?.opts) return; const doc = h.doc, o = g.prop;
+  onceBox.replaceChildren(el('div', { className: 'once-head' }, o.label), ...o.opts!.map(v => el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); const now = h.doc === doc && doc.get(x.id); if (now !== x) return; const n = setDyn(x, o.id, o.key, v); if (n) place(doc, x.id, n); refresh(); draw(true); } }, v, el('kbd', {}, v === String(o.v) ? '✓' : ''))));
+  placeMenu(p);
+}
+const knobs = (e: Entity) => gripsOf(e).map((g, i): [Grip & { dyn?: DynGrip }, number] => [g, i]).filter(([g]) => !g.edge || Math.hypot(g.edge.x, g.edge.y) * view.scale > 8 * cfg.grip);
 function paint() {
   queued = false; writer?.place();
   const r = devicePixelRatio || 1, all = baseDirty;
@@ -323,7 +339,8 @@ over.addEventListener('pointerdown', e => {
   if (r && r.kind !== 'select') return;
   if (boxFrom) { endBox(e.shiftKey); return; }
   if (!r && cfg.grips) for (const id of h.sel) {
-    const x = h.doc.get(id)!, i = h.sel.size <= cfg.gripMax ? knobs(x).find(([g]) => dist(view.toS(g), mouse) < cfg.grip + 3)?.[1] ?? -1 : -1;
+    const x = h.doc.get(id)!, near = h.sel.size <= cfg.gripMax ? knobs(x).filter(([g]) => dist(view.toS(g), mouse) < cfg.grip + 3) : [], on = near.find(([g]) => g.dyn) ?? near[0], i = on?.[1] ?? -1;
+    if (on?.[0].dyn?.kind === 'list') { const g = on[0].dyn, at = mouse; downAt = mouse; press = () => dynMenu(x, g, at); return; }
     if (i >= 0) { h.exec(GRIP, gripCmd(h, x, i)); return; }
   }
   // Nhả tại chỗ là chọn đối tượng dưới con trỏ; kéo đi thì thành khung quét, dù bắt đầu ngay trên đối tượng
@@ -345,7 +362,7 @@ function stackMenu(es: Entity[], w: Pt, withShift: boolean) {
   const at = mouse, req = h.req, doc = h.pool, lay = new Map(doc.layers.map(l => [l.name, l.color]));
   onceBox.replaceChildren(el('div', { className: 'once-head' }, tr`Chọn 1 trong ${es.length} đối tượng`), ...es.slice(0, 20).map(e => {
     const b = el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); if (h.pool !== doc || h.req !== req || !doc.get(e.id)) return; if (req?.kind === 'pick') h.pick(e.id, w, withShift); else choose(e, withShift); } },
-      el('span', { className: 'it' }, el('span', { className: 'sw', style: `background:${cssColor(e.color === 0 ? 7 : e.color ?? lay.get(e.layer) ?? 7)}` }), e.type === 'insert' ? `${TYPE_NAMES.insert} ${e.def.name}` : TYPE_NAMES[e.type]), el('kbd', {}, e.layer));
+      el('span', { className: 'it' }, el('span', { className: 'sw', style: `background:${cssColor(e.color === 0 ? 7 : e.color ?? lay.get(e.layer) ?? 7)}` }), e.type === 'insert' ? `${TYPE_NAMES.insert} ${nameOf(e.def)}` : TYPE_NAMES[e.type]), el('kbd', {}, e.layer));
     b.onpointerenter = b.onfocus = () => { peek = e.id; draw(); }; b.onpointerleave = b.onblur = () => { if (peek === e.id) { peek = null; draw(); } };
     return b;
   }));
@@ -741,6 +758,7 @@ async function openFile(f: Picked): Promise<string> {
       const lostNow = [...Object.entries(r.skipped).map(([k, n]) => `${k}: ${n}`), ...Object.entries(r.converted).map(([k, n]) => `${k}: ${n}`)];
       load(r.doc, { name: f.name, src: f.path, ...(lossy && f.path && { orig: { path: f.path, lost: [...lostNow.slice(0, 15), ...(lostNow.length > 15 ? ['...'] : [])].join('\n') } }), ...(lossy || bin || by ? { suggest: f.name.replace(/(\.\w+)$/, ' - HeronCAD$1') } : { target: { path: f.path, handle: f.handle } }) });
       log(tr`Đã mở ${f.name}: ${r.doc.every().length} đối tượng.${bin ? tr(' Đây là DXF nhị phân; khi lưu, HeronCAD sẽ hỏi nơi lưu mới để giữ nguyên bản gốc.') : ''}`);
+      for (const b of r.doc.blocks) { const why = b.dyn && !b.of && whyDyn(b); if (why) log(why); }
       if (refs) tellRefs(refs); tellImages(lost); const fonts = missingFonts(r.doc), gaps = missingProps(r.doc); if (fonts) fontGap = true; if (lossy || refs?.fails.length || lost.length) onlyFonts = false;
       if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
       return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : '', refs?.fails.length ? tr`Không nạp được bản vẽ tham chiếu:\n${failed(refs).join('\n')}` : '', lost.length ? tr`Không tìm thấy ảnh:\n${lostImages(lost).join('\n')}` : '', fonts && tr`Thiếu phông chữ:\n${fonts}`, gaps && tr`Trường dùng thuộc tính bản vẽ chưa có:\n${gaps}`].filter(Boolean).join('\n');
@@ -793,8 +811,8 @@ async function autoStep(t: Tab, force = false) {
   a.at = Date.now(); a.ver = v;
   try {
     let d = main;
-    if (t.host?.ref) { d = main.fork(); t.host.ref.save(d); }
-    else if (t.host) { d = readDxf(writeDxf(main)).doc; saveBlock(d, t.doc, t.host.name); } // kèm phần khối đang sửa dở
+    if (t.host?.ref) { d = main.fork(); t.host.ref.save(d, true); }
+    else if (t.host) { d = main.fork(); saveBlock(d, t.doc, t.host.name, true); } // kèm phần khối đang sửa dở
     const text = writeDxf(d); a.has = true; await autosave.autoWrite({ tab: t.id, name: t.file.name, text, path: hostOf(main) || undefined });
   } catch (e) { h.log(tr`Không tự lưu được ${t.file.name}: ${errText(e)}`, true); }
 }
@@ -1102,7 +1120,7 @@ h.register([
     }
     if (def.xref) { r.log(tr('Đây là bản vẽ tham chiếu: mở file gốc để sửa rồi nạp lại (lệnh XREF).'), true); return; }
     if (def.tol) { r.log(tr('Khung dung sai được sửa bằng lệnh TOL: bấm đúp vào khung.'), true); return; }
-    const d = def; setTimeout(() => (host ? void editInner(d.name) : editBlock(d, from)));
+    const d = def.of ?? def; setTimeout(() => (host ? void editInner(d.name) : editBlock(d, from)));
   } },
   { name: 'REFEDIT', label: tr('Sửa khối tại chỗ'), aliases: [], group: tr('Vẽ'), run: function* (r) { if (!busy()) yield* refeditCmd(r, s => setTimeout(() => editInPlace(s)), d => setTimeout(() => editBlock(d))); } },
   { name: 'REFSET', label: tr('Thêm, bớt đối tượng của khối đang sửa'), aliases: [], group: tr('Vẽ'), run: r => refsetCmd(r) },

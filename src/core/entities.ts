@@ -1,4 +1,5 @@
 /** Kiểu đối tượng bản vẽ và các truy vấn hình học trên chúng. */
+import type { Keep, Stamp } from './dynkeep';
 import { tr } from './lang';
 import {
   Pt, Prim, ArcP, BezP, Box, TAU, len, pt, add, sub, mul, dist, ang, unit, perp, polar, dot, sweep, mid, primAt, primNearest, primLen,
@@ -23,8 +24,8 @@ import type { DimOver, DimStyle } from './dimstyle';
 export type Color = number | string; // số ACI hoặc '#rrggbb'
 /** Bề dày nét riêng của đối tượng, undefined là theo layer; ByBlock ngoài khối là mặc định. */
 export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? -3 : e.lw);
-export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Layer của các khối chứa nó, chỉ có ở hình mở ra từ khối: một layer trong đó đóng băng thì hình ẩn. */ under?: readonly string[]; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Đối tượng ẩn (mã DXF 60): không vẽ, không chọn được, chỉ giữ để ghi lại. */ inv?: true; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number }
-export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number }
+export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Layer của các khối chứa nó, chỉ có ở hình mở ra từ khối: một layer trong đó đóng băng thì hình ẩn. */ under?: readonly string[]; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Đối tượng ẩn (mã DXF 60): không vẽ, không chọn được, chỉ giữ để ghi lại. */ inv?: true; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number; /** Chỗ của đối tượng trong định nghĩa khối động. */ tie?: Stamp }
+export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number; /** Số hiệu đỉnh của AutoCAD: ràng buộc của khối động trỏ tới cạnh bằng số này. */ id?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }
 export interface CircleS { type: 'circle'; c: Pt; r: number }
@@ -44,7 +45,7 @@ export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale:
 /** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
 /** Đường bao của vùng gạch, theo từng vòng. loops: chính là loops của vùng gạch lúc nó khớp với đường bao; es: các đối tượng ids lúc đó. */
 export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; /** Mã 92; có bit 4 là vòng dò từ điểm bấm. */ flags: number[]; /** Mã 47 chia cho bề hẹp của vùng, đọc từ file. */ px?: number }
-export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[]; /** Vùng cắt của XCLIP. */ cut?: Cut; /** Số liệu của mảng liên kết. */ arr?: ArrSpec }
+export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[]; /** Vùng cắt của XCLIP. */ cut?: Cut; /** Số liệu của mảng liên kết. */ arr?: ArrSpec; /** Giá trị các tham số khối động của riêng lần chèn này. */ rep?: Keep }
 /** Vùng cắt đi theo khối: v trong tọa độ của định nghĩa khối. off: đang tắt; inv: ẩn phần bên trong thay vì bên ngoài. */
 export interface Cut { v: Pt[]; off?: true; inv?: true }
 /**

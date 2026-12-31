@@ -10,6 +10,7 @@ import { dressed, redress } from './dimgeo';
 import { type Vis, faceIn, topOn } from './blocks';
 import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
+import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
 import { TabStyle, stdStyle } from './table';
@@ -574,25 +575,27 @@ export class Doc {
       const ents = d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; });
       return ents.some((e, i) => e !== d.ents[i] && (e.type !== 'insert' || e.def !== (d.ents[i] as InsertS).def)) ? { ...d, ents } : d;
     }
-    const own = this.block(d.name), anon = /^\*U/i.test(d.name) && own && own.ents !== d.ents;
+    const own = this.block(d.name), anon = (d.of || /^\*U/i.test(d.name)) && own && own.ents !== d.ents;
     if (own && !anon) return own;
     if (anon) { // khối ẩn danh trùng tên chưa chắc trùng nội dung
-      const k = (b: BlockDef) => JSON.stringify([b.base, b.ents]), s = k(d), twin = this.blocks.find(b => /^\*U/i.test(b.name) && b.ents.length === d.ents.length && k(b) === s); if (twin) return twin;
+      const k = (b: BlockDef) => JSON.stringify([b.base, b.ents]), s = k(d), twin = this.blocks.find(b => /^\*U/i.test(b.name) && b.of?.name === d.of?.name && b.ents.length === d.ents.length && k(b) === s); if (twin) return twin;
       let i = 1; while (this.block(`*U${i}`)) i++; d = { ...d, name: `*U${i}` };
     }
-    const def = { ...d, ents: d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; }) };
+    const def = { ...d, ents: d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; }), ...(d.of && { of: this.adopt(d.of) }) };
     this.setState({ blocks: [...this.blocks, def] });
     return def;
   }
   /** Tạo hoặc định nghĩa lại khối; mọi chỗ đã chèn được cập nhật, giữ giá trị thuộc tính. Trả về lý do nếu không được. */
   defineBlock(def: BlockDef): string | null {
     if (uses(def, def.name)) return tr('Khối không thể chứa chính nó.');
+    const was = this.block(def.name), held = def.dyn && was?.dyn === def.dyn && was.ents !== def.ents ? tiedDown(was, def.ents) : null; if (held) return held;
+    if (def.dyn) def = stampAll(def);
     this.run(() => {
-      if (!this.block(def.name)) return this.setState({ blocks: [...this.blocks, def] });
-      this.mapDefs(d => (same(d.name, def.name) ? def : null));
+      const was = this.block(def.name); if (!was) return this.setState({ blocks: [...this.blocks, def] });
+      const after = was.dyn && was.ents !== def.ents ? regrow(this, def) : null; this.mapDefs(d => (same(d.name, def.name) ? def : null)); after?.();
     });
     // Khối con chưa có trong bản vẽ (thường là khối ẩn danh) phải được ghi nhận, nếu không khi lưu sẽ mất hình
-    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { if (d.xref) return; for (const e of d.ents) if (e.type === 'insert' && e.def.tab) walk(e.def); else if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
+    const inner = new Map<string, BlockDef>(), walk = (d: BlockDef) => { if (d.xref) return; if (d.of && !inner.has(d.of.name.toLowerCase())) { inner.set(d.of.name.toLowerCase(), d.of); walk(d.of); } for (const e of d.ents) if (e.type === 'insert' && e.def.tab) walk(e.def); else if (e.type === 'insert' && !inner.has(e.def.name.toLowerCase())) { inner.set(e.def.name.toLowerCase(), e.def); walk(e.def); } };
     walk(def);
     const extra = [...inner.values()].filter(d => !this.block(d.name));
     if (extra.length) this.setState({ blocks: [...this.blocks, ...extra] });
@@ -609,7 +612,8 @@ export class Doc {
       if (hit) return hit;
       if (d.xref) { const r = f(d) ?? d; memo.set(k, r); return r; } // hình của xref không thuộc bản vẽ này
       const base = f(d) ?? d, ents = base.ents.map(e => { if (e.type !== 'insert') return e; const n = go(e.def); return n === e.def ? e : relink(e, n); });
-      const r = ents.some((e, i) => e !== base.ents[i]) ? { ...base, ents } : base;
+      let r = ents.some((e, i) => e !== base.ents[i]) ? { ...base, ents } : base;
+      if (r.of) { const o = go(r.of); if (o !== r.of) r = { ...r, of: o }; }
       memo.set(k, r);
       return r;
     };
@@ -672,15 +676,17 @@ export class Doc {
   }
   blockCount(name: string) {
     const of = this.every();
-    if (this.uses?.of !== of) { const n = new Map<string, number>(); const see = (e: Entity) => { if (e.type !== 'insert') return; if (e.def.tab) return e.def.ents.forEach(see); const k = e.def.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); }; of.forEach(see); this.uses = { of, n }; }
+    if (this.uses?.of !== of) { const n = new Map<string, number>(); const see = (e: Entity) => { if (e.type !== 'insert') return; if (e.def.tab) return e.def.ents.forEach(see); for (const d of e.def.of ? [e.def, e.def.of] : [e.def]) { const k = d.name.toLowerCase(); n.set(k, (n.get(k) ?? 0) + 1); } }; of.forEach(see); this.uses = { of, n }; }
     return this.uses!.n.get(name.toLowerCase()) ?? 0;
   }
   removeBlock(name: string): string | null {
     if (this.block(name)?.xref) return tr`"${name}" là bản vẽ tham chiếu. Dùng lệnh XREF để gỡ.`;
     if (this.blockCount(name)) return tr`Khối "${name}" đang được dùng trong bản vẽ.`;
-    const by = this.blocks.find(b => uses(b, name));
+    // Hình riêng của lần chèn khối động không còn ai dùng thì đi theo khối gốc
+    const gone = this.blocks.filter(b => b.of && same(b.of.name, name) && !this.blockCount(b.name) && !this.blocks.some(o => uses(o, b.name)));
+    const by = this.blocks.find(b => !gone.includes(b) && uses(b, name));
     if (by) return tr`Khối "${name}" đang nằm trong khối "${by.name}".`;
-    this.setState({ blocks: this.blocks.filter(b => !same(b.name, name)) });
+    this.setState({ blocks: this.blocks.filter(b => !same(b.name, name) && !gone.includes(b)) });
     return null;
   }
   /** Kích thước đặt trên giấy, đo hình thấy qua một khung nhìn: nhân ngược tỷ lệ để ra số đo thật. */

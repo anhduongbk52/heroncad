@@ -7,6 +7,8 @@ import { BlockDef, insertMat, same, uses } from './blocks';
 import * as O from './ops';
 import type { Mat } from './ops';
 import type { Doc, Work } from './doc';
+import { tiedDown } from './dyneval';
+import { freeName } from './clip';
 import type { Cmd, Runner } from './runner';
 import { G, askOpt, askPt, isPt, select } from './ask';
 import { boundOf } from './hatch';
@@ -25,14 +27,14 @@ export function whyNot(d: BlockDef): string | null {
 /** Hình tròn vẫn là hình tròn sau phép biến đổi. */
 const similar = (m: Mat) => { const k = Math.hypot(m.a, m.b); return k > 0 && Math.abs(k - Math.hypot(m.c, m.d)) < 1e-9 * k && Math.abs(m.a * m.c + m.b * m.d) < 1e-9 * k * k; };
 /** Lần chèn này sửa tại chỗ được. */
-export const inPlace = (d: Doc, e?: Entity): e is Ins => e?.type === 'insert' && !whyNot(e.def) && d.isEditable(e) && similar(insertMat(e));
+export const inPlace = (d: Doc, e?: Entity): e is Ins => e?.type === 'insert' && !whyNot(e.def) && !e.def.of && d.isEditable(e) && similar(insertMat(e));
 /** Từ lần chèn top đi dần vào khối con nằm ngay dưới điểm q, ngoài trước trong sau. */
 export function chainAt(top: Ins, q?: Pt): Ins[] {
   const out = [top]; let m = insertMat(top);
   while (q && out.length < 20) {
     let best: Entity | null = null, bd = Infinity;
     for (const c of out.at(-1)!.def.ents) { if (c.type === 'text' && c.tag) continue; const d = hitDist(O.transform(c as Shape, m) as Entity, q); if (d < bd) { bd = d; best = c; } }
-    if (best?.type !== 'insert' || whyNot(best.def)) break;
+    if (best?.type !== 'insert' || whyNot(best.def) || best.def.of) break;
     out.push(best); m = O.compose(m, insertMat(best));
   }
   return out;
@@ -123,11 +125,12 @@ export class RefEdit {
     return { ...e, o: pt(at.x - w / 2, at.y - h / 2), u: pt(w, 0), v: pt(0, h) };
   }
   /** Ghi vào bản vẽ d thành một bước hoàn tác. Trả về lý do nếu không được. */
-  save(d: Doc = this.main): string | null {
+  save(d: Doc = this.main, spare = false): string | null {
     const t = this.doc, list = t.list(), cur = d.block(this.def.name) ?? this.def;
     if (uses({ ...cur, ents: list }, cur.name)) return tr('Khối không thể chứa chính nó.');
     let next = Math.max(0, ...this.def.ents.map(e => e.id)) + 1; const used = new Set<number>(), ents = list.map(e => this.home(e, () => next++, used));
     bond(list, ents, new Map(list.map((e, i) => [e.id, ents[i].id])), i => { const e = ents[i]; return e.type === 'hatch' && e.bond?.loops === e.loops; }, i => t.get(i));
+    const held = tiedDown(cur, ents); if (held && !spare) return held;
     const w = t.work, put = new Set(w?.put.map(e => e.id)), n = (d.commit(), d.depth);
     try {
       d.run(() => {
@@ -137,7 +140,8 @@ export class RefEdit {
         d.remove(w?.out.filter(i => !put.has(i)) ?? []);
         const to = (w?.put ?? []).map(e => { if (d.get(e.id)) { d.swapIn(e.id, e); return e.id; } const { id: _, layer, color, ltype, lw, lts, tra, inv, ...g } = bare(e); return d.add(g as Shape, { layer, color, ltype, lw, lts, tra, inv }); });
         d.retie(w?.put ?? [], to);
-        if (ents.length !== cur.ents.length || ents.some((e, i) => e !== cur.ents[i])) d.defineBlock({ ...cur, ents });
+        if (held) d.defineBlock({ name: freeName(d, cur.name), base: cur.base, ents: ents.map(({ tie, ...e }) => e as Entity) }); // bản tự lưu: khối gốc giữ nguyên, phần đang sửa thành khối thường
+        else if (ents.length !== cur.ents.length || ents.some((e, i) => e !== cur.ents[i])) d.defineBlock({ ...cur, ents });
       });
     } catch (e) { d.abandon(n); throw e; }
     if (d === this.main) { d.settings(t); t.markSaved(); }
@@ -172,6 +176,7 @@ export function* refeditCmd(h: Runner, open: (s: RefEdit) => void, whole: (d: Bl
   }
   const why = whyNot(top.def); if (why) { h.log(why, true); return; }
   if (!h.doc.isEditable(top)) { h.log(tr('Đối tượng nằm trên layer đang khóa.'), true); return; }
+  if (top.def.of) { h.log(tr('Khối động đã đổi hình riêng: mở khối gốc trong khung sửa riêng (BEDIT).')); whole(top.def.of); return; }
   if (!q && top.def.ents.some(c => c.type === 'insert' && !whyNot(c.def))) { const a = yield* askPt(tr`Bấm vào khối con cần sửa, Enter để sửa khối "${top.def.name}"`, { noSnap: true }); if (isPt(a)) q = a; }
   let l = chainAt(top, q);
   if (l.length > 1) { const n = yield* askOpt(tr('Sửa khối nào, từ ngoài vào trong'), Object.fromEntries(l.map((c, i) => [String(i + 1), c.def.name])), '1'); l = l.slice(0, +n); }

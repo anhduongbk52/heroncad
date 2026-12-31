@@ -18,7 +18,8 @@ import { COMMANDS } from './commands';
 import { dimValue } from './entities';
 import { PATTERNS, mkHatch } from './hatch';
 import { fitSpline } from './spline';
-import { makeAtts } from './blocks';
+import { makeAtts, nameOf } from './blocks';
+import { dynOf, place, setDyn } from './dyneval';
 import { coded, retyped, symbols } from './mtext';
 import { TableData, tableCmd, tableOf } from './table';
 import { boundsOf } from './ops';
@@ -72,9 +73,12 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'viewport': return { ...o, center: P(e.c), width: r6(e.w), height: r6(e.h), viewCenter: P(e.vc), scale: r6(e.k), ...(e.lock && { locked: true }), ...(e.off && { off: true }), ...(e.frz?.length && { frozenLayers: e.frz }) };
     case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
     case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle), ...(e.grad && { gradient: e.grad.name }) };
-    case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: e.def.name, ...(e.def.xref && { xref: e.def.xref.path }), at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
+    case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: nameOf(e.def), ...(e.def.xref && { xref: e.def.xref.path }), at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...dynJson(e), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
   }
 }
+const dynJson = (e: InsertS) => { const d = dynOf(e); return d?.props.length ? { dynamic: Object.fromEntries(d.props.map(p => [p.label, typeof p.v === 'number' ? (p.angle ? D(p.v) : r6(p.v)) : p.v])), ...(d.props.some(p => p.opts) && { choices: Object.fromEntries(d.props.flatMap(p => (p.opts ? [[p.label, p.opts]] : []))) }) } : {}; };
+/** Đổi tham số của khối động theo tên hiện trong bảng Thuộc tính. */
+function setDynamic(e: InsertS, o: J): InsertS { for (const [k, v] of Object.entries(o)) { const p = dynOf(e)?.props.find(p => p.label.toLowerCase() === k.toLowerCase()); if (!p) return bad(tr`Khối này không có tham số động "${k}".`); if (p.ro) return bad(tr`"${p.label}" chỉ đọc: giá trị do bảng tra tính ra.`); const n = setDyn(e, p.id, p.key, p.angle ? Number(v) * deg : typeof v === 'number' ? v : String(v)); if (!n) return bad(tr`Giá trị "${String(v)}" không hợp lệ cho ${p.label}.${p.opts ? ` (${p.opts.join(', ')})` : ''}`); e = n; } return e; }
 const P2 = (a: Arm, j: number) => [...a.lines[j], a.p].map(P);
 export const TYPES = ['line', 'circle', 'arc', 'ellipse', 'polyline', 'rect', 'spline', 'point', 'text', 'dim', 'leader', 'hatch', 'insert', 'table', 'wipeout'] as const;
 /** Kiểu kích thước, cỡ chữ, số lẻ. height co giãn cả mũi tên và khoảng hở theo chữ. was: kích thước đang sửa. */
@@ -185,8 +189,10 @@ function update(c: Ctx, a: J) {
         else if (e.type === 'spline' && !has(geo, 'points')) s = { ...e };
         else if (e.type === 'insert' && has(geo, 'table')) bad(tr('Hãy xóa bảng rồi vẽ lại bằng heroncad_draw.'));
         else s = fromJson({ ...old, ...geo, ...(e.type === 'insert' && has(geo, 'attributes') && { attributes: { ...(old.attributes as J), ...(geo.attributes as J) } }) }, d, h);
+        if (e.type === 'insert' && s!.type === 'insert' && !has(geo, 'block') && (e.def.of || e.rep)) { const was = e.att, now = s!.att; s = { ...s!, def: e.def, ...(e.rep && { rep: e.rep }) }; if (was?.length) s.att = makeAtts(s, (t, v) => now?.find(a => a.tag === t)?.s ?? v); }
+        if (has(geo, 'dynamic')) { if (s!.type !== 'insert') bad(tr('Chỉ khối động mới có "dynamic".')); s = setDynamic(s! as InsertS, geo.dynamic as J); }
         if (e.type === 'insert' && e.cut && s!.type === 'insert' && s!.def === e.def) s = { ...s!, cut: e.cut };
-        d.replace(id, s!);
+        place(d, id, s!);
       }
       if (layer !== undefined || color !== undefined || ltype !== undefined || lineweight !== undefined || ltscale !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }), ...(lineweight !== undefined && { lineweight }), ...(ltscale !== undefined && { ltscale }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw, lts: p.lts }); }
     } catch (e) { bad(tr`changes[${i}]: ${(e as Error).message} Chưa đổi đối tượng nào.`); }
@@ -199,7 +205,7 @@ function query(c: Ctx, a: J) {
   const w = has(a, 'window') ? (Array.isArray(a.window) && a.window.length === 4 && a.window.every(n => typeof n === 'number') ? (a.window as number[]) : bad(tr('"window" có dạng [x0, y0, x1, y1].'))) : null, box = w && { x0: Math.min(w[0], w[2]), y0: Math.min(w[1], w[3]), x1: Math.max(w[0], w[2]), y1: Math.max(w[1], w[3]) };
   const says = (e: Entity) => (e.type === 'text' ? e.s : e.type === 'dim' ? e.text ?? '' : e.type === 'leader' ? e.text?.s ?? '' : e.type === 'insert' ? [...(e.att ?? []).map(x => x.s), ...e.def.ents.flatMap(x => (x.type === 'text' ? [x.s] : []))].join('\n') : '').toLowerCase();
   const src = has(a, 'ids') ? idsOf(a, d, false).map(i => d.get(i)!) : d.list();
-  const es = src.filter(e => (!want || want.includes(kindOf(e))) && (!layer || e.layer.toLowerCase() === layer) && (!block || (e.type === 'insert' && e.def.name.toLowerCase() === block)) && (!text || says(e).includes(text)) && (!box || inWindow(e, box, a.crossing !== false)));
+  const es = src.filter(e => (!want || want.includes(kindOf(e))) && (!layer || e.layer.toLowerCase() === layer) && (!block || (e.type === 'insert' && nameOf(e.def).toLowerCase() === block)) && (!text || says(e).includes(text)) && (!box || inWindow(e, box, a.crossing !== false)));
   const n = (f: (e: Entity) => string) => es.reduce<Record<string, number>>((m, e) => { const k = f(e); m[k] = (m[k] ?? 0) + 1; return m; }, {}), b = boundsOf(es);
   const head = { total: es.length, byType: n(kindOf), byLayer: n(e => e.layer), ...(b && { box: [b.x0, b.y0, b.x1, b.y1].map(r6) }) };
   if (a.summary === true) return head;

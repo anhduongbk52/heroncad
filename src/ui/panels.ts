@@ -10,13 +10,14 @@ import { STATE } from '../core/xref';
 import { IMG_STATE } from '../core/commands10';
 import { evenWidth, setWidth } from '../core/width';
 import { TAU, ang, norm, pt, sub, polar, len, unit, mul } from '../core/geom';
-import { Color, Entity, Shape, TYPE_NAMES, area, curveLen, dimValue } from '../core/entities';
+import { InsertS, Color, Entity, Shape, TYPE_NAMES, area, curveLen, dimValue } from '../core/entities';
 import { LWEIGHTS, isOn, mkLayer } from '../core/doc';
 import { STANDARD, faceOf } from '../core/style';
 import { DimS, TextS, styled } from '../core/entities';
 import type { Doc } from '../core/doc';
 import { PATTERNS, restyle } from '../core/hatch';
-import { type BlockDef, expand } from '../core/blocks';
+import { type BlockDef, expand, nameOf } from '../core/blocks';
+import { dynOf, homeOf, place, setDyn } from '../core/dyneval';
 import { CHILD, childOf, parentName } from '../core/dimstyle';
 import { redress } from '../core/dimgeo';
 import { generated } from '../core/clip';
@@ -120,6 +121,11 @@ export function renderLayers(h: Runner, changed: () => void) {
 }
 
 type Field = [label: string, value: string | number, set?: (v: string) => Shape | null, options?: [string, string][]];
+/** Các tham số của khối động. */
+function dynFields(e: InsertS): Field[] {
+  const d = dynOf(e); if (!d) return homeOf(e) ? [[tr('Khối động'), tr('Giữ nguyên hình, chưa chỉnh được')]] : [];
+  return d.props.map((p): Field => { const nr = (s: string) => parseFloat(s.replace(',', '.')) * (p.angle ? deg : 1); return p.ro ? [p.label, p.v] : p.opts ? [p.label, String(p.v), s => setDyn(e, p.id, p.key, typeof p.v === 'number' ? nr(s) : s), (p.opts.includes(typeof p.v === 'number' ? show(p.v) : p.v) ? p.opts : [typeof p.v === 'number' ? show(p.v) : p.v, ...p.opts]).map(o => [o, o])] : [p.label, +(p.v as number) / (p.angle ? deg : 1), s => setDyn(e, p.id, p.key, nr(s))]; });
+}
 /** Các trường hình học sửa được của một đối tượng. */
 function fields(e: Entity, doc: Doc): Field[] {
   const styleField = (s: TextS | DimS): Field => [tr('Kiểu chữ'), (s.st ?? doc.styles.find(x => x.name === 'Standard') ?? STANDARD).name, v => { const { st, wf, ob, ff, ...g } = s as TextS, n = doc.styles.find(x => x.name === v)!; return { ...g, ...(s.type === 'text' ? styled(n) : { st: n }) } as Shape; }, doc.styles.map(x => [x.name, `${x.name} (${x.family ?? x.font})`])];
@@ -144,7 +150,7 @@ function fields(e: Entity, doc: Doc): Field[] {
     case 'text': return [[tr('Nội dung'), editOf(e).replace(/\n/g, '\\P'), s => (s.trim() ? retyped(e, s.replace(/\\P/g, '\n')) : null)], styleField(e), ...(e.ff ? [[tr('Font riêng'), faceOf(e).family] as Field] : []), n(tr('Hệ số rộng'), e.wf ?? 1, pos(wf => ({ ...e, wf }))), n(tr('Chiều cao'), e.h, pos(h => ({ ...e, h }))), n(tr('Góc (độ)'), e.rot / deg, a => ({ ...e, rot: norm(a * deg) })), n('X', e.p.x, x => ({ ...e, p: pt(x, e.p.y) })), n('Y', e.p.y, y => ({ ...e, p: pt(e.p.x, y) }))];
     case 'hatch': return [[tr('Mẫu'), e.grad ? 'GRAD' : e.pattern, s => { if (s === 'GRAD') return e; const { grad, ...r } = e; return restyle(r, s, e.scale, e.angle); }, [...(e.grad ? [['GRAD', tr`Chuyển màu (${e.grad.name})`] as [string, string]] : []), ...Object.entries(PATTERNS).map(([k, p]): [string, string] => [k, p.label]), ...(PATTERNS[e.pattern] ? [] : [[e.pattern, e.pattern] as [string, string]])]],
       n(tr('Tỷ lệ'), e.scale, pos(v => restyle(e, e.pattern, v, e.angle))), n(tr('Góc (độ)'), (e.grad?.ang ?? e.angle) / deg, a => restyle(e, e.pattern, e.scale, norm(a * deg)))];
-    case 'insert': return [e.def.tol ? [tr('Loại'), tr('Dung sai hình học')] : [tr('Tên khối'), e.def.name], ...(e.def.xref ? [[tr('Đường dẫn', 'file'), refPath(e.def.xref, doc.path)], [tr('Trạng thái', 'xref'), STATE[e.def.xref.state]]] as Field[] : []), ...(e.att ?? []).map((a, i): Field => [a.tag, editOf(a), s => ({ ...e, att: e.att!.map((b, k) => (k === i ? retyped(b, s) : b)) })]),
+    case 'insert': return [e.def.tol ? [tr('Loại'), tr('Dung sai hình học')] : [tr('Tên khối', 'prop'), nameOf(e.def)], ...dynFields(e), ...(e.def.xref ? [[tr('Đường dẫn', 'file'), refPath(e.def.xref, doc.path)], [tr('Trạng thái', 'xref'), STATE[e.def.xref.state]]] as Field[] : []), ...(e.att ?? []).map((a, i): Field => [a.tag, editOf(a), s => ({ ...e, att: e.att!.map((b, k) => (k === i ? retyped(b, s) : b)) })]),
       n('X', e.p.x, x => transform(e as Shape, translate(pt(x - e.p.x, 0)))), n('Y', e.p.y, y => transform(e as Shape, translate(pt(0, y - e.p.y)))),
       n(tr('Tỷ lệ'), e.sx, pos(k => transform(e as Shape, scaling(e.p, k / e.sx)))), n(tr('Góc (độ)'), e.rot / deg, a => transform(e as Shape, rotation(e.p, a * deg - e.rot)))];
     case 'leader': return [[tr('Nội dung'), (e.text?.s ?? '').replace(/\n/g, '\\P'), ...(e.text ? [(s: string) => (s.trim() ? retext(e, { ...e.text!, s: symbols(s.replace(/\\P/g, '\n')) }) : null)] : [])] as unknown as Field, ...(e.text ? [((f): Field => [f[0], f[1], v => { const r = f[2]!(v); return r && retext(e, r as TextS); }, f[3]])(styleField(e.text))] : []), n(tr('Cỡ chữ'), e.text?.h ?? e.z, pos(h => sizeLead(e, h))), n(tr('Cỡ mũi tên'), e.z, pos(z => ({ ...e, z }))),
@@ -174,8 +180,8 @@ export function renderInspector(h: Runner, changed: () => void) {
   if (one) for (const [label, v, put, options] of fields(one, h.doc)) {
     const s = typeof v === 'number' ? show(v) : v;
     if (!put) { rows.push(row(label, el('output', {}, s))); continue; }
-    if (options) { const c = el('select', { onchange: () => { h.doc.replace(one.id, put(c.value)!); changed(); } }, ...options.map(([k, l]) => el('option', { value: k }, l))); c.value = s; rows.push(row(label, c)); continue; }
-    const i = el('input', { value: s, onchange: () => { const r = put(i.value); if (r) h.doc.replace(one.id, r); else h.log(tr`Giá trị "${i.value}" không hợp lệ cho ${label}.`, true); changed(); } });
+    if (options) { const c = el('select', { onchange: () => { const r = put(c.value); if (r) place(h.doc, one.id, r); changed(); } }, ...options.map(([k, l]) => el('option', { value: k }, l))); c.value = s; rows.push(row(label, c)); continue; }
+    const i = el('input', { value: s, onchange: () => { const r = put(i.value); if (r) place(h.doc, one.id, r); else h.log(tr`Giá trị "${i.value}" không hợp lệ cho ${label}.`, true); changed(); } });
     rows.push(row(label, i));
   }
   box.replaceChildren(head(one ? TYPE_NAMES[one.type] : tr`${es.length} đối tượng`, 'minInspector'), el('div', { className: 'scroll' }, ...rows));

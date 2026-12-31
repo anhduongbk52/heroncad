@@ -7,13 +7,16 @@ import type { Pt } from './geom';
 import type { Tab } from './table';
 import type { Coded } from './mtext';
 import type { Ref } from './refs';
+import type { Keep } from './dynkeep';
 import { pt, mul } from './geom';
 import { clipAll } from './xclip';
 import { Mat, compose, rotation, scaling, transform, translate } from './ops';
 
 /** Khối là một bản vẽ tham chiếu: hình lấy từ file khác, không ghi vào bản vẽ này. overlay: không đi theo khi bản vẽ này lại được tham chiếu. */
 export interface Xref extends Ref { overlay?: boolean; state: 'ok' | 'missing' | 'unloaded' | 'cycle' | 'bad'; why?: string }
-export interface BlockDef { name: string; base: Pt; ents: Entity[]; xref?: Xref; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number; st?: TextStyle }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean }
+export interface BlockDef { name: string; base: Pt; ents: Entity[]; xref?: Xref; /** Khung dung sai: chuỗi định dạng của AutoCAD và cỡ chữ; hình trong ents được sinh từ đây. */ tol?: { s: string; h: number; st?: TextStyle }; /** Bảng: nội dung nằm ngay trong đối tượng, hình được sinh từ đây; không ghi vào danh sách khối. */ tab?: Tab; /** Hình lấy nguyên từ file, bảng chưa bị sửa. */ asis?: boolean; /** Khối động: tham số, hành động, điểm nắm lấy nguyên từ file. */ dyn?: Keep; /** Mạng ràng buộc riêng của khối ẩn danh, để AutoCAD sửa tiếp được lần chèn. */ net?: Keep; /** Khối ẩn danh chứa hình của một lần chèn khối động: định nghĩa gốc của nó. */ of?: BlockDef }
+/** Tên khối cho người dùng thấy: khối động đã đổi hình vẫn mang tên khối gốc. */
+export const nameOf = (d: BlockDef) => (d.of ?? d).name;
 
 export const insertMat = (e: InsertS): Mat => compose(translate(e.p), compose(rotation(pt(0, 0), e.rot), compose(scaling(pt(0, 0), e.sx, e.sy), translate(mul(e.def.base, -1)))));
 
@@ -28,7 +31,7 @@ function inherit(c: Props, by: Props): Props {
   if (c.lts !== undefined) p.lts = c.lts; if (c.tra !== undefined) p.tra = c.tra; if (c.inv) p.inv = true;
   return p;
 }
-const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, tl, wl, lts, tra, inv, under, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
+const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, tl, wl, lts, tra, inv, under, tie, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
 
 /** Khối của xref không có hình: thiếu file thì hiện đường dẫn tại điểm chèn, như AutoCAD. */
 export const blank = (name: string, base: Pt, x: Xref): BlockDef => ({ name, base, xref: x, ents: x.state === 'ok' || x.state === 'unloaded' ? [] : [{ type: 'text', p: base, h: 2.5, rot: 0, s: x.path || name, ha: 0, va: 0, layer: '0', id: 1 }] });
@@ -90,7 +93,7 @@ export function faceIn(e: Entity, v: Vis): Entity {
 export function explodeInsert(e: InsertS & Partial<Props>, own = false, src?: (Entity | undefined)[]): Entity[] {
   const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }, out: Entity[] = [];
   for (const c of e.def.ents) {
-    if (c.type === 'text' && c.tag) continue;
+    if ((c.type === 'text' && c.tag) || (c.inv && (e.def.of ?? e.def).dyn)) continue; // nét của trạng thái đang ẩn thì bỏ, như AutoCAD
     const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }), ...(c.inv && { inv: c.inv }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
     if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined, cut: undefined }).map(({ under, ...x }) => x as Entity));
@@ -110,7 +113,7 @@ export function makeAtts(e: InsertS, val: (tag: string, def: string) => string |
   });
   return out.length ? out : undefined;
 }
-export const uses = (d: BlockDef, name: string): boolean => d.ents.some(e => e.type === 'insert' && (same(e.def.name, name) || uses(e.def, name)));
+export const uses = (d: BlockDef, name: string): boolean => !!d.of && (same(d.of.name, name) || uses(d.of, name)) || d.ents.some(e => e.type === 'insert' && (same(e.def.name, name) || uses(e.def, name)));
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 /** Lý do tên khối không hợp lệ, hoặc null. */
 export const badName = (n: string) => (!n.trim() ? tr('Tên khối không được trống.') : /[<>/\\":;?*|=,`]/.test(n) ? tr('Tên khối không được chứa < > / \\ " : ; ? * | = , `') : null);
