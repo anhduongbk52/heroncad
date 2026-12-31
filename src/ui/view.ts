@@ -1,4 +1,5 @@
 /** Khung nhìn và vẽ bản vẽ lên canvas. */
+import type { Cam } from '../core/tiles';
 import { ImageS, imgFilter, imgFrame } from '../core/image';
 import { baseOf } from '../core/refs';
 import { picture } from './images';
@@ -134,6 +135,13 @@ export class View {
   get spot() { return { sheet: this.paper ?? this.map, port: this.port, map: this.map }; }
   /** x, y: góc trên bên trái của khung vẽ trong cửa sổ. Khung vẽ đổi cỡ thì hình vẫn đứng yên trên màn hình. */
   resize(w: number, h: number, keep: boolean, x = 0, y = 0) { const dx = this.x - x, dy = this.y - y; if (keep) { this.ox += dx; this.oy += dy; if (this.paper) this.paper = { ...this.paper, ox: this.paper.ox + dx, oy: this.paper.oy + dy }; } this.w = w; this.h = h; this.x = x; this.y = y; }
+  /** Chỗ đang nhìn, không phụ thuộc cỡ và vị trí khung vẽ. */
+  get cam(): Cam { return { c: this.toW(pt(this.w / 2, this.h / 2)), h: this.h / this.scale, k: this.w / this.h }; }
+  /** Nhìn vào chỗ c, thấy trọn phần c đã thấy. */
+  look(c: Cam) { this.scale = Math.min(1e7, Math.max(1e-7, Math.min(this.h / c.h, this.w / (c.h * c.k)))); this.ox = this.w / 2 - c.c.x * this.scale; this.oy = this.h / 2 + c.c.y * this.scale; }
+  /** Các lần nhìn trước, để mỗi ô của tab Model giữ riêng. */
+  get trail() { return this.past; }
+  set trail(p: [number, number, number][]) { this.past = p; }
   /** Về tab Model của một bản vẽ mới. */
   blank() { this.tab = 0; this.port = undefined; this.paper = null; this.tabs = new Map(); this.past = []; }
   get box(): Box { if (this.lim) return this.lim; const a = this.toW(pt(0, this.h)), b = this.toW(pt(this.w, 0)); return { x0: a.x, y0: a.y, x1: b.x, y1: b.y }; }

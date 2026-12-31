@@ -10,6 +10,7 @@ import { dressed, redress } from './dimgeo';
 import { type Vis, faceIn, topOn } from './blocks';
 import { BlockDef, makeAtts, same, uses, tagsOf } from './blocks';
 import { depOf, isDep } from './refs';
+import type { Tile, TileSet } from './tiles';
 import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
@@ -41,7 +42,7 @@ interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước nga
 /** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
 export interface Work { out: readonly number[]; put: readonly Entity[] }
 type Vars = Record<string, [number, string][]>;
-interface State { mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+interface State { tileSets?: TileSet[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -62,6 +63,8 @@ export class Doc {
   tab = 0; vp = 0;
   /** Phần mô hình đang xem lúc lưu: tâm, chiều cao, tỷ lệ ngang trên đứng. Không nằm trong hoàn tác. */
   eye?: { c: Pt; h: number; k: number };
+  /** Các ô của tab Model khi vùng vẽ đang chia (VPORTS), từ hai ô trở lên; tile: ô đang làm việc. Cũng không nằm trong hoàn tác. */
+  tiles?: Tile[]; tile = 0;
   private uses: { of: Entity[]; n: Map<string, number> } | null = null;
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
@@ -82,6 +85,9 @@ export class Doc {
   set mlStyles(mlStyles: MlStyle[]) { this.setState({ mlStyles }); }
   get mlCur() { return this.st.mlCur; }
   set mlCur(mlCur: string) { this.setState({ mlCur }); }
+  /** Các cách chia ô đã đặt tên. */
+  get tileSets() { return this.st.tileSets ?? []; }
+  set tileSets(tileSets: TileSet[]) { this.setState({ tileSets }); }
   get units() { return this.st.units; }
   set units(units: number) { this.setState({ units }); }
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
@@ -370,7 +376,7 @@ export class Doc {
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
   fork(): Doc {
     const d = new Doc();
-    d.ents = new Map(this.ents); d.tied = null; d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path;
+    d.ents = new Map(this.ents); d.tied = null; d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.eye = this.eye; d.tiles = this.tiles && [...this.tiles]; d.tile = this.tile;
     d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));

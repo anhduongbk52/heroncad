@@ -31,7 +31,7 @@ export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 export type Ans = { pt: Pt } | { num: number; /** Số gõ kèm XP: tỷ lệ so với giấy. */ xp?: boolean } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
 export type Cmd = Generator<Req, void, Ans>;
 export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string }
-export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box }
+export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box; /** Ghi chỗ đang nhìn vào bản vẽ (doc.eye hoặc ô đang làm việc) trước khi lệnh đọc nó. */ keep?(): void }
 
 const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
 

@@ -9,6 +9,7 @@ import { Layout, PAPERS, ViewportS, fitVp, mkVp, paperName, roundLoop, sheetOf, 
 import { parseScale, scaleText } from './scale';
 import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
+import { cVports } from './vports';
 
 const err = (s: string): never => { throw new O.OpError(s); };
 const model = (h: Runner) => O.boundsOf(h.doc.visible(0) as Shape[]);
@@ -56,7 +57,7 @@ function* cLayout(h: Runner): Cmd {
 /** Vùng trong lề của tờ giấy. */
 export const inner = (l: Layout): Box => { const s = sheetOf(l), g = 10 / l.u; return { x0: s.x0 + g, y0: s.y0 + g, x1: s.x1 - g, y1: s.y1 - g }; };
 /** Chia khung thành các ô. */
-function split(b: Box, how: string): Box[] {
+export function split(b: Box, how: string): Box[] {
   const X = (t: number) => b.x0 + (b.x1 - b.x0) * t, Y = (t: number) => b.y0 + (b.y1 - b.y0) * t, q = (x0: number, y0: number, x1: number, y1: number) => ({ x0: X(x0), y0: Y(y0), x1: X(x1), y1: Y(y1) }), h = 1 / 2, t = 1 / 3;
   switch (how) {
     case '2V': return [q(0, 0, h, 1), q(h, 0, 1, 1)];
@@ -170,7 +171,8 @@ function* cPslt(h: Runner): Cmd {
 export const isVp = (e?: Entity): e is Vp => e?.type === 'viewport';
 export const LAYOUTS = (V: string): Command[] => [
   { name: 'LAYOUT', aliases: ['LO'], label: tr('Layout', 'lệnh'), group: V, run: cLayout },
-  { name: 'MVIEW', aliases: ['MV', '-VPORTS', 'VPORTS'], label: tr('Tạo khung nhìn'), group: V, run: cMview },
+  { name: 'MVIEW', aliases: ['MV'], label: tr('Tạo khung nhìn'), group: V, run: cMview },
+  { name: 'VPORTS', aliases: ['-VPORTS', 'VIEWPORTS'], label: tr('Chia ô màn hình'), group: V, run: h => (h.doc.layout ? cMview(h) : cVports(h)) },
   { name: 'VPSCALE', aliases: ['VPS'], label: tr('Tỷ lệ khung nhìn'), group: V, run: cVpscale },
   { name: 'VPLAYER', aliases: ['VPL'], label: tr('Layer trong khung nhìn'), group: V, run: cVplayer },
   { name: 'MSPACE', aliases: ['MS'], label: tr('Vào mô hình'), group: V, run: cMspace },

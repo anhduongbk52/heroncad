@@ -1,4 +1,5 @@
 /** Đọc và ghi DXF (ghi định dạng AutoCAD 2004, AC1018; có MULTILEADER, bảng hoặc trường thì 2010, AC1024; có khối động thì 2018, AC1032, vì dữ liệu giữ nguyên có thể lấy từ bản đó). */
+import { TileSet, fits, oneTile, plainRec, recOf as tileRec, tileOf } from './tiles';
 import { ImgDef, UNIT, boxy, imgKey } from './image';
 import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
@@ -594,11 +595,11 @@ export function readDxf(text: string, soft = false): ImportResult {
   };
   /** Giá trị ghi đè kiểu kích thước, nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị. */
   const override = (r: Rec, code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
-  // Chỗ đang xem lúc lưu; hướng nhìn nghiêng hoặc xoay thì thôi
-  for (const r of secs.TABLES ?? []) if (r.type === 'VPORT' && !doc.eye && /^\*active$/i.test(S(r, 2).trim())) {
-    const n = [N(r, 16), N(r, 26), N(r, 36, 1)], h = N(r, 40), k = N(r, 41, 1), c = pt(N(r, 12) + N(r, 17), N(r, 22) + N(r, 27));
-    if (h > 0 && k > 0 && n[2] > 0 && Math.hypot(n[0], n[1]) < 1e-6 * n[2] && !N(r, 51) && [h, k, c.x, c.y].every(Number.isFinite)) doc.eye = { c, h, k };
-  }
+  // Chỗ đang xem lúc lưu và các ô của tab Model; hướng nhìn nghiêng hoặc xoay thì thôi. Bản ghi *Active đầu tiên là ô đang làm việc
+  const vps = (secs.TABLES ?? []).filter(r => r.type === 'VPORT').map(r => ({ n: uni(S(r, 2)).trim(), c: r.c })), act = vps.filter(v => /^\*active$/i.test(v.n)).map(v => tileOf(v.c));
+  if (act.length > 1 && fits(act.map(t => t.r))) { doc.tiles = act; doc.tile = 0; }
+  { const t = act[0]; if (t && t.h > 0 && [t.h, t.k, t.c.x, t.c.y].every(Number.isFinite)) doc.eye = { c: t.c, h: t.h, k: t.k }; }
+  { const m = new Map<string, TileSet>(); for (const v of vps) if (v.n && !v.n.startsWith('*')) { const k = v.n.toLowerCase(), s = m.get(k) ?? { name: v.n, recs: [] }; s.recs.push(plainRec(v.c)); m.set(k, s); } if (m.size) doc.tileSets = [...m.values()]; }
   const layerName = new Map((secs.TABLES ?? []).filter(r => r.type === 'LAYER').map(r => [S(r, 5).trim().toUpperCase(), uni(S(r, 2)).trim()]));
   /** Biên của khung nhìn cắt theo hình: handle của đa tuyến hoặc đường tròn đi kèm. */
   const edgeOf = (r: Rec | undefined): Vtx[] | undefined => {
@@ -1213,7 +1214,11 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   // Phần thân được dựng trước để biết handle lớn nhất
   const b = ents.length ? boxOf(ents.flatMap(e => { const x = bbox(e); return [pt(x.x0, x.y0), pt(x.x1, x.y1)]; })) : { x0: 0, y0: 0, x1: 100, y1: 100 };
   w(0, 'SECTION', 2, 'TABLES');
-  table('VPORT', [o => { row('VPORT', 'AcDbViewportTableRecord', '*Active')(o); const { c, h, k } = doc.eye ?? { c: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), h: Math.max(b.y1 - b.y0, (b.x1 - b.x0) / 1.6, 1) * 1.1, k: 1.6 }; w(70, 0, 10, '0.0', 20, '0.0', 11, '1.0', 21, '1.0', 12, f(c.x), 22, f(c.y), 16, '0.0', 26, '0.0', 36, '1.0', 40, f(h), 41, f(k), 42, '50.0'); }]);
+  {
+    const v = (n: string, c: [number, string][]) => (o: string) => { row('VPORT', 'AcDbViewportTableRecord', n)(o); w(...c.flat()); }, ts = doc.tiles;
+    const eye = doc.eye ?? { c: pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), h: Math.max(b.y1 - b.y0, (b.x1 - b.x0) / 1.6, 1) * 1.1, k: 1.6 };
+    table('VPORT', [...(ts ? [ts[doc.tile], ...ts.filter((_, i) => i !== doc.tile)] : [oneTile(eye)]).map(t => v('*Active', tileRec(t, f))), ...doc.tileSets.flatMap(s => s.recs.map(c => v(s.name, c)))]);
+  }
   const lts = Object.entries(doc.ltypes).filter(([n, p]) => n === 'CONTINUOUS' || p.length);
   const used = new Set([...doc.layers.map(l => l.ltype), ...doc.states.flatMap(s => s.layers.map(l => l.ltype)), ...[...all, ...[...tabs.values()].flatMap(t => t.def.ents)].map(e => e.ltype ?? ''), doc.ltype ?? '']); used.delete('BYBLOCK');
   for (const u of used) if (u && !lts.some(([n]) => n === u)) lts.push([u, LTYPES[u] ?? []]);

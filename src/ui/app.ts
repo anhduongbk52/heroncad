@@ -49,6 +49,8 @@ import { baseOf, dirOf, isAbs, isDxf, relPath, stem } from '../core/refs';
 import { attachDialog, refManager } from './xref';
 import { countDxf, decodeDxf, isBinary, readDxf, writeDxf } from '../core/dxf';
 import { DESK, SHEET, View, canvasTheme } from './view';
+import { Tile, WHOLE, aimed } from '../core/tiles';
+import { tileDoc } from '../core/vports';
 import { layoutBar, pageSetup } from './layout';
 import { enterVp, isVp } from '../core/commands7';
 import { sheetOf, toModel, toPaper, vpBox, vpSees } from '../core/vport';
@@ -85,6 +87,8 @@ Object.assign(NEW, { dimH: cfg.dimH, dimDec: cfg.dimDec, dimCen: cfg.dimCen });
 const h = new Runner(new Doc()), view = new View();
 let chat: Chat | undefined;
 const stage = $('stage'), base = $<HTMLCanvasElement>('base'), mark = $<HTMLCanvasElement>('mark'), over = $<HTMLCanvasElement>('over'), input = $<HTMLInputElement>('input');
+/** Ô đang làm việc: chứa mọi lớp vẽ, tọa độ chuột tính theo góc của nó. Tab Model chưa chia ô thì nó phủ cả vùng vẽ. */
+const pane = el('div', { id: 'pane' }, base, mark, over, $('dyn')); stage.prepend(pane);
 const bc = base.getContext('2d', { alpha: false })!, mc = mark.getContext('2d')!, oc = over.getContext('2d')!;
 h.mem.textH = cfg.textH;
 const set = { grid: cfg.grid, gsnap: cfg.gsnap, ortho: cfg.ortho, polar: cfg.polarOn, otrack: cfg.otrack, osnap: osnap.on, dyn: cfg.dyn, lw: cfg.lw, cycle: cfg.selCycle > 0 };
@@ -113,7 +117,15 @@ let baseDirty = true, queued = false;
 /** Bản vẽ nặng: khi kéo hoặc cuộn thì dời ảnh của lần vẽ trước cho mượt, dừng tay mới vẽ lại nét. */
 const still = document.createElement('canvas'), sc = still.getContext('2d', { alpha: false })!;
 let shot: ({ doc: Doc; version: number } & View['spot']) | null = null, moving = false, settle = 0;
-function slide() { moving = true; draw(true); }
+function slide() { moving = true; redo(); }
+/** Chỉ vẽ lại ô đang làm việc: bản vẽ không đổi, chỉ đổi chỗ nhìn. */
+function redo() { baseDirty = true; draw(); }
+/** Vẽ cả bản vẽ như v nhìn thấy; trả về số đối tượng đã vẽ. */
+function scene(c: CanvasRenderingContext2D, v: View, r: number): number {
+  c.setTransform(r, 0, 0, r, 0, 0); const under = behind(); let n = 0;
+  if (under) { n = v.render(c, under, set); c.setTransform(r, 0, 0, r, 0, 0); c.setLineDash([]); c.globalAlpha = 0.62; c.fillStyle = v.theme.bg; c.fillRect(0, 0, v.w, v.h); c.globalAlpha = 1; }
+  return n + v.render(c, h.doc, under ? { ...set, bare: true } : set);
+}
 function paintBase(r: number) {
   baseDirty = false; clearTimeout(settle);
   if (moving && shot && shot.doc === h.doc && shot.version === h.doc.version && still.width === base.width && still.height === base.height) {
@@ -124,32 +136,87 @@ function paintBase(r: number) {
       const rect = (m: View['spot']['map']) => { const b = vpBox(now.port!), k = m.scale * r; bc.beginPath(); bc.rect(m.ox * r + b.x0 * k, m.oy * r - b.y1 * k, (b.x1 - b.x0) * k, (b.y1 - b.y0) * k); };
       bc.save(); rect(now.sheet); bc.clip(); bc.fillStyle = '#fff'; bc.fill(); const m = now.map, a = shot.map, k = m.scale / a.scale; rect({ scale: shot.sheet.scale * k, ox: m.ox - a.ox * k + shot.sheet.ox * k, oy: m.oy - a.oy * k + shot.sheet.oy * k }); bc.clip(); put(a, m); bc.restore();
     }
-    settle = window.setTimeout(() => { moving = false; draw(true); }, 120);
+    settle = window.setTimeout(() => { moving = false; redo(); }, 120);
     return;
   }
   moving = false;
-  const t = performance.now(); bc.setTransform(r, 0, 0, r, 0, 0);
-  const under = behind(); let n = 0;
-  if (under) { n = view.render(bc, under, set); bc.setTransform(r, 0, 0, r, 0, 0); bc.setLineDash([]); bc.globalAlpha = 0.62; bc.fillStyle = view.theme.bg; bc.fillRect(0, 0, view.w, view.h); bc.globalAlpha = 1; }
-  n += view.render(bc, h.doc, under ? { ...set, bare: true } : set);
+  const t = performance.now(), n = scene(bc, view, r);
   if (n < 8000 && performance.now() - t < 16) { shot = null; return; }
   if (still.width !== base.width || still.height !== base.height) { still.width = base.width; still.height = base.height; }
   sc.drawImage(base, 0, 0); shot = { doc: h.doc, version: h.doc.version, ...view.spot };
 }
-function draw(all = false) { baseDirty ||= all; if (!queued) { queued = true; requestAnimationFrame(paint); } }
+function draw(all = false) { if (all) { baseDirty = true; staleGhosts(); } if (!queued) { queued = true; requestAnimationFrame(paint); } }
 /** Phần đang chọn có lớp riêng: rê chuột không phải vẽ lại. */
+// ---------- Các ô của tab Model (VPORTS) ----------
+/** Ô không làm việc: chỉ hiện hình và phần đang chọn. Bấm vào thì nó thành ô làm việc. */
+interface Ghost { i: number; box: HTMLElement; bc: CanvasRenderingContext2D; mc: CanvasRenderingContext2D; v: View; base: boolean; mark: boolean }
+let ghosts: Ghost[] = [], ghostLater = 0;
+const staleGhosts = () => { for (const g of ghosts) g.base = g.mark = true; };
+/** Cách xếp đang hiện. aim: chỗ nhìn của ô làm việc phải lấy lại từ bản vẽ. */
+let laid: { doc: Doc | null; ts?: Tile[]; i: number; w: number; h: number } = { doc: null, i: 0, w: 0, h: 0 }, aim = false;
+const tilesNow = () => { const d = tileDoc(h); return !h.doc.tab && !d.tab && d.tiles ? d.tiles : undefined; };
+/** Xếp ô theo bản vẽ đang mở. Gọi trước khi khung vẽ đổi tab hay thu phóng, để nó biết đúng cỡ của mình. */
+function arrange() {
+  const W = stage.clientWidth, H = stage.clientHeight, d = tileDoc(h), ts = tilesNow(), i = ts ? d.tile : 0; if (!W || !H) return;
+  if (laid.ts === ts && laid.i === i && laid.w === W && laid.h === H) { laid.doc = d; return; }
+  const r = devicePixelRatio || 1, at = stage.getBoundingClientRect(), px = (b: Box) => { const x = Math.round(b.x0 * W), y = Math.round((1 - b.y1) * H); return { x, y, w: Math.max(1, Math.round(b.x1 * W) - x), h: Math.max(1, Math.round((1 - b.y0) * H) - y) }; };
+  const size = (e: HTMLElement, q: { x: number; y: number; w: number; h: number }, cs: HTMLCanvasElement[]) => { Object.assign(e.style, { left: `${q.x}px`, top: `${q.y}px`, width: `${q.w}px`, height: `${q.h}px` }); for (const c of cs) { const w = Math.round(q.w * r), k = Math.round(q.h * r); if (c.width !== w) c.width = w; if (c.height !== k) c.height = k; } };
+  const q = px(ts ? ts[i].r : WHOLE); view.resize(q.w, q.h, !!laid.doc, at.x + q.x, at.y + q.y); size(pane, q, [base, mark, over]); pane.classList.toggle('tiled', !!ts);
+  if (ts || (laid.ts && laid.doc === d && !h.doc.tab)) aim = true;
+  const others = ts ? ts.map((_, j) => j).filter(j => j !== i) : []; while (ghosts.length > others.length) ghosts.pop()!.box.remove(); while (ghosts.length < others.length) ghosts.push(newGhost());
+  others.forEach((j, n) => { const g = ghosts[n], b = px(ts![j].r); g.i = j; g.v.resize(b.w, b.h, false); size(g.box, b, [g.bc.canvas, g.mc.canvas]); });
+  laid = { doc: d, ts, i, w: W, h: H }; shot = null; moving = false; baseDirty = true; staleGhosts();
+}
+/** Đưa khung vẽ tới chỗ nhìn mà bản vẽ ghi cho ô đang làm việc. */
+function aimView() {
+  if (!aim) return; aim = false; const d = tileDoc(h), ts = tilesNow(), c = ts?.[d.tile] ?? d.eye; if (!c || !(c.h > 0)) { extents(); return; }
+  view.look(c); view.trail = ts ? [...(ts[d.tile].past ?? [])] : []; baseDirty = true;
+}
+/** Ghi chỗ đang nhìn vào bản vẽ. */
+function keepCam() { const d = tileDoc(h), ts = tilesNow(); if (aim || h.doc.tab || d.tab) return; if (ts) ts[d.tile] = { r: ts[d.tile].r, ...view.cam, past: view.trail }; else if (view.w > 1) d.eye = view.cam; }
+function newGhost(): Ghost {
+  const b = el('canvas', {}), m = el('canvas', {}), box = el('div', { className: 'tile' }, b, m), g: Ghost = { i: 0, box, bc: b.getContext('2d', { alpha: false })!, mc: m.getContext('2d')!, v: new View(), base: true, mark: true };
+  box.addEventListener('pointerdown', e => { e.preventDefault(); toTile(g.i); mouse = local(e); inside = true; if (e.button === 1) { over.setPointerCapture(e.pointerId); view.remember(); pan = mouse; } track(); draw(); });
+  box.addEventListener('mousedown', e => { e.preventDefault(); input.focus(); });
+  box.addEventListener('contextmenu', e => e.preventDefault());
+  box.addEventListener('dragover', () => { if (library.dragging()) toTile(g.i); });
+  // Cuộn chuột thu phóng ngay ô dưới con trỏ, không cần chuyển sang nó
+  box.addEventListener('wheel', e => { e.preventDefault(); const ts = tilesNow(); if (!ts) return; const a = box.getBoundingClientRect(); aimGhost(g, ts); g.v.zoom(pt(e.clientX - a.left, e.clientY - a.top), wheelBy(e)); ts[g.i] = { ...ts[g.i], ...g.v.cam }; g.base = g.mark = true; draw(); }, { passive: false });
+  stage.insertBefore(box, pane); return g;
+}
+const wheelBy = (e: WheelEvent) => Math.exp((cfg.wheelFlip ? 1 : -1) * e.deltaY * (e.deltaMode ? 0.05 : 0.0016) * (cfg.wheel / 60));
+function aimGhost(g: Ghost, ts: Tile[]) { g.v.theme = view.theme; g.v.shade = view.shade; if (ts[g.i].h > 0) g.v.look(ts[g.i]); }
+/** Làm việc ở ô khác. Lệnh đang chạy vẫn tiếp tục, điểm đã chỉ vẫn còn. */
+function toTile(i: number) {
+  const d = tileDoc(h), ts = tilesNow(); if (!ts || i === d.tile || !ts[i]) return;
+  keepCam(); d.tile = i; downAt = press = pan = null; snap = null; closeMenus(); arrange(); aimView(); draw(true);
+}
+/** Vẽ các ô còn lại sau ô đang làm việc. Bản vẽ nặng thì mỗi lượt một ô, để thao tác không phải chờ. */
+function paintGhosts() {
+  clearTimeout(ghostLater); const ts = tilesNow(), r = devicePixelRatio || 1, t = performance.now(); if (!ts) return;
+  for (const g of ghosts) {
+    if (!g.base && !g.mark) continue;
+    if (performance.now() - t > 12) { ghostLater = window.setTimeout(paintGhosts, 0); return; }
+    aimGhost(g, ts); if (g.base) { g.base = false; scene(g.bc, g.v, r); } if (g.mark) { g.mark = false; paintMarks(g.mc, g.v, r); }
+  }
+}
+
 let farAt = h.far, chosen: Entity[] = [], chosenOf = { sel: h.sel, n: -1, doc: h.doc, v: -1 }, markKey = '';
 function paintMark(r: number, all: boolean) {
-  const from = h.pool; if (chosenOf.sel !== h.sel || chosenOf.n !== h.sel.size || chosenOf.doc !== from || chosenOf.v !== from.version) { chosen = [...h.sel].map(i => from.get(i)!).filter(Boolean); chosenOf = { sel: h.sel, n: h.sel.size, doc: from, v: from.version }; all = true; }
-  if (farAt !== h.far) { farAt = h.far; all = true; }
-  const key = `${!h.active}${View.editing}`; if (!all && key === markKey) return;
-  markKey = key; mc.setTransform(r, 0, 0, r, 0, 0); mc.clearRect(0, 0, view.w, view.h);
+  let fresh = false; const from = h.pool; if (chosenOf.sel !== h.sel || chosenOf.n !== h.sel.size || chosenOf.doc !== from || chosenOf.v !== from.version) { chosen = [...h.sel].map(i => from.get(i)!).filter(Boolean); chosenOf = { sel: h.sel, n: h.sel.size, doc: from, v: from.version }; fresh = true; }
+  if (farAt !== h.far) { farAt = h.far; fresh = true; }
+  const key = `${!h.active}${View.editing}`; if (key !== markKey) fresh = true; if (fresh) for (const g of ghosts) g.mark = true; if (!all && !fresh) return;
+  markKey = key; paintMarks(mc, view, r);
+}
+/** Tô phần đang chọn và điểm nắm như v nhìn thấy. */
+function paintMarks(mc: CanvasRenderingContext2D, view: View, r: number) {
+  mc.setTransform(r, 0, 0, r, 0, 0); mc.clearRect(0, 0, view.w, view.h);
   if (chosen.length) view.highlight(mc, View.editing === undefined ? chosen : chosen.filter(e => e.id !== View.editing), view.theme.sel, 2, [], h.doc);
   const back = behind(); if (back && h.far.size) view.highlight(mc, [...h.far].map(i => back.get(i)!).filter(Boolean), view.theme.acc, 2, [], back);
   if (!h.active && chosen.length && cfg.grips && chosen.length <= cfg.gripMax) {
     const k = cfg.grip, bar = 1.6 * k; mc.fillStyle = '#2f7fd6'; mc.strokeStyle = '#dcecff'; mc.lineWidth = 1;
-    for (const e of chosen) for (const [g] of knobs(e)) { const s = view.toS(g);
-      if (g.dyn) { dynKnob(g.dyn, s, k); continue; }
+    for (const e of chosen) for (const [g] of knobs(e, view)) { const s = view.toS(g);
+      if (g.dyn) { dynKnob(mc, view, g.dyn, s, k); continue; }
       if (g.hub) { mc.beginPath(); mc.arc(s.x, s.y, k + 1, 0, 7); mc.fill(); mc.stroke(); continue; }
       if (g.edge) { const u = sub(view.toS(add(g, g.edge)), s); mc.save(); mc.translate(s.x, s.y); mc.rotate(Math.atan2(u.y, u.x)); mc.fillRect(-bar, -k / 2, 2 * bar, k); mc.strokeRect(-bar, -k / 2, 2 * bar, k); mc.restore(); continue; }
       mc.fillRect(s.x - k, s.y - k, 2 * k, 2 * k); mc.strokeRect(s.x - k + 0.5, s.y - k + 0.5, 2 * k - 1, 2 * k - 1); }
@@ -157,7 +224,7 @@ function paintMark(r: number, all: boolean) {
 }
 /** Điểm nắm nhìn thấy được, kèm số thứ tự; cạnh quá ngắn trên màn hình thì bỏ điểm giữa. */
 /** Điểm nắm của khối động, hình như AutoCAD: mũi tên kéo, tròn xoay, hai mũi tên lật, tam giác mở danh sách. */
-function dynKnob(g: DynGrip, s: Pt, k: number) {
+function dynKnob(mc: CanvasRenderingContext2D, view: View, g: DynGrip, s: Pt, k: number) {
   const t = view.toS(add(g.p, g.dir ?? pt(1, 0))), a = Math.atan2(t.y - s.y, t.x - s.x), l = k + 2, path = (...ps: number[]) => { mc.beginPath(); for (let i = 0; i < ps.length; i += 2) if (i) mc.lineTo(ps[i] * l, ps[i + 1] * l); else mc.moveTo(ps[i] * l, ps[i + 1] * l); mc.closePath(); mc.fill(); mc.stroke(); };
   mc.save(); mc.fillStyle = '#35c4ea'; mc.translate(s.x, s.y);
   if (g.kind === 'turn') { mc.beginPath(); mc.arc(0, 0, l, 0, 7); mc.fill(); mc.stroke(); } else if (g.kind === 'list') path(-1.1, -0.7, 1.1, -0.7, 0, 0.9);
@@ -170,12 +237,12 @@ function dynMenu(x: Entity, g: DynGrip, p: Pt) {
   onceBox.replaceChildren(el('div', { className: 'once-head' }, o.label), ...o.opts!.map(v => el('button', { type: 'button', onclick: () => { closeMenus(); input.focus(); const now = h.doc === doc && doc.get(x.id); if (now !== x) return; const n = setDyn(x, o.id, o.key, v); if (n) place(doc, x.id, n); refresh(); draw(true); } }, v, el('kbd', {}, v === String(o.v) ? '✓' : ''))));
   placeMenu(p);
 }
-const knobs = (e: Entity) => gripsOf(e).map((g, i): [Grip & { dyn?: DynGrip }, number] => [g, i]).filter(([g]) => !g.edge || Math.hypot(g.edge.x, g.edge.y) * view.scale > 8 * cfg.grip);
+const knobs = (e: Entity, v = view) => gripsOf(e).map((g, i): [Grip & { dyn?: DynGrip }, number] => [g, i]).filter(([g]) => !g.edge || Math.hypot(g.edge.x, g.edge.y) * v.scale > 8 * cfg.grip);
 function paint() {
   queued = false; writer?.place();
   const r = devicePixelRatio || 1, all = baseDirty;
   if (baseDirty) paintBase(r);
-  paintMark(r, all);
+  paintMark(r, all); if (ghosts.length) paintGhosts();
   oc.setTransform(r, 0, 0, r, 0, 0); oc.clearRect(0, 0, view.w, view.h);
   const req = h.req, m = mouse, cur = view.toS(h.cursor);
   if (h.doc.port) { const b = vpBox(h.doc.port), s = view.sheet, a = s.toS(pt(b.x0, b.y1)), z = s.toS(pt(b.x1, b.y0)); oc.strokeStyle = view.theme.ink; oc.lineWidth = 3; oc.setLineDash([]); oc.strokeRect(a.x, a.y, z.x - a.x, z.y - a.y); }
@@ -253,8 +320,8 @@ function hud(c: Pt) {
     ? dynFields(pr, h.cursor).map((f, i) => { const own = i === field && parseNum(typed) !== null, lock = locks[i] !== undefined; return el('span', { className: `cell${i === field ? ' on' : ''}${own || lock ? ' set' : ''}` }, el('i', {}, f.label), el('b', {}, own ? typed : lock ? String(locks[i]) : f.value.toFixed(f.label.includes('°') ? 1 : 2))); })
     : [el('span', { className: 'cell on set' }, el('b', {}, typed || ('def' in r && r.def) || '…'))];
   box.replaceChildren(el('div', { className: 'ask' }, r.msg), el('div', { className: 'cells' }, ...cells));
-  const w = box.offsetWidth, H = box.offsetHeight;
-  box.style.left = (c.x + 20 + w > view.w ? Math.max(4, c.x - w - 20) : c.x + 20) + 'px'; box.style.top = (c.y + 20 + H > view.h ? Math.max(4, c.y - H - 20) : c.y + 20) + 'px';
+  const w = box.offsetWidth, H = box.offsetHeight, W = stage.clientWidth - pane.offsetLeft, B = stage.clientHeight - pane.offsetTop;
+  box.style.left = (c.x + 20 + w > W ? Math.max(4, c.x - w - 20) : c.x + 20) + 'px'; box.style.top = (c.y + 20 + H > B ? Math.max(4, c.y - H - 20) : c.y + 20) + 'px';
 }
 
 // ---------- Con trỏ và bắt điểm ----------
@@ -304,7 +371,7 @@ function through(q: Pt, ms: ReadonlySet<Parameters<typeof glyph>[1]>, base?: Pt)
   return s && { p: toPaper(e, s.p), mode: s.mode };
 }
 /** Kéo, cuộn, thu phóng: trong khung nhìn thì đổi khung nhìn. */
-function nav(f: Parameters<View['nav']>[1]) { const v = h.doc.version; view.nav(h.doc, f); if (shot && shot.version === v) shot.version = h.doc.version; if (h.doc.version !== v) { if (seen.v === v) seen.v = h.doc.version; lay.update(); docTabs(); } }
+function nav(f: Parameters<View['nav']>[1]) { const v = h.doc.version; view.nav(h.doc, f); if (shot && shot.version === v) shot.version = h.doc.version; if (h.doc.version !== v) { if (seen.v === v) seen.v = h.doc.version; lay.update(); docTabs(); } if (tilesNow()) keepCam(); }
 const local = (e: MouseEvent) => { const b = over.getBoundingClientRect(); return pt(e.clientX - b.left, e.clientY - b.top); };
 
 // Giữ tiêu điểm ở ô lệnh để gõ lệnh được ngay sau khi bấm chuột
@@ -397,7 +464,7 @@ over.addEventListener('contextmenu', e => {
   osnapMenu(onceBox, { once: m => { h.snapOnce = m; input.focus(); track(); draw(); }, changed: () => {}, open: openOsnap, close: closeMenus });
   placeMenu(local(e));
 });
-function placeMenu(p: Pt) { onceBox.hidden = false; onceBox.style.left = Math.max(4, Math.min(p.x, view.w - onceBox.offsetWidth - 4)) + 'px'; onceBox.style.top = Math.max(4, Math.min(p.y, view.h - onceBox.offsetHeight - 4)) + 'px'; }
+function placeMenu(p: Pt) { onceBox.hidden = false; onceBox.style.left = Math.max(4, Math.min(p.x + pane.offsetLeft, stage.clientWidth - onceBox.offsetWidth - 4)) + 'px'; onceBox.style.top = Math.max(4, Math.min(p.y + pane.offsetTop, stage.clientHeight - onceBox.offsetHeight - 4)) + 'px'; }
 const isBlock = (e?: Entity) => e?.type === 'insert' && !whyNot(e.def);
 /** Menu chuột phải khi không có lệnh. */
 function quickMenu(p: Pt) {
@@ -430,13 +497,14 @@ over.addEventListener('dblclick', e => {
   else if (x.type === 'text' || x.type === 'dim' || x.type === 'insert' || x.type === 'leader') go('DDEDIT');
 });
 over.addEventListener('auxclick', e => { if (e.button === 1 && e.detail === 2) extents(); });
-over.addEventListener('wheel', e => { e.preventDefault(); mouse = local(e); nav(() => view.zoom(mouse, Math.exp((cfg.wheelFlip ? 1 : -1) * e.deltaY * (e.deltaMode ? 0.05 : 0.0016) * (cfg.wheel / 60)))); track(); slide(); }, { passive: false });
+over.addEventListener('wheel', e => { e.preventDefault(); mouse = local(e); nav(() => view.zoom(mouse, wheelBy(e))); track(); slide(); }, { passive: false });
 
 function extents() {
+  arrange(); aim = false;
   const l = h.doc.space ? h.doc.layout : undefined, b = boundsOf([...h.doc.visible(), ...(behind()?.visible() ?? [])]), s = l && sheetOf(l);
   nav(r => view.fit(s ? boxOf([pt(s.x0, s.y0), pt(s.x1, s.y1), ...(b ? [pt(b.x0, b.y0), pt(b.x1, b.y1)] : [])]) : b ?? { x0: 0, y0: 0, x1: 210, y1: 148 }, s ? 0.94 : 0.9, r)); track(); draw(true);
 }
-h.view = { extents, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.port) : view.box), window: (a, b) => { nav(r => view.fit(boxOf([a, b]), 1, r)); draw(true); }, previous: () => { nav(() => view.previous()); draw(true); }, pan: d => { nav(() => { view.remember(); view.ox += d.x * view.scale; view.oy -= d.y * view.scale; }); draw(true); } };
+h.view = { extents, keep: keepCam, box: () => (h.doc.port && !h.doc.port.lock ? vpSees(h.doc.port) : view.box), window: (a, b) => { nav(r => view.fit(boxOf([a, b]), 1, r)); draw(true); }, previous: () => { nav(() => view.previous()); draw(true); }, pan: d => { nav(() => { view.remember(); view.ox += d.x * view.scale; view.oy -= d.y * view.scale; }); draw(true); } };
 
 // ---------- Dòng lệnh ----------
 const log = (s: string, err = false, cls = err ? 'err' : '') => { const l = $('log'); l.append(el('div', { className: cls }, s)); while (l.childElementCount > 300) l.firstElementChild!.remove(); l.scrollTop = l.scrollHeight; };
@@ -484,11 +552,11 @@ function writing() {
   const r = h.req, t = r?.kind === 'text' ? r.at : undefined;
   if (r === lastReq && (writer || !t)) return; writer?.close(); writer = null; View.editing = undefined;
   if (!t || r?.kind !== 'text') return;
-  writer = editText(stage, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { if (s || r.def === '') h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); });
+  writer = editText(pane, view, t, !!r.once, s => { writer = null; View.editing = undefined; if (h.req === r) { if (s || r.def === '') h.submit(s); else h.cancel(); } input.focus(); draw(true); }, () => { writer = null; View.editing = undefined; if (h.req === r) h.cancel(); input.focus(); draw(true); });
   View.editing = t.id; draw(true);
 }
 // Bấm ra ngoài ô gõ chữ là xong; cú bấm đó trên bản vẽ không làm gì thêm
-window.addEventListener('pointerdown', e => { if (!writer || writer.owns(e.target)) return; writer.commit(); if (e.target === over) { e.preventDefault(); e.stopPropagation(); } }, true);
+window.addEventListener('pointerdown', e => { if (!writer || writer.owns(e.target)) return; writer.commit(); if (e.target === over || ghosts.some(g => g.box.contains(e.target as Node))) { e.preventDefault(); e.stopPropagation(); } }, true);
 function prompt() {
   const r = h.req, p = $('prompt'); cmdBusy();
   writing(); if (!r) { p.replaceChildren(tr('Lệnh:')); lastReq = null; return; }
@@ -511,6 +579,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'w') { e.preventDefault(); flip('cycle'); return; }
   if (e.key === 'Escape' && !foreign && !onceBox.hidden) { e.preventDefault(); closeMenus(); input.focus(); return; }
   if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom || press) boxFrom = downAt = press = null; else h.cancel(); draw(); return; }
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'r') { const ts = tilesNow(); e.preventDefault(); if (ts) toTile((tileDoc(h).tile + 1) % ts.length); track(); draw(); return; } // ô kế tiếp, như AutoCAD
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); stepTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.altKey) {
     const key = `Ctrl+${e.shiftKey ? 'Shift+' : ''}${k.toUpperCase()}`, c = [...h.commands.values()].find(c => c.key === key);
@@ -579,6 +648,7 @@ function load(doc: Doc, f: FileRef, reuse = true) {
   const at = doc.tab; doc.go(0); // file lưu khi đang mở layout: vẫn cần sẵn khung nhìn của tab Model
   if (reuse && untouched()) { h.doc = doc; view.blank(); h.sel.clear(); file = f; autoClean(cur); }
   else { const t = fresh(doc, f); tabs.splice(tabs.indexOf(cur) + 1, 0, t); showTab(t); }
+  if (doc.tiles) { doc.tiles = aimed(doc.tiles, boundsOf(doc.visible()), true); doc.go(at); refresh(); draw(true); return; }
   extents(); // rồi về chỗ đang xem lúc lưu, nếu ở đó có hình
   const e = doc.eye, W = e ? (e.h * view.w) / view.h / 2 : 0, a = e && { x0: e.c.x - W, x1: e.c.x + W, y0: e.c.y - e.h / 2, y1: e.c.y + e.h / 2 }, b = a && boundsOf(doc.visible());
   if (a && b && a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0) nav(r => view.fit(a, 1, r));
@@ -784,7 +854,7 @@ const samePath = (a: string, b: string) => { const k = (s: string) => s.replace(
 /** Ghi một bản vẽ ra DXF hoặc DWG, hiện thông báo chờ khi phải đổi định dạng. */
 async function write(doc: Doc, name: string, target?: Target, keep = cfg.backup, sure?: (path: string) => Promise<boolean>) {
   stash(); const t = tabs.find(t => t.doc === doc && !t.host), m = t && (t.view.tab ? t.view.tabs.get(0) : t.view);
-  if (m && view.w > 1 && view.h > 1) doc.eye = { c: pt((view.w / 2 - m.ox) / m.scale, (m.oy - view.h / 2) / m.scale), h: view.h / m.scale, k: view.w / view.h };
+  const W = stage.clientWidth, H = stage.clientHeight; if (m && !doc.tiles && W > 1 && H > 1) doc.eye = { c: pt((W / 2 - m.ox) / m.scale, (m.oy - H / 2) / m.scale), h: H / m.scale, k: W / H };
   try { return await saveFile(p => { doc.path = p; updateFields(doc, true); return writeDxf(doc); }, name, { target, backup: keep, ver: cfg.dwgVer, count: countDxf(doc), converting: n => wait(tr`Đang ghi ${n}...`), sure }); }
   finally { wait(null); }
 }
@@ -1271,12 +1341,12 @@ over.addEventListener('drop', e => { if (!library.dragging()) return; e.preventD
 let seen = { v: -1, doc: null as Doc | null, sel: [] as number[], spot: '', now: '' };
 function refresh() {
   chosenOf.v = -1; // phần chọn có thể đổi mà số lượng vẫn thế
-  if (view.sync(h.doc) && !h.doc.tab) extents();
-  if (!!h.doc.tab !== (view.theme === SHEET)) { paintTheme(); baseDirty = true; }
-  const spot = `${h.doc.tab}|${h.doc.vp}`; if (spot !== seen.spot) baseDirty = true;
+  arrange(); const newTab = view.sync(h.doc); if (aim) aimView(); else if (newTab && !h.doc.tab) extents();
+  if (!!h.doc.tab !== (view.theme === SHEET)) { paintTheme(); draw(true); }
+  const spot = `${h.doc.tab}|${h.doc.vp}`; if (spot !== seen.spot) draw(true);
   const v = h.doc.version, sel = [...h.sel], sameSel = sel.length === seen.sel.length && sel.every((x, i) => x === seen.sel[i]);
   if (v !== seen.v || h.doc !== seen.doc) {
-    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); layers.update(); baseDirty = true;
+    renderLayers(h, refresh); renderBlocks(h, insertBlock, refresh); layers.update(); draw(true);
   }
   if (v !== seen.v || h.doc !== seen.doc || !sameSel) renderInspector(h, refresh);
   // Ô màu, nét hiện hành không tính vào số phiên bản của bản vẽ nên phải so riêng
@@ -1294,7 +1364,7 @@ h.onChange = refresh;
 const layers = layerManager(h, () => { refresh(); draw(true); }, () => input.focus(), openStates);
 const lay = layoutBar(h, {
   refresh: () => { refresh(); draw(true); }, plot: () => plotCmd(), focus: () => input.focus(), busy: () => !!host,
-  menu: (items, x) => { onceBox.replaceChildren(...items.map(i => (i ? el('button', { type: 'button', onclick: () => { closeMenus(); i[1](); } }, i[0]) : el('hr')))); placeMenu(pt(x - over.getBoundingClientRect().left, view.h)); },
+  menu: (items, x) => { onceBox.replaceChildren(...items.map(i => (i ? el('button', { type: 'button', onclick: () => { closeMenus(); i[1](); } }, i[0]) : el('hr')))); placeMenu(pt(x - over.getBoundingClientRect().left, 1e6)); },
 });
 $('stage').after(lay.bar); $('coords').after(lay.box);
 let fitted = false;
@@ -1342,14 +1412,11 @@ startMcp({
     refresh(); return to;
   },
 });
-let first = true;
+let first = true, resized = 0;
 new ResizeObserver(() => {
-  const r = devicePixelRatio || 1, w = stage.clientWidth, H = stage.clientHeight;
-  if (!w || !H) return;
-  const at = stage.getBoundingClientRect(); view.resize(w, H, !first, at.x, at.y);
-  for (const c of [base, mark, over]) { c.width = Math.round(w * r); c.height = Math.round(H * r); }
-  if (first) { first = false; extents(); }
-  baseDirty = true; paint();
+  if (!stage.clientWidth || !stage.clientHeight) return;
+  laid.w = 0; arrange(); if (first) { first = false; extents(); } else aimView();
+  paint(); clearTimeout(resized); if (ghosts.length) resized = window.setTimeout(() => draw(true), 250); // có lúc trình duyệt bỏ sót các lớp vừa đổi cỡ, vẽ lại một lượt là hiện
 }).observe(stage);
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
