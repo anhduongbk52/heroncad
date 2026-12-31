@@ -29,6 +29,11 @@ For the tools to install first, see [Setting up a development machine](SETUP.md)
 - Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels. Right-click works like Enter, or opens the shortcut menu when objects are selected.
 - The command line takes one row. Messages appear over the bottom of the drawing and fade after a few seconds; F2 opens the full history (drag its top edge to resize, × closes it). Ctrl+9 hides the command line and closes the history; the line then shows only while you type or run a command.
 - Coordinates: `x,y` absolute, `@dx,dy` relative, `@length<angle` polar. Or point the cursor in a direction and type a distance. Any number can be a calculation: `50/2`, `24*2`, `@(100-20)/2,0`.
+- `CAL` calculates an expression. Type `'CAL` while another command is asking for a number or a point and the result answers it. Angles are in degrees.
+  - Numbers: `+ - * / ^`, `sin cos tang asin acos atan sqrt sqr abs round trunc ln log exp`, `pi`, `cvunit(1,inch,mm)`.
+  - Points: `[x,y]`, `[length<angle]`, `[@dx,dy]`, `@` for the last point. `dist ang rot ill plt pld vec nor` work on them.
+  - From the drawing: `end mid cen int nod qua ins nea` ask for a snap, `cur` for any point, `rad` for the radius of a circle or arc. `(mid+cen)/2` is the point halfway between the two; `dee` is the distance between two endpoints.
+  - Variables: `r1=25`, then `r1*2`. They last until HeronCAD closes.
 - One-time object snap while a point is requested: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - Several scales on one sheet: click the Layout1 tab below the drawing area, type MV to add a viewport, pick its scale in the status bar, then lock it. Double-click inside a viewport to edit the model, outside it to return to paper. Plotting uses the layout's paper size, one sheet or all sheets in one PDF.
 - Wheel to zoom, hold the middle button to pan, double-click it to zoom to extents.
@@ -89,7 +94,7 @@ For the tools to install first, see [Setting up a development machine](SETUP.md)
 | Object snap | OS: settings for 14 snap modes as in AutoCAD, also during a command; OSMODE; F3 toggles. During a command, type END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON or use Shift + right-click for a single point |
 | Variables | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE and the other DIM variables, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, HPASSOC, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
 | Plot | PLOT (Ctrl+P): A4-A0, standard scales, vector PDF, CTB plot styles; MULTIPLOT: one page per selected frame, block or rectangle, turned to fit the paper; PUBLISH: layouts of several drawings into one or many PDFs; PNGOUT, JPGOUT |
-| Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (calculator), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS, UNITS (UN), LIMITS, COMPARE (differences between two drawings), SPELL (SP, Vietnamese), REPORTBUG (review the local error log and report a problem; nothing is sent by itself) |
+| Tools | OP, MEA (measure: `D` distance, `R` radius, `A` angle, `AR` area), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI or QSELECT (selection filter, also during a command), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (calculator, also during a command), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS, UNITS (UN), LIMITS, COMPARE (differences between two drawings), SPELL (SP, Vietnamese), REPORTBUG (review the local error log and report a problem; nothing is sent by itself) |
 
 ## AI panel
 

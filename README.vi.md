@@ -29,6 +29,11 @@ Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.v
 - Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy. Chuột phải tương đương Enter, đang chọn đối tượng thì mở menu nhanh.
 - Dòng lệnh chỉ chiếm một hàng. Thông báo hiện đè lên đáy vùng vẽ rồi mờ đi sau vài giây; F2 mở cả lịch sử (kéo mép trên để đổi chiều cao, bấm × để đóng). Ctrl+9 ẩn dòng lệnh và đóng lịch sử, khi đó nó chỉ hiện lúc đang gõ hoặc đang chạy lệnh.
 - Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách. Chỗ nào nhập số cũng gõ được phép tính: `50/2`, `24*2`, `@(100-20)/2,0`.
+- `CAL` tính một biểu thức. Gõ `'CAL` khi lệnh khác đang hỏi số hoặc điểm thì kết quả trả lời luôn cho lệnh đó. Góc tính bằng độ.
+  - Số: `+ - * / ^`, `sin cos tang asin acos atan sqrt sqr abs round trunc ln log exp`, `pi`, `cvunit(1,inch,mm)`.
+  - Điểm: `[x,y]`, `[dài<góc]`, `[@dx,dy]`, `@` là điểm gần nhất. Dùng được với `dist ang rot ill plt pld vec nor`.
+  - Lấy từ bản vẽ: `end mid cen int nod qua ins nea` hỏi bắt điểm, `cur` hỏi điểm bất kỳ, `rad` lấy bán kính đường tròn hoặc cung. `(mid+cen)/2` là điểm nằm giữa hai điểm đó; `dee` là khoảng cách giữa hai đầu mút.
+  - Biến: `r1=25`, sau đó `r1*2`. Biến giữ tới khi đóng HeronCAD.
 - Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
 - Lăn chuột để phóng to, giữ nút giữa để kéo khung nhìn, nhấp đúp nút giữa để xem toàn bộ.
@@ -89,7 +94,7 @@ Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.v
 | Bắt điểm | OS: bảng cấu hình 14 kiểu bắt như AutoCAD, dùng được giữa lệnh; OSMODE; F3 bật tắt. Giữa lệnh gõ END, MID, CEN, GCE, NOD, QUA, INT, EXT, INS, PER, TAN, NEA, APP, PAR, NON hoặc Shift + chuột phải để chọn cho một điểm |
 | Biến | DIMCEN, DIMTXT, DIMDEC, DIMASZ, DIMSCALE và các biến DIM khác, TEXTSIZE, FILLETRAD, OFFSETDIST, HPSCALE, HPANG, HPASSOC, CURSORSIZE, PICKBOX, GRIPS, GRIPSIZE, GRIPOBJLIMIT, POLARANG, ZOOMFACTOR, SAVETIME, PICKADD, DBLCLKEDIT, ISAVEBAK, DIMLAYER, HPLAYER, LAYLOCKFADECTL, SELECTIONCYCLING, WIPEOUTFRAME |
 | In | PLOT (Ctrl+P): khổ A4-A0, tỷ lệ chuẩn, xuất PDF vector, kiểu nét in CTB; MULTIPLOT: mỗi khung, khối hoặc hình chữ nhật được chọn ra một trang, tự xoay cho hợp khổ giấy; PUBLISH: in layout của nhiều bản vẽ ra một hoặc nhiều PDF; PNGOUT, JPGOUT |
-| Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (máy tính), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS, UNITS (UN), LIMITS, COMPARE (so sánh hai bản vẽ), SPELL (SP, soát chính tả tiếng Việt), REPORTBUG (xem log lỗi trên máy và báo lỗi; không tự gửi gì) |
+| Công cụ | OP, MEA (đo: `D` khoảng cách, `R` bán kính, `A` góc, `AR` diện tích), DI, AA, LI, ID, FIND, SELECTSIMILAR, FI hoặc QSELECT (lọc chọn, dùng được giữa lệnh), PU, ST, W, PR, LTS, Z, ZE, P, RE, CAL (máy tính, dùng được giữa lệnh), HIDE, ISOLATE, UNISOLATE, COLOR, LINETYPE, LWEIGHT, MULTIPLE, SETVAR, STATUS, UNITS (UN), LIMITS, COMPARE (so sánh hai bản vẽ), SPELL (SP, soát chính tả tiếng Việt), REPORTBUG (xem log lỗi trên máy và báo lỗi; không tự gửi gì) |
 
 ## Khung AI
 

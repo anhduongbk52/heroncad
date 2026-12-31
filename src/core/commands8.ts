@@ -12,7 +12,8 @@ import { VARS, textH, tipName, TIPS, DimOver, DimStyle } from './dimstyle';
 import { applyDim, badName, setDimStyles, setTextStyles } from './dimcmd';
 import { mkSpline } from './spline';
 import { flipW } from './width';
-import { calc } from './field';
+import { type CalVal, feedCal, parseCal, showCal } from './cal';
+import { SNAP_NAMES } from './snap';
 import { LWEIGHTS, nearLw } from './doc';
 import type { Doc, Group } from './doc';
 import * as O from './ops';
@@ -353,7 +354,34 @@ function* cRename(h: Runner): Cmd {
 }
 
 // ---------- Tiện ích ----------
-function* cCal(h: Runner): Cmd { for (;;) { const s = yield* askText(tr('Biểu thức cần tính, Enter để kết thúc'), ''); if (!s) return; const v = calc(s, h.doc.env()); if (v === null) h.log(tr`Không tính được "${s}".`, true); else h.log(`${s} = ${num(v)}`); } }
+/** Biến đặt trong CAL (r1=25), giữ tới khi đóng chương trình. */
+const calVars = new Map<string, CalVal>();
+/** Bán kính của đường tròn, cung hoặc đoạn cong đa tuyến được bấm. */
+function* askRad(h: Runner, msg: string): G<number | null> {
+  for (;;) {
+    const a = yield { kind: 'pick', msg }; if (!a || !('id' in a)) return null;
+    const e = h.doc.get(a.id), n = e && nearest(e, a.p), ps = n ? prims(e) : [], p = ps[Math.min(ps.length - 1, Math.floor(n?.u ?? 0))]; if (p?.k === 'a') return p.r;
+    h.log(tr('Hãy bấm đường tròn, cung hoặc đoạn cong của đa tuyến.'), true);
+  }
+}
+/** Tính một biểu thức. Chạy giữa lệnh khác thì kết quả trả lời luôn cho lệnh đó. */
+function* cCal(h: Runner): Cmd {
+  const sub = h.nested, q = sub ? '>> ' : '';
+  for (;;) {
+    const s = yield* askFree(q + tr('Biểu thức cần tính')); if (!s) return;
+    try {
+      const last = h.last, e = parseCal(s), got: CalVal[] = [];
+      for (const [i, k] of e.asks.entries()) {
+        const at = e.asks.length > 1 ? ` (${i + 1}/${e.asks.length})` : '';
+        if (k === 'rad') { const r = yield* askRad(h, q + tr('Bấm đường tròn hoặc cung để lấy bán kính') + at); if (r === null) return; got.push(r); continue; }
+        if (k !== 'cur') h.snapOnce = k;
+        const a = yield { kind: 'point', msg: q + (k === 'cur' ? tr('Chỉ một điểm') : tr`Bắt điểm: ${SNAP_NAMES[k]}`) + at }; if (!a || !('pt' in a)) return; got.push(a.pt);
+      }
+      const v = e.run({ got, last, vars: calVars }); if (e.set) calVars.set(e.set, v);
+      h.log(`${s} = ${showCal(v)}`); if (sub) h.yields = feedCal(v); return;
+    } catch (x) { if (!(x instanceof O.OpError) || h.scripted) throw x; h.log(x.message, true); }
+  }
+}
 function* cSelect(h: Runner): Cmd { const es = yield* select(h); h.log(tr`Đang chọn ${es.length} đối tượng.`); }
 function* cMultiple(h: Runner): Cmd {
   const n = yield* askText(tr('Tên lệnh cần lặp lại')); if (!n) return; const c = h.find(n); if (!c?.run || c.name === 'MULTIPLE') return err(tr`Không lặp được lệnh "${n}".`);
@@ -382,5 +410,5 @@ export const MORE8: Command[] = [
   c('DIMARC', ['DAR'], tr('Chiều dài cung'), K, cDimArc), c('DIMSPACE', [], tr('Giãn đều kích thước'), K, cDimSpace), c('DIMTEDIT', ['DIMTED'], tr('Dời chữ kích thước'), K, cDimTedit), c('DIMEDIT', ['DED', 'DIMED'], tr('Sửa kích thước', 'lệnh'), K, cDimEdit), c('DIMOVERRIDE', ['DOV', 'DIMOVER'], tr('Đặt riêng biến kích thước'), K, cDimOverride), c('DIMUPDATE', [], tr('Cập nhật theo kiểu'), K, cDimUpdate),
   c('BURST', [], tr('Phá khối giữ thuộc tính'), B, cBurst), c('ATTSYNC', [], tr('Đồng bộ thuộc tính khối'), B, cAttSync), c('RENAME', ['REN'], tr('Đổi tên', 'lệnh'), T, cRename),
   c('HATCHTOBACK', [], tr('Đưa gạch ra sau'), M, orderAll(e => e.type === 'hatch', 'back')), c('TEXTTOFRONT', [], tr('Đưa chữ ra trước'), M, orderAll(e => e.type === 'text' || e.type === 'dim' || e.type === 'leader', 'front')),
-  c('CAL', ['QUICKCALC', 'QC'], tr('Máy tính'), T, cCal), c('SELECT', [], tr('Chọn đối tượng'), T, cSelect), c('MULTIPLE', [], tr('Lặp lại một lệnh'), T, cMultiple), c('SETVAR', ['SET'], tr('Đặt biến'), T, cSetvar), c('STATUS', [], tr('Tình trạng bản vẽ'), T, cStatus),
+  { ...c('CAL', ['QUICKCALC', 'QC'], tr('Máy tính'), T, cCal), over: true }, c('SELECT', [], tr('Chọn đối tượng'), T, cSelect), c('MULTIPLE', [], tr('Lặp lại một lệnh'), T, cMultiple), c('SETVAR', ['SET'], tr('Đặt biến'), T, cSetvar), c('STATUS', [], tr('Tình trạng bản vẽ'), T, cStatus),
 ];

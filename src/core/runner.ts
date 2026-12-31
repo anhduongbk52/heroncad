@@ -36,7 +36,9 @@ export interface Ghost { type: 'ghost'; es: Entity[]; m: Mat }
 /** point: num nhận một số (turn: số đó là góc); rect: góc đầu của hình chữ nhật; box: khung quét. */
 export type Ans = { pt: Pt } | { num: number; /** Số gõ kèm XP: tỷ lệ so với giấy. */ xp?: boolean } | { opt: string } | { text: string } | { id: number; p: Pt; shift: boolean } | null;
 export type Cmd = Generator<Req, void, Ans>;
-export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string }
+export interface Command { name: string; aliases: string[]; label: string; group: string; run?: (h: Runner) => Cmd; act?: () => void; key?: string; /** Chạy được giữa lệnh khác ('CAL): lệnh kia đứng chờ rồi nhận kết quả. */ over?: true }
+/** Lệnh đang chạy. under: lệnh đứng chờ bên dưới, cùng những gì phải trả lại cho nó. */
+export interface Active { cmd: Command; gen: Cmd; req: Req; under?: { act: Active; last: Pt; show: Runner['show']; snapOnce: Runner['snapOnce']; dropping: boolean } }
 export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box; /** Ghi chỗ đang nhìn vào bản vẽ (doc.eye hoặc ô đang làm việc) trước khi lệnh đọc nó. */ keep?(): void }
 
 const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
@@ -70,7 +72,13 @@ export class Runner {
   sel = new Set<number>();
   /** Nhóm đối tượng của lệnh trước, gọi lại bằng P khi được hỏi chọn. */
   prevSel = new Set<number>();
-  active: { cmd: Command; gen: Cmd; req: Req } | null = null;
+  active: Active | null = null;
+  /** Đang ở trong lệnh chạy giữa lệnh khác. */
+  get nested() { return !!this.active?.under; }
+  /** Kết quả mà lệnh chạy giữa lệnh khác để lại cho lệnh đang chờ. */
+  yields: string | null = null;
+  /** Trả lời thay người dùng; giao diện thay bằng cách nhập của dòng lệnh. */
+  feed: (s: string) => void = s => { const r = this.req; if (this.scripted && r?.kind === 'point' && r.base) this.cursor = r.base; this.submit(s); };
   lastCmd = '';
   /** File lệnh đang chạy: vài lệnh hỏi ngắn hơn, đúng như AutoCAD khi đọc .scr. */
   scripted = false;
@@ -117,6 +125,12 @@ export class Runner {
   start(word: string) {
     const c = this.find(word);
     if (!c) { this.log(tr`Không có lệnh "${word}".`, true); return; }
+    const a = this.active;
+    if (c.over && a && (a.under || a.req.kind !== 'text')) {
+      if (a.under) return this.log(tr`Lệnh ${a.cmd.name} đang chạy rồi.`, true);
+      const under = { act: a, last: this.last, show: this.show, snapOnce: this.snapOnce, dropping: this.dropping };
+      this.active = { cmd: c, gen: null as unknown as Cmd, req: null as unknown as Req, under }; this.active.gen = c.run!(this); this.onRun(c.name); return this.step(null, true);
+    }
     this.cancel(true);
     this.lastCmd = c.name; this.onRun(c.name);
     if (c.act) { c.act(); this.onChange(); return; }
@@ -151,25 +165,32 @@ export class Runner {
       if (r.done) this.finish(); else cur.req = r.value;
     } catch (e) {
       if (e instanceof OpError) this.log(e.message, true);
-      else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); this.doc.rollback(); this.onError(e); }
+      else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); if (!cur.under) this.doc.rollback(); this.onError(e); }
+      this.yields = null;
       this.finish();
     }
     this.onChange();
   }
   /** Đang gõ khung chọn W hoặc C ở dòng lệnh; a là góc đầu. */
   private frame: { cross: boolean; a?: Pt } | null = null;
-  private finish() { this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune(); }
+  private finish() {
+    const u = this.active?.under, v = this.yields; this.yields = null;
+    if (u) { this.frame = null; this.active = u.act; this.last = u.last; this.show = u.show; this.snapOnce = u.snapOnce; this.dropping = u.dropping; if (v !== null) this.feed(v); return; }
+    this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune();
+  }
   /** Báo các vùng gạch vừa mất liên kết. */
   told() { const n = this.doc.loosened; this.doc.loosened = 0; if (n) this.log(n === 1 ? tr('Đã bỏ liên kết của vùng gạch với đường bao.') : tr`Đã bỏ liên kết của ${n} vùng gạch với đường bao.`); }
   prune() { if (this.far.size) { const b = this.ref?.back; if (![...this.far].every(i => b?.get(i))) this.far = new Set([...this.far].filter(i => b?.get(i))); } for (const id of this.sel) { const e = this.doc.get(id); if (!e || !this.doc.isEditable(e)) this.sel.delete(id); } }
 
   /** Esc: dừng lệnh, giữ phần đã hoàn thành; không có lệnh thì bỏ chọn. */
   cancel(keepSel = false) {
-    if (this.active) { const g = this.active.gen; g.return(); this.finish(); this.log(tr('*Hủy*')); }
+    if (this.active) { for (let a: Active | undefined = this.active; a; a = a.under?.act) { this.active = a; a.gen.return(); } this.yields = null; this.finish(); this.log(tr('*Hủy*')); }
     else if (!keepSel) { this.sel.clear(); this.far = new Set(); }
     this.snapOnce = null;
     this.onChange();
   }
+  /** Phím Esc: đang ở lệnh chạy giữa lệnh khác thì chỉ bỏ lệnh đó, quay về lệnh đang chờ. */
+  esc() { if (!this.nested) return this.cancel(); const u = this.active!.under!.act; this.active!.gen.return(); this.yields = null; this.finish(); this.log(tr`Trở lại lệnh ${u.cmd.name}.`); this.onChange(); }
   undo() { if (this.active) this.cancel(); if (!this.doc.undo()) this.log(tr('Không còn gì để hoàn tác.')); this.prune(); this.onChange(); }
   redo() { if (this.active) this.cancel(); if (!this.doc.redo()) this.log(tr('Không còn gì để làm lại.')); this.prune(); this.onChange(); }
 
@@ -200,6 +221,7 @@ export class Runner {
     const s = raw.trim(), up = s.toUpperCase().replace(/^_/, ''), r = this.req, op = r && 'opts' in r ? optOf(r.opts, s) : null;
     if (!r) { if (s) this.start(s); else if (this.lastCmd) this.start(this.lastCmd); return; }
     if (r.kind === 'text') return this.step({ text: raw === '' && r.def !== undefined ? r.def : raw });
+    if (!op && !this.nested && /^['._]*[a-z]+$/i.test(s) && !(up in SNAP_WORDS) && this.find(s)?.over) return this.start(s);
     if (r.kind === 'select') {
       if (!s) return this.step(null);
       if (op && !this.frame) return this.step({ opt: op });

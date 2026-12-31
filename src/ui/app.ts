@@ -342,7 +342,7 @@ function label(t: string, x: number, y: number) { const w = measure(t); oc.fillS
 
 // ---------- Nhập số cạnh con trỏ ----------
 let locks: Vals = [undefined, undefined], field = 0, dynReq: unknown = null;
-const dynPoint = () => { const r = h.req; return set.dyn && r?.kind === 'point' && !r.noSnap && !r.box && !(r.num && !r.base) ? r : null; };
+const dynPoint = () => { const r = h.req; return set.dyn && !h.nested && r?.kind === 'point' && !r.noSnap && !r.box && !(r.num && !r.base) ? r : null; };
 /** Giá trị đã khóa cộng với số đang gõ ở ô hiện tại. */
 function dynVals(): Vals { const v: Vals = [...locks], n = parseNum(input.value); if (n !== null) v[field] = n; return v; }
 function hud(c: Pt) {
@@ -383,7 +383,7 @@ function track() {
       if (dist(d, pt(0, 0)) * view.scale > 8 && Math.abs(d.x * u.y - d.y * u.x) * view.scale < 5) { p = add(b, mul(u, dot(d, u))); polarHit = k; }
     }
   }
-  if (r !== dynReq) { dynReq = r; locks = [undefined, undefined]; field = 0; }
+  if (r !== dynReq && !h.nested) { dynReq = r; locks = [undefined, undefined]; field = 0; }
   const dr = dynPoint();
   if (dr && !(snap?.along && field === 0 && !locks.some(x => x !== undefined))) { const c = dynApply(dr, p, dynVals()); if (dist(c, p) > 1e-9) { snap = null; polarHit = null; p = c; } }
   h.cursor = p;
@@ -540,7 +540,7 @@ h.view = { extents, keep: keepCam, box: () => (h.doc.port && !h.doc.port.lock ? 
 
 // ---------- Dòng lệnh ----------
 const log = (s: string, err = false, cls = err ? 'err' : '') => { const l = $('log'); l.append(el('div', { className: cls }, s)); while (l.childElementCount > 300) l.firstElementChild!.remove(); l.scrollTop = l.scrollHeight; };
-h.log = log; h.onError = e => caught('command', e); h.onRun = ran; watchErrors();
+h.log = log; h.feed = s => { track(); submit(s); }; /* hướng con trỏ phải tính lại theo lệnh đang chờ */ h.onError = e => caught('command', e); h.onRun = ran; watchErrors();
 const past: string[] = []; let pastAt = 0, pick = 0;
 function matches(): Command[] {
   const w = input.value.trim().toUpperCase();
@@ -618,7 +618,7 @@ window.addEventListener('keydown', e => {
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === '9') { e.preventDefault(); cmdLine(!prefs.cmd); return; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'w') { e.preventDefault(); flip('cycle'); return; }
   if (e.key === 'Escape' && !foreign && !onceBox.hidden) { e.preventDefault(); closeMenus(); input.focus(); return; }
-  if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom || press) boxFrom = downAt = press = null; else h.cancel(); draw(); return; }
+  if (e.key === 'Escape') { closeMenus(); if (foreign) t.blur(); input.value = ''; locks = [undefined, undefined]; field = 0; suggest(); if (boxFrom || press) boxFrom = downAt = press = null; else h.esc(); draw(); return; }
   if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'r') { const ts = tilesNow(); e.preventDefault(); if (ts) toTile((tileDoc(h).tile + 1) % ts.length); track(); draw(); return; } // ô kế tiếp, như AutoCAD
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); stepTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.altKey) {
