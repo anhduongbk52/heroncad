@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { decodeDxf, readDxf } from '../src/core/dxf';
+import { decodeDxf, readDxf, writeDxf } from '../src/core/dxf';
 import type { TextS } from '../src/core/entities';
 
 type V = [number, 's' | 'd' | 'h' | 'i' | 'b' | 'x', string | number];
@@ -44,4 +44,15 @@ it('đọc chữ của DXF đời cũ theo bảng mã khai báo, cả dạng ch�
     const text = v.filter(([, k]) => k !== 'x').map(([c, , x]) => `${c}\n${x}\n`).join('');
     for (const b of [put(Buffer.from(enc(v, true))), put(Buffer.from(text))]) { const t = readDxf(decodeDxf(b)).doc.list()[1]; expect((t as unknown as TextS).s, cp).toBe(s); }
   }
+});
+
+it('dịch mã \\M+nXXXX của chữ Á Đông như AutoCAD, mã sai thì giữ nguyên', () => {
+  // Cột sau là kết quả AutoCAD 2027 đọc ra
+  const T = [['\\M+2A4A4', '中'], ['\\M+3B0A1', '가'], ['\\M+1967B', '本'], ['\\M+5D6D0', '中'], ['\\M+182A0x', 'あx'], ['\\M+1B1', '\\M+1B1'], ['\\m+2a4a4', '中'], ['\\M+9A4A4', '\\M+9A4A4'], ['\\M+10041', 'A'], ['\\M+2A4A4\\U+4E2D', '中中']];
+  const ents = T.map(([t]) => `0\nTEXT\n8\nL\\M+2A4A4\n10\n0\n20\n0\n40\n2\n1\n${t}\n0\nMTEXT\n8\n0\n10\n0\n20\n0\n40\n2\n1\na${t}{\\C1;b}\n`).join('');
+  const { doc } = readDxf(`0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n${ents}0\nENDSEC\n0\nEOF\n`);
+  const s = (d: typeof doc) => d.list().map(e => (e as unknown as TextS).s), want = T.flatMap(([, w]) => [w, `a${w}b`]);
+  const ok = want.filter(w => !/\\M/.test(w)), of = (d: typeof doc) => s(d).filter((_, i) => !/\\M/.test(want[i]));
+  expect(of(doc)).toEqual(ok); expect(doc.list()[0].layer).toBe('L中'); expect(s(doc)[10]).toBe('\\M+1B1'); expect(s(doc)[14]).toBe('\\M+9A4A4');
+  expect(of(readDxf(writeDxf(doc)).doc)).toEqual(ok);
 });

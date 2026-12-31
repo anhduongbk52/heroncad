@@ -1,5 +1,6 @@
 /** Giữ nguyên dữ liệu khối động của file: các đối tượng nằm dưới từ điển mở rộng của định nghĩa khối và của lần chèn. Khi ghi, handle và số hiệu lớp được đổi sang giá trị mới. */
 import type { Pair } from './dynnode';
+import { uchar } from './mtext';
 
 /** Một dòng của phần CLASSES. */
 export interface Klass { dxf: string; cpp: string; app: string; fl: string; ent: string }
@@ -32,8 +33,8 @@ const bonds = new WeakMap<Keep, Set<string>>();
 export function boundTo(k: Keep): ReadonlySet<string> { let s = bonds.get(k); if (!s) bonds.set(k, (s = new Set(k.raws.flatMap(o => { const j = isDep(o) ? depAt(o)[0] : undefined; return j === undefined ? [] : [up(o.c[j][1])]; })))); return s; }
 export const stampOf = (c: readonly Pair[], d: string): Stamp => { const re = reactors(c), i = parseInt(xdataOf(c, ETAG).find(p => p[0] === 1071)?.[1] ?? '', 10), h = c.find(p => p[0] === 5)?.[1] ?? ''; return { d, h: up(h), ...(Number.isFinite(i) && { i }), ...(re.length && { re }), ...(xdataOf(c, ATAG).length && { arr: true as const }) }; };
 
-/** Chữ viết bằng mã \U+XXXX thành chữ thật: file ghi lại là UTF-8, và tên trạng thái phải so được với nhau. */
-export const plain = (c: readonly Pair[]): Pair[] => c.map(p => (p[1].includes('\\U+') ? [p[0], p[1].replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))] : p));
+/** Chữ viết bằng mã \U+XXXX, \M+nXXXX thành chữ thật: file ghi lại là UTF-8, và tên trạng thái phải so được với nhau. */
+export const plain = (c: readonly Pair[]): Pair[] => c.map(p => (/\\[UMm]\+/.test(p[1]) ? [p[0], uchar(p[1])] : p));
 export class KeepIn {
   private at = new Map<string, Rec>(); private kids = new Map<string, string[]>(); private cls: Klass[]; private byName: Map<string, Klass>;
   constructor(objs: readonly Rec[], classes: readonly Rec[]) {

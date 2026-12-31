@@ -4,7 +4,13 @@ import { FONTS, type Styled, type TextStyle, faceOf } from './style';
 import { setText } from './glyphs';
 import type { Fld } from './field';
 
-export const uchar = (s: string) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+const PAGE: Record<string, string> = { 1: 'shift_jis', 2: 'big5', 3: 'euc-kr', 5: 'gbk' };
+/** \U+XXXX, và \M+nXXXX của file cũ (n là bảng mã Á Đông) thành chữ thật; mã không đọc được thì giữ nguyên như AutoCAD. */
+export const uchar = (s: string, ok = (_: string) => true) => s.replace(/\\(?:U\+([0-9A-Fa-f]{4})|[Mm]\+([1-5])([0-9A-Fa-f]{4}))/g, (m: string, u: string, n: string, h: string) => {
+  let c = '\ufffd';
+  if (u) c = String.fromCharCode(parseInt(u, 16)); else if (PAGE[n]) { const v = parseInt(h, 16); c = new TextDecoder(PAGE[n]).decode(new Uint8Array(v > 255 ? [v >> 8, v & 255] : [v])); }
+  return (u || !c.includes('\ufffd')) && ok(c) ? c : m;
+});
 const SYM: Record<string, string> = { c: 'Ø', d: '°', p: '±' };
 /** Ba mã ký hiệu dùng được cả trong MTEXT; mã %% khác ở đó là chữ thường. */
 export const symbols = (s: string) => s.replace(/%%([cdp])/gi, (_, c: string) => SYM[c.toLowerCase()]);
@@ -97,8 +103,8 @@ export function most(ls: Run[][]): Pick<Run, 'h' | 'wf' | 'ob' | 'ff' | 'color'>
   return { h: of('h'), wf: of('wf'), ob: of('ob'), ff: of('ff'), color: of('color') };
 }
 
-/** \U+XXXX thành ký tự thật: hai cách viết của cùng một chữ. */
-export const real = (raw: string) => raw.replace(/\\U\+([0-9A-Fa-f]{4})/g, (m, h) => { const c = String.fromCharCode(parseInt(h, 16)); return /[\\{}\x00-\x1f]/.test(c) ? m : c; });
+/** Như uchar, nhưng giữ mã của ký tự có nghĩa riêng trong MTEXT. */
+export const real = (raw: string) => uchar(raw, c => !/[\\{}\x00-\x1f]/.test(c));
 /** Đọc mã MTEXT (đã đổi dấu mũ): nội dung, định dạng chung và mã gốc để vẽ, lưu lại. */
 export function readRich(raw: string, h0: number, st?: TextStyle, x?: Pick<Rich, 'w' | 'gap' | 'exact'>): { s: string; h: number; wf: number; ob: number; ff?: string; rich?: Rich } {
   raw = real(raw);

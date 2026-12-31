@@ -110,7 +110,7 @@ const uni = (s: string) => uchar(caret(s));
 export const plainMtext = (s: string): string => plainText(caret(s));
 /** Như trên, với chuỗi đã đổi dấu mũ (đã qua uni). */
 function plainText(s: string): string {
-  let o = '';
+  s = real(s); let o = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     if (ch === '{' || ch === '}') continue;
