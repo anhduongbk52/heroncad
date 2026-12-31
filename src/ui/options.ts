@@ -25,7 +25,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
     const parse = () => { const v = i.value.trim() ? Number(i.value.replace(',', '.')) : NaN; return (k === 'ltscale' ? v > 0 && Number.isFinite(v) : okNum(k, v)) ? v : null; };
     return el('label', { className: 'row' }, el('span', {}, label), i, el('small', {}, note));
   };
-  const pick = <K extends 'lang' | 'theme' | 'rclick' | 'polar' | 'saveAs' | 'dwgVer' | 'selCycle'>(k: K, label: string, opts: [Draft[K], string][]) => { const s = el('select', { onchange: () => put(k, opts[+s.value][0]) }, ...opts.map(([, l], i) => el('option', { value: String(i) }, l))); s.value = String(opts.findIndex(([v]) => v === d[k])); return el('label', { className: 'row' }, el('span', {}, label), s); };
+  const pick = <K extends 'lang' | 'theme' | 'rclick' | 'polar' | 'saveAs' | 'dwgVer' | 'selCycle' | 'ai'>(k: K, label: string, opts: [Draft[K], string][]) => { const s = el('select', { onchange: () => put(k, opts[+s.value][0]) }, ...opts.map(([, l], i) => el('option', { value: String(i) }, l))); s.value = String(opts.findIndex(([v]) => v === d[k])); return el('label', { className: 'row' }, el('span', {}, label), s); };
   const color = (k: 'bg' | 'cross', label: string, black = false) => {
     const auto = canvasTheme(d.theme, k === 'cross' ? d.bg : ''), i = el('input', { type: 'color', value: d[k] || (k === 'bg' ? auto.bg : auto.ink), ariaLabel: label, oninput: () => put(k, i.value) });
     const b = (t: string, v: string) => el('button', { type: 'button', onclick: () => { put(k, v); show(lastTab); } }, t);
@@ -57,7 +57,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
       box(tr('Giá trị mặc định khi vẽ'), num('textH', tr('Chiều cao chữ'), 'TEXTSIZE'), num('dimH', tr('Chiều cao chữ kích thước'), 'DIMTXT'), num('dimDec', tr('Số chữ số thập phân'), 'DIMDEC'), num('dimCen', tr('Cỡ dấu tâm'), tr('DIMCEN, số âm để kéo dài đường tâm'))),
       box(tr('Bản vẽ này'), num('ltscale', tr('Tỷ lệ kiểu nét'), 'LTSCALE'))]],
     ['AI', () => [
-      box(tr('Trợ lý AI (MCP)'), check('mcp', tr('Cho trợ lý AI trên máy này đọc và sửa bản vẽ')), el('p', { className: 'hint' }, tr('Claude và các trợ lý hỗ trợ MCP có thể đọc, vẽ, sửa và lưu bản vẽ đang mở. Kết nối chỉ trong máy này, mỗi thay đổi lùi được bằng Ctrl+Z. Cách nối: xem mục MCP trong README.')))]],
+      box(tr('Trợ lý AI (MCP)'), check('mcp', tr('Cho trợ lý AI trên máy này đọc và sửa bản vẽ')), pick('ai', tr('Khung chat dùng'), [['claude', 'Claude Code'], ['codex', 'Codex']]), el('p', { className: 'hint' }, tr('Claude, Codex và các trợ lý hỗ trợ MCP có thể đọc, vẽ, sửa và lưu bản vẽ đang mở. Kết nối chỉ trong máy này, mỗi thay đổi lùi được bằng Ctrl+Z. Cách nối: xem mục MCP trong README.')))]],
   ];
   const body = el('div', { className: 'opt-body', role: 'tabpanel' });
   const heads = tabs.map(([n], i) => el('button', { type: 'button', role: 'tab', onclick: () => show(i) }, n));

@@ -12,12 +12,12 @@ export interface Cfg {
   rclick: 'enter' | 'menu'; saveMin: number; backup: boolean; /** Loại file gợi ý cho bản vẽ mới, và đời DWG khi ghi. */ saveAs: 'dxf' | 'dwg'; dwgVer: string;
   textH: number; dimH: number; dimDec: number; dimCen: number;
   grid: boolean; gsnap: boolean; ortho: boolean; polarOn: boolean; /** Dò từ điểm đã bắt (OTRACK). */ otrack: boolean; dyn: boolean; lw: boolean; /** Vẽ nét bằng card đồ họa. */ gpu: boolean;
-  /** Cho trợ lý AI trên máy này đọc và sửa bản vẽ qua MCP. */ mcp: boolean;
+  /** Cho trợ lý AI trên máy này đọc và sửa bản vẽ qua MCP. */ mcp: boolean; /** Trợ lý chạy trong khung chat. */ ai: 'claude' | 'codex';
 }
 export const DEFAULTS: Readonly<Cfg> = {
   cursor: 5, pickbox: 6, grip: 4, grips: true, gripMax: 200, bg: '', cross: '', selCycle: -2, lockFade: 50, badge: true, hover: true, pickAdd: true, dblEdit: true, fieldBack: true,
   polar: 15, snapStep: 0, wheel: 60, wheelFlip: false, rclick: 'enter', saveMin: 10, backup: true, saveAs: 'dxf', dwgVer: '2018', textH: 3.5, dimH: 2.5, dimDec: 2, dimCen: 2.5,
-  grid: true, gsnap: false, ortho: false, polarOn: true, otrack: true, dyn: true, lw: false, gpu: true, mcp: true,
+  grid: true, gsnap: false, ortho: false, polarOn: true, otrack: true, dyn: true, lw: false, gpu: true, mcp: true, ai: 'claude',
 };
 type NumKey = { [K in keyof Cfg]: Cfg[K] extends number ? K : never }[keyof Cfg];
 /** Khoảng hợp lệ: nhỏ nhất, lớn nhất, chỉ nhận số nguyên. */
@@ -26,7 +26,7 @@ export const RANGE: Record<NumKey, [number, number, boolean]> = {
   saveMin: [0, 600, true], textH: [1e-4, 1e6, false], dimH: [1e-4, 1e6, false], dimDec: [0, 8, true], dimCen: [-1e6, 1e6, false],
 };
 export const DWG_VERS = ['2018', '2013', '2010', '2007', '2004', '2000'];
-const ENUM = { rclick: ['enter', 'menu'], saveAs: ['dxf', 'dwg'], dwgVer: DWG_VERS };
+const ENUM = { rclick: ['enter', 'menu'], saveAs: ['dxf', 'dwg'], dwgVer: DWG_VERS, ai: ['claude', 'codex'] };
 export const okNum = (k: NumKey, v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= RANGE[k][0] && v <= RANGE[k][1] && (!RANGE[k][2] || Number.isInteger(v));
 /** Lấy các giá trị hợp lệ, phần hỏng hoặc thiếu dùng mặc định. */
 export function clean(raw: unknown): Cfg {
@@ -44,6 +44,7 @@ const load = () => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? 
 export const cfg: Cfg = load();
 /** Đọc lại từ bộ nhớ vì có thể vừa được đổi ở cửa sổ khác. */
 export const mcpOn = () => load().mcp;
+export const aiOn = () => load().ai;
 export function saveCfg(p: Partial<Cfg>) {
   Object.assign(cfg, clean({ ...cfg, ...p }));
   try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* không lưu được thì bỏ qua */ }

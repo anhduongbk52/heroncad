@@ -1,13 +1,14 @@
-/** Khung chat với trợ lý AI. Phần nối với Claude Code nằm ở electron/chat.cjs. */
+/** Khung chat với trợ lý AI. Phần nối với Claude Code và Codex nằm ở electron/chat*.cjs. */
 import { lang, tr } from '../core/lang';
-import { mcpOn } from './config';
+import { aiOn, mcpOn, saveCfg, type Cfg } from './config';
 import { el } from './dom';
 
 export type ChatEvent = { t: 'begin' } | { t: 'text'; text: string } | { t: 'tool'; id: string; name: string; input: Record<string, unknown> } | { t: 'tool-end'; id: string; error: string | null } | { t: 'note'; text: string } | { t: 'end'; error: string | null; stopped?: boolean };
 type Old = { k: 'me' | 'ai' | 'bad'; s: string } | { k: 'step'; name: string; input: Record<string, unknown>; done: boolean; error: string | null };
-interface Api { chatStatus(): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown }): Promise<void>; chatStop(): Promise<void>; chatList(): Promise<{ id: string; time: number; title: string }[]>; chatOpen(id: string): Promise<Old[]>; onChat(f: (e: ChatEvent) => void): void }
+interface Api { chatStatus(ai: Cfg['ai']): Promise<{ found: boolean; loggedIn: boolean }>; chatLogin(): Promise<void>; chatNew(): Promise<void>; chatSend(a: { text: string; state: unknown }): Promise<void>; chatStop(): Promise<void>; chatList(): Promise<{ id: string; time: number; title: string }[]>; chatOpen(id: string): Promise<Old[]>; onChat(f: (e: ChatEvent) => void): void }
 const api = (globalThis as { desktop?: Partial<Api> }).desktop as Api | undefined;
 
+const NAME = { claude: 'Claude Code', codex: 'Codex' }, SITE = { claude: 'claude.com/claude-code', codex: 'developers.openai.com/codex' };
 const n = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 /** Một dòng nói AI đang làm gì, thay cho tên công cụ. */
 export function doing(name: string, a: Record<string, unknown>): string {
@@ -50,6 +51,8 @@ export class Chat {
   private words = '';
   private busy = false;
   private ready = false;
+  /** Trợ lý mà cuộc đang hiện dùng; đổi trong Tùy chọn thì sang cuộc mới. */
+  private ai = aiOn();
   private poll = 0;
   /** Phần đang hiện trước khi mở Lịch sử; null khi không ở trong Lịch sử. */
   private kept: Node[] | null = null;
@@ -68,7 +71,9 @@ export class Chat {
     void api?.chatNew?.(); // trang vừa nạp lại thì cuộc cũ không còn hiện
   }
   /** Gọi khi khung được mở. */
-  async open() { this.box.focus(); this.look(); if (!this.ready) await this.check(); }
+  async open() { this.box.focus(); this.look(); if (!this.sync() && !this.ready) await this.check(); }
+  /** Theo lựa chọn trợ lý mới nhất, có thể vừa đổi ở cửa sổ khác. Đang trả lời thì để xong đã. */
+  sync() { if (this.busy || this.ai === aiOn()) return false; this.ai = aiOn(); this.ready = false; void this.fresh(); return true; }
   /** Cho thấy AI sẽ hiểu "cái này" là gì. */
   look() { const k = this.state().selected.length; this.sees.textContent = k ? tr`AI thấy ${k} đối tượng đang chọn` : ''; }
   private note(s: string, cls = 'note') { this.list.querySelector('.hello')?.remove(); const d = el('div', { className: cls }, s); this.list.append(d); this.down(); return d; }
@@ -78,28 +83,30 @@ export class Chat {
     if (!api?.chatSend) return this.hello(tr('Khung chat chỉ có ở bản desktop của HeronCAD.'));
     if (!mcpOn()) return this.hello(tr('Kết nối AI đang tắt. Bật lại ở OP, trang AI.'));
     if (!quiet) this.hello(tr('Đang kiểm tra...'));
-    const s = await api.chatStatus();
+    const ai = this.ai, s = await api.chatStatus(ai); if (ai !== this.ai) return;
     this.ready = s.found && s.loggedIn; this.box.disabled = !this.ready; this.go.disabled = !this.ready;
+    const name = NAME[ai], to = ai === 'claude' ? 'codex' : 'claude', other = el('button', { type: 'button', onclick: () => { saveCfg({ ai: to }); this.sync(); } }, tr`Dùng ${NAME[to]}`);
     const again = el('button', { type: 'button', onclick: () => void this.check() }, tr('Kiểm tra lại'));
-    if (!s.found) return this.hello(tr('Khung này chạy bằng Claude Code trên máy bạn. Hãy cài Claude Code (claude.com/claude-code) rồi kiểm tra lại.'), again);
+    if (!s.found) return this.hello(tr`Khung này chạy bằng ${name} trên máy bạn. Hãy cài ${name} (${SITE[ai]}) rồi kiểm tra lại, hoặc dùng trợ lý khác.`, again, other);
     if (!s.loggedIn) {
-      this.hello(tr('Claude Code trên máy chưa đăng nhập. Bấm Đăng nhập, làm theo cửa sổ vừa mở; HeronCAD không thấy mật khẩu của bạn. Lượng dùng tính vào tài khoản của bạn.'), el('button', { type: 'button', className: 'main', onclick: () => { void api.chatLogin(); this.wait(60); } }, tr('Đăng nhập')), again);
+      this.hello(tr`${name} trên máy chưa đăng nhập. Bấm Đăng nhập, làm theo cửa sổ vừa mở; HeronCAD không thấy mật khẩu của bạn. Lượng dùng tính vào tài khoản của bạn.`, el('button', { type: 'button', className: 'main', onclick: () => { api.chatLogin().catch(e => this.note(this.why(e), 'bad')); this.wait(60); } }, tr('Đăng nhập')), again, other);
       return;
     }
     this.hello(tr('Nói việc cần làm, ví dụ: "Vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160 và ghi kích thước". Chọn đối tượng trước rồi nói "cái này" cũng được. Ctrl+Z để lùi việc AI làm.'));
     this.box.focus();
   }
   /** Chờ người dùng đăng nhập xong ở cửa sổ kia. */
-  private wait(left: number) { clearTimeout(this.poll); if (left) this.poll = window.setTimeout(async () => { if ((await api!.chatStatus()).loggedIn) void this.check(true); else this.wait(left - 1); }, 5000); }
+  private wait(left: number) { clearTimeout(this.poll); if (left) this.poll = window.setTimeout(async () => { if ((await api!.chatStatus(this.ai)).loggedIn) void this.check(true); else this.wait(left - 1); }, 5000); }
   private hello(s: string, ...b: HTMLElement[]) { this.list.replaceChildren(el('div', { className: 'hello' }, el('p', {}, s), ...(b.length ? [el('div', { className: 'acts' }, ...b)] : []))); }
   private leave() { if (this.kept) { this.list.replaceChildren(...this.kept); this.kept = null; this.down(); } }
   private why(e: unknown) { return (e as Error).message.replace(/^Error invoking remote method '[\w-]+': (Error: )?/, ''); }
   /** Danh sách cuộc cũ; bấm lần nữa để quay lại cuộc đang mở. */
   private async history() {
+    if (this.sync()) return;
     if (this.kept) return this.leave();
     if (!this.ready) return this.check();
     if (this.busy) return;
-    const all = await api!.chatList(); if (this.kept || this.busy) return;
+    let all; try { all = await api!.chatList(); } catch (e) { this.note(this.why(e), 'bad'); return; } if (this.kept || this.busy) return;
     this.kept = [...this.list.childNodes];
     this.list.replaceChildren(all.length ? el('div', { className: 'past' }, ...all.map(c => el('button', { type: 'button', title: c.title, onclick: () => void this.reopen(c.id) }, el('span', {}, c.title), el('small', {}, new Date(c.time).toLocaleString(lang === 'vi' ? 'vi-VN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' })))))
       : el('div', { className: 'note' }, tr('Chưa có cuộc chat nào.')));
@@ -117,7 +124,7 @@ export class Chat {
   private async fresh() { this.kept = null; this.set(false); this.tools.clear(); this.said = null; await api?.chatNew?.(); await this.check(true); }
   private set(on: boolean) { this.busy = on; this.past.disabled = on; this.go.textContent = on ? tr('Dừng') : tr('Gửi'); this.list.classList.toggle('busy', on); }
   private async send() {
-    const text = this.box.value.trim(); if (!text || !this.ready) return;
+    const text = this.box.value.trim(); if (!text || !this.ready || this.sync()) return;
     this.leave();
     if (!mcpOn()) { this.note(tr('Kết nối AI đang tắt. Bật lại ở OP, trang AI.'), 'bad'); return; }
     this.note(text, 'me'); this.box.value = ''; this.said = null; this.set(true);

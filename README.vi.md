@@ -93,9 +93,9 @@ Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.v
 
 Bấm Ctrl+Shift+A (hoặc gõ `AI`) để mở khung chat cạnh bản vẽ. Nói việc cần làm, ví dụ "vẽ mặt bích D200, 8 lỗ D18 trên vòng chia 160", hoặc chọn đối tượng rồi nói "kéo cái này dài thêm 20". AI vẽ ngay trong bản vẽ đang mở, nhờ bạn bấm điểm khi cần, và Ctrl+Z lùi được việc nó làm.
 
-Khung này chạy [Claude Code](https://claude.com/claude-code) có sẵn trên máy bạn, chỉ với các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Bạn tự đăng nhập Claude Code bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic. HeronCAD không trực thuộc và không được Anthropic bảo trợ.
+Khung này chạy [Claude Code](https://claude.com/claude-code) hoặc [Codex](https://developers.openai.com/codex) có sẵn trên máy bạn; chọn ở OP, trang AI. Dùng bên nào thì AI cũng chỉ có các công cụ HeronCAD bên dưới: không có dòng lệnh, không đụng file khác ngoài việc mở, lưu và xuất bản vẽ. Với Codex, HeronCAD tắt công cụ chạy lệnh, sửa file, tìm web và các máy chủ MCP khác của bạn, chỉ riêng cho khung này, và không chạy bản Codex quá cũ chưa khóa được như vậy. Bạn tự đăng nhập bằng tài khoản hoặc khóa API của mình; HeronCAD không thấy và không giữ thông tin đăng nhập, lượng dùng tính vào tài khoản của bạn. Nội dung bạn gõ và dữ liệu bản vẽ mà AI đọc được gửi tới Anthropic (Claude Code) hoặc OpenAI (Codex), hoặc nhà cung cấp bạn đã cấu hình ở đó. HeronCAD không trực thuộc và không được hai công ty này bảo trợ.
 
-Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và nói tiếp. Đó là bản ghi Claude Code giữ trên máy bạn, HeronCAD không chép thêm bản nào. AI chỉ dùng được ổ mạng sau khi bạn đã tự mở một file ở đó.
+Nút **Lịch sử** liệt kê các cuộc chat trước để mở lại và nói tiếp. Đó là bản ghi Claude Code hoặc Codex giữ trên máy bạn, mỗi bên một danh sách, HeronCAD không chép thêm bản nào. AI chỉ dùng được ổ mạng sau khi bạn đã tự mở một file ở đó.
 
 ## MCP: để trợ lý AI đọc và vẽ
 
@@ -109,6 +109,16 @@ claude mcp add --scope user heroncad --env ELECTRON_RUN_AS_NODE=1 -- "$env:LOCAL
 
 ```powershell
 claude mcp add --scope user heroncad -- node "THƯ_MỤC_PHẦN_MỀM\electron\mcp.cjs"
+```
+
+Với Codex, thêm vào `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` có thể chờ bạn tới 5 phút nên cần thời hạn dài):
+
+```toml
+[mcp_servers.heroncad]
+command = 'C:\Users\TÊN_BẠN\AppData\Local\Programs\HeronCAD\HeronCAD.exe'
+args = ['C:\Users\TÊN_BẠN\AppData\Local\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs']
+env = { ELECTRON_RUN_AS_NODE = "1" }
+tool_timeout_sec = 330
 ```
 
 Với ứng dụng khác, khai báo máy chủ stdio với cùng `command`, `args` và biến môi trường như trên.

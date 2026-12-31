@@ -93,9 +93,9 @@ For the tools to install first, see [Setting up a development machine](SETUP.md)
 
 Press Ctrl+Shift+A (or type `AI`) to open a chat panel beside the drawing. Ask for what you need, for example "draw a D200 flange with 8 D18 holes on a 160 bolt circle", or select objects and say "make this 20 mm longer". The AI draws in the open drawing, asks you to click a point when it needs one, and Ctrl+Z undoes its work.
 
-The panel runs [Claude Code](https://claude.com/claude-code) as installed on your computer, with only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. You sign in to Claude Code yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic. HeronCAD is not affiliated with or endorsed by Anthropic.
+The panel runs [Claude Code](https://claude.com/claude-code) or [Codex](https://developers.openai.com/codex) as installed on your computer; choose one in OP, AI page. Either way the AI gets only the HeronCAD tools below: no shell and no access to other files except opening, saving and exporting drawings. With Codex, HeronCAD turns off its command, file and web tools and your other MCP servers for this panel only, and refuses to start a Codex version that is too old to be locked this way. You sign in yourself with your own account or API key; HeronCAD never sees or stores the credentials, and usage counts toward your account. What you type and the drawing data the AI reads are sent to Anthropic (Claude Code) or OpenAI (Codex), or to the provider you configured there. HeronCAD is not affiliated with or endorsed by either company.
 
-**History** lists earlier chats so you can reopen and continue them. They are the transcripts Claude Code keeps on your computer; HeronCAD makes no copy. The AI can use a network share only after you have opened a file there yourself.
+**History** lists earlier chats so you can reopen and continue them. They are the transcripts Claude Code or Codex keeps on your computer, listed separately for each; HeronCAD makes no copy. The AI can use a network share only after you have opened a file there yourself.
 
 ## MCP: let AI assistants read and draw
 
@@ -109,6 +109,16 @@ Adjust the paths if you chose another install folder. When running from source (
 
 ```powershell
 claude mcp add --scope user heroncad -- node "HERONCAD_FOLDER\electron\mcp.cjs"
+```
+
+For Codex, add this to `%USERPROFILE%\.codex\config.toml` (`heroncad_ask` can wait up to 5 minutes for you, hence the longer timeout):
+
+```toml
+[mcp_servers.heroncad]
+command = 'C:\Users\YOU\AppData\Local\Programs\HeronCAD\HeronCAD.exe'
+args = ['C:\Users\YOU\AppData\Local\Programs\HeronCAD\resources\app.asar\electron\mcp.cjs']
+env = { ELECTRON_RUN_AS_NODE = "1" }
+tool_timeout_sec = 330
 ```
 
 For other apps, add a stdio server with the same `command`, `args` and environment variables.

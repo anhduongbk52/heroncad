@@ -1304,7 +1304,7 @@ const openOptions = (tab?: number) => optionsDialog({
   tab, desktop: hasDesktop, snapModes: osnapDialogThen,
   get: (): Draft => ({ ...cfg, selCycle: Math.max(0, cfg.selCycle), lang: nextLang(), grid: set.grid, gsnap: set.gsnap, ortho: set.ortho, polarOn: set.polar, otrack: set.otrack, dyn: set.dyn, lw: set.lw, osnap: set.osnap, tip: osnap.tip, aper: osnap.aper, mark: osnap.mark, theme: prefs.theme, side: prefs.side, tools: prefs.tools, ribbon: prefs.ribbon, textH: h.mem.textH, ltscale: h.doc.ltscale }),
   put: d => {
-    saveCfg(clean({ ...d, selCycle: d.selCycle || -Math.abs(cfg.selCycle) })); saveOsnap({ on: d.osnap, tip: d.tip, aper: d.aper, mark: d.mark });
+    saveCfg(clean({ ...d, selCycle: d.selCycle || -Math.abs(cfg.selCycle) })); saveOsnap({ on: d.osnap, tip: d.tip, aper: d.aper, mark: d.mark }); if (prefs.chat) chat?.sync();
     Object.assign(set, { grid: cfg.grid, gsnap: cfg.gsnap, ortho: cfg.ortho, polar: cfg.polarOn, otrack: cfg.otrack, dyn: cfg.dyn, lw: cfg.lw, osnap: osnap.on, cycle: cfg.selCycle > 0 });
     Object.assign(prefs, { theme: d.theme, side: d.side, tools: d.tools, ribbon: d.ribbon });
     h.mem.textH = cfg.textH;
