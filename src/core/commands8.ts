@@ -1,4 +1,5 @@
 /** Nhóm đối tượng, ẩn tạm, và các lệnh AutoCAD bổ sung cho sửa hình, layer, chữ, kích thước, khối. */
+import { mlLines, mlStyle } from './mline';
 import { tr } from './lang';
 import { G, askNum, askOpt, askPt, askFree, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap, askAng, askDist, back } from './ask';
 import { Pt, add, ang, cross, dist, dot, mid, mul, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
@@ -167,11 +168,9 @@ function* cMocoro(h: Runner): Cmd {
     o = q;
   }
 }
-/** Hai nét song song đi theo các điểm; j: T, Z, B là nét trên, tim, nét dưới nằm trên đường chỉ. */
-export function doubleLine(ps: Pt[], w: number, j: string, closed: boolean): PolyS[] { const c = poly(ps, closed), at = (d: number) => (Math.abs(d) < 1e-12 ? c : (O.offset(c, d) as PolyS)); return j === 'T' ? [c, at(-w)] : j === 'B' ? [at(w), c] : [at(w / 2), at(-w / 2)]; }
 let mlW = 20, mlJ = 'Z';
 function* cMline(h: Runner): Cmd {
-  const ps: Pt[] = [], show = (l: Pt[], c = false): Shape[] => { try { return l.length > 1 ? doubleLine(l, mlW, mlJ, c) : []; } catch { return [poly(l, c)]; } };
+  const ps: Pt[] = [], show = (l: Pt[], c = false): Shape[] => { try { return l.length > 1 ? mlLines(l, mlW, mlJ, c, mlStyle(h.doc)).map(x => x.s) : []; } catch { return [poly(l, c)]; } };
   let closed = false;
   for (;;) {
     const a = yield* askPt(ps.length ? tr('Điểm tiếp theo, Enter để kết thúc') : tr`Điểm đầu (rộng ${num(mlW)}, căn ${mlJ})`, { ...(ps.length && { base: ps[ps.length - 1] }), opts: ps.length ? { U: tr('Lùi'), ...(ps.length > 2 && { C: tr('Đóng') }) } : { J: tr('Căn theo'), S: tr('Bề rộng') }, preview: q => show([...ps, q]) });
@@ -180,7 +179,7 @@ function* cMline(h: Runner): Cmd {
     if (!('opt' in a)) continue;
     if (a.opt === 'U') ps.pop(); else if (a.opt === 'C') { closed = true; break; } else if (a.opt === 'S') mlW = (yield* askDist(h, tr('Khoảng cách hai nét'), mlW, v => v > 0))!; else mlJ = yield* askOpt(tr('Đường chỉ nằm ở'), { T: tr('Nét trên'), Z: tr('Tim', 'hai nét'), B: tr('Nét dưới') }, mlJ);
   }
-  if (ps.length > 1) h.doc.addGroup(doubleLine(ps, mlW, mlJ, closed).map(s => h.doc.add(s)));
+  if (ps.length > 1) h.doc.addGroup(mlLines(ps, mlW, mlJ, closed, mlStyle(h.doc)).map(x => h.doc.add(x.s, x.p)));
 }
 
 // ---------- Thuộc tính và layer ----------

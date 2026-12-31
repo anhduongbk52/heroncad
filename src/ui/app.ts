@@ -270,7 +270,7 @@ function track() {
   const dr = dynPoint();
   if (dr && !(snap?.along && field === 0 && !locks.some(x => x !== undefined))) { const c = dynApply(dr, p, dynVals()); if (dist(c, p) > 1e-9) { snap = null; polarHit = null; p = c; } }
   h.cursor = p;
-  const f = (v: number) => v.toFixed(3).padStart(11);
+  const f = (v: number) => v.toFixed(h.doc.digits('LUPREC') ?? 3).padStart(11);
   $('coords').textContent = `X${f(p.x)}  Y${f(p.y)}`;
 }
 /** Dò từ các điểm đã ghi nhận: ngang và đứng, hoặc theo bước góc khi đang bật dò góc. cross: chỉ lấy chỗ hai đường dò gặp nhau. */
@@ -659,6 +659,10 @@ const openRefs = () => refManager(h, {
   open: async f => { await refOpen(f); stash(); const same = tabs.find(t => [t.file.src, t.file.target?.path].some(p => p?.toLowerCase() === f.toLowerCase())); if (same) showTab(same); else try { await openFile({ name: baseOf(f), path: f, dwg: isDwg(f), read: () => readPath(f) }); } catch (e) { log(errText(e), true); } },
 }, () => { h.prune(); refresh(); draw(true); }, () => input.focus());
 h.refs = { attachImage: p => setTimeout(() => attachImage(p)), reloadImages: l => setTimeout(() => reloadImages(l)), attach: o => setTimeout(() => attachRef(o)), reload: n => setTimeout(() => reloadRefs(n)), relink: (n, p) => setTimeout(() => relinkRef(n, p, dirOf(hostOf(h.doc)) || undefined)) };
+h.io = {
+  other: f => setTimeout(async () => { if (busy()) return; const doc = h.doc; try { const p = (await pickFiles())[0]; if (!p) return; const r = await readFile(p); wait(null); if (h.doc === doc) { f(r.doc, p.name); refresh(); draw(true); } } catch (e) { log(errText(e), true); } finally { wait(null); input.focus(); } }),
+  show: (d, name) => { load(d, { name: `${name}.dxf` }, false); d.markUnsaved(); docTabs(); },
+};
 /** Gom bản vẽ và mọi file nó cần vào một gói ZIP. */
 async function transmit() {
   if (busy()) return; if (!hasDesktop || !autosave) { log(tr('Chỉ bản cài trên máy mới đọc được file tham chiếu.'), true); return; }
@@ -1088,7 +1092,7 @@ h.register([
       if (!a) return;
       if ('id' in a) { const e = r.doc.get(a.id)!; if (e.type !== 'insert') { r.log(tr('Đối tượng không phải khối.'), true); return; } def = e.def; from = e.id; }
       else {
-        const names = r.doc.blocks.filter(b => !generated(b)).map(b => b.name), t = yield { kind: 'text', msg: tr`Tên khối (${names.slice(0, 8).join(', ')}${names.length > 8 ? '...' : ''})` };
+        const names = r.doc.blocks.filter(b => !generated(b) && !/^\*/.test(b.name)).map(b => b.name), t = yield { kind: 'text', msg: tr`Tên khối (${names.slice(0, 8).join(', ')}${names.length > 8 ? '...' : ''})` };
         if (!t || !('text' in t) || !t.text.trim()) return;
         def = r.doc.block(t.text.trim());
         const open = !def && host ? host.doc.block(t.text.trim()) : undefined; // khối đang sửa và các khối chứa nó không có trong bản vẽ tạm

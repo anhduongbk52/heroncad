@@ -14,6 +14,7 @@ import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
 import { TabStyle, stdStyle } from './table';
 import { FldEnv, HOST } from './field';
+import type { MlStyle } from './mline';
 import { follow, rebond } from './bond';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
@@ -38,7 +39,8 @@ export const LTYPES: Record<string, number[]> = {
 interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước ngay trong lệnh. */ log: [number, Entity | undefined][]; ents: Map<number, [Entity | undefined, Entity | undefined]>; state: [State, State]; rev: number; /** LAYERP đã lùi về trước bước này. */ lp?: number; /** Khung nhìn đang được thu phóng: các lần liên tiếp gộp thành một bước. */ look?: number }
 /** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
 export interface Work { out: readonly number[]; put: readonly Entity[] }
-interface State { work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+type Vars = Record<string, [number, string][]>;
+interface State { mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -63,13 +65,24 @@ export class Doc {
   private nextId = 1;
   /** Số id thấp dành cho đối tượng đưa xuống dưới cùng. */
   private lowId = 0;
-  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], wipeFrame: 1, imageFrame: 1, layerFor: { dim: '', hatch: '' }, base: pt(0, 0), info: NO_PROPS };
+  private st: State = { layers: [mkLayer('0')], current: '0', ltscale: 1, blocks: [], layouts: [mkLayout(1, 'Layout1')], pslt: true, styles: [STANDARD], dimStyles: [freshDim()], groups: [], states: [], vars: {}, units: 4, mlStyles: [], mlCur: 'STANDARD', wipeFrame: 1, imageFrame: 1, layerFor: { dim: '', hatch: '' }, base: pt(0, 0), info: NO_PROPS };
   get info() { return this.st.info; }
   setInfo(info: DwgProps) { this.setState({ info }); }
   /** Biến HEADER mà HeronCAD không dùng tới, giữ để ghi lại. */
-  vars: Record<string, [number, string][]> = {};
+  get vars() { return this.st.vars; }
+  set vars(vars: Vars) { this.setState({ vars }); }
+  /** Số chữ số lẻ theo LUPREC, AUPREC; undefined khi bản vẽ không ghi. */
+  digits(k: 'LUPREC' | 'AUPREC'): number | undefined { const n = parseInt(this.vars[k]?.[0]?.[1] ?? '', 10); return n >= 0 && n <= 8 ? n : undefined; }
+  /** Giới hạn bản vẽ (LIMITS); on: không nhận điểm nằm ngoài. */
+  get limits(): Box & { on: boolean } { const g = (k: string, c: number, d: number) => { const n = parseFloat(this.vars[k]?.find(p => p[0] === c)?.[1] ?? ''); return Number.isFinite(n) ? n : d; }; return { x0: g('LIMMIN', 10, 0), y0: g('LIMMIN', 20, 0), x1: g('LIMMAX', 10, 420), y1: g('LIMMAX', 20, 297), on: this.vars.LIMCHECK?.[0]?.[1]?.trim() === '1' }; }
   /** Đơn vị bản vẽ theo mã INSUNITS; 4 là mm. */
-  units = 4;
+  /** Kiểu của MLINE, không kể STANDARD; và kiểu đang dùng. */
+  get mlStyles() { return this.st.mlStyles; }
+  set mlStyles(mlStyles: MlStyle[]) { this.setState({ mlStyles }); }
+  get mlCur() { return this.st.mlCur; }
+  set mlCur(mlCur: string) { this.setState({ mlCur }); }
+  get units() { return this.st.units; }
+  set units(units: number) { this.setState({ units }); }
   /** Thiết lập in của tab Model trong file AutoCAD, giữ để ghi lại. */
   modelPage?: [number, string][];
   ltypes: Record<string, number[]> = { ...LTYPES };
@@ -356,7 +369,7 @@ export class Doc {
   /** Bản sao để thử thay đổi mà không đụng bản này; đối tượng là bất biến nên chỉ chép danh sách. */
   fork(): Doc {
     const d = new Doc();
-    d.ents = new Map(this.ents); d.tied = null; d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path; d.units = this.units; d.vars = this.vars;
+    d.ents = new Map(this.ents); d.tied = null; d.nextId = this.nextId; d.lowId = this.lowId; d.nextLayout = this.nextLayout; d.st = this.st; d.modelPage = this.modelPage; d.path = this.path;
     d.ltypes = { ...this.ltypes }; d.tabStyles = [...this.tabStyles];
     for (const k of NOW) (d as unknown as Record<string, unknown>)[k] = this[k];
     d.from = Object.fromEntries(NOW.map(k => [k, this[k]]));
@@ -561,8 +574,12 @@ export class Doc {
       const ents = d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; });
       return ents.some((e, i) => e !== d.ents[i] && (e.type !== 'insert' || e.def !== (d.ents[i] as InsertS).def)) ? { ...d, ents } : d;
     }
-    const own = this.block(d.name);
-    if (own) return own;
+    const own = this.block(d.name), anon = /^\*U/i.test(d.name) && own && own.ents !== d.ents;
+    if (own && !anon) return own;
+    if (anon) { // khối ẩn danh trùng tên chưa chắc trùng nội dung
+      const k = (b: BlockDef) => JSON.stringify([b.base, b.ents]), s = k(d), twin = this.blocks.find(b => /^\*U/i.test(b.name) && b.ents.length === d.ents.length && k(b) === s); if (twin) return twin;
+      let i = 1; while (this.block(`*U${i}`)) i++; d = { ...d, name: `*U${i}` };
+    }
     const def = { ...d, ents: d.ents.map(e => { const s = this.restyle(e); return s.type === 'insert' ? { ...s, def: this.adopt(s.def) } : s; }) };
     this.setState({ blocks: [...this.blocks, def] });
     return def;

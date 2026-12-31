@@ -9,6 +9,8 @@ import { HatchLine, inHatch, flatLoops } from './hatch';
 import { type Rich, layout } from './mtext';
 import { FONTS, faceOf, type Face, type Styled, type TextStyle } from './style';
 import { type Ink, setText } from './glyphs';
+import type { DimX } from './dimx';
+import type { ArrSpec } from './array';
 import type { Fld } from './field';
 import { BlockDef, expand } from './blocks';
 import { LeadS, leadBox, leadEnts, leadParts } from './leader';
@@ -42,13 +44,15 @@ export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale:
 /** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
 /** Đường bao của vùng gạch, theo từng vòng. loops: chính là loops của vùng gạch lúc nó khớp với đường bao; es: các đối tượng ids lúc đó. */
 export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; /** Mã 92; có bit 4 là vòng dò từ điểm bấm. */ flags: number[]; /** Mã 47 chia cho bề hẹp của vùng, đọc từ file. */ px?: number }
-export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[] }
+export interface InsertS { type: 'insert'; def: BlockDef; p: Pt; sx: number; sy: number; rot: number; att?: AttS[]; /** Vùng cắt của XCLIP. */ cut?: Cut; /** Số liệu của mảng liên kết. */ arr?: ArrSpec }
+/** Vùng cắt đi theo khối: v trong tọa độ của định nghĩa khối. off: đang tắt; inv: ẩn phần bên trong thay vì bên ngoài. */
+export interface Cut { v: Pt[]; off?: true; inv?: true }
 /**
  * linear/aligned: p1, p2 = gốc đường gióng, p3 = vị trí đường kích thước.
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm: ngắt, gập, khung kiểm tra. */ x?: DimX; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number }
 export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }

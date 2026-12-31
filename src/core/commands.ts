@@ -14,6 +14,13 @@ import { MORE8 } from './commands8';
 import { MORE9 } from './commands9';
 import { CMDLINE } from './cmdline';
 import { MORE10 } from './commands10';
+import { XCLIP } from './xclip';
+import { SETUP } from './setup';
+import { DIMEXTRA } from './dimextra';
+import { ARRAYS, ArrSpec, flatArray, mkArray } from './array';
+import { SPLINEDIT } from './splinedit';
+import { MLINES } from './mline';
+import { BLOCKATT } from './blockatt';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
@@ -678,7 +685,7 @@ function* cExplode(h: Runner): Cmd {
   if (h.scripted && !h.sel.size) yield { kind: 'select', msg: tr('Chọn đối tượng, Enter để tiếp tục'), live: true }; // file lệnh: nhận một lần chọn rồi làm ngay
   const es = yield* select(h);
   let n = 0;
-  for (const e of es) { const src: (Entity | undefined)[] = [], ps = O.explode(e, src); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; back(h, src, ps.map(p => h.doc.add(p, strip(own ? (p as Entity) : e)))); n++; } }
+  for (const e of es) { const src: (Entity | undefined)[] = [], ps = e.type === 'insert' && e.arr ? flatArray(e) : O.explode(e, src); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; back(h, src, ps.map(p => h.doc.add(p, strip(own ? (p as Entity) : e)))); n++; } }
   h.sel.clear();
   if (es.some(e => e.type === 'insert' && e.def.xref)) h.log(tr('Bản vẽ tham chiếu không phân rã được. Nhập hẳn nó vào bản vẽ trước bằng lệnh XREF.'), true); else if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
 }
@@ -709,13 +716,14 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
   const es = yield* select(h);
   if (!es.length) return;
   const kind = line ? ((yield* askOpt(tr('Kiểu mảng'), { R: tr('Chữ nhật'), P: tr('Tròn') }, 'R')) === 'P' ? 'PO' : 'R') : want ?? (yield* askOpt(tr('Kiểu mảng'), { R: tr('Chữ nhật'), PA: tr('Theo đường'), PO: tr('Tròn') }, 'R'));
-  const whole = (v: number) => Number.isInteger(v) && v >= 1 && v <= 10000, ms: O.Mat[] = [];
+  const whole = (v: number) => Number.isInteger(v) && v >= 1 && v <= 10000, ms: O.Mat[] = []; let spec: ArrSpec | null = null;
   if (kind === 'R') {
     const r = yield* askNum(tr('Số hàng'), 1, whole), c = yield* askNum(tr('Số cột'), 1, whole);
     if (!r || !c) return;
     const dy = r > 1 ? yield* askDist(h, tr('Khoảng cách hàng'), 10) : 0, dx = c > 1 ? yield* askDist(h, tr('Khoảng cách cột'), 10) : 0;
     if (r * c * es.length > 100000) throw new O.OpError(tr('Mảng quá lớn (tối đa 100.000 đối tượng).'));
     for (let i = 0; i < r; i++) for (let j = 0; j < c; j++) if (i || j) ms.push(O.translate(pt(j * dx!, i * dy!)));
+    spec = { k: 'R', rows: r, cols: c, dx: dx!, dy: dy! };
   } else if (kind === 'PA') {
     const a = yield* pickOne(h, tr('Chọn đường dẫn'));
     if (!isPick(a)) return;
@@ -739,7 +747,10 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
     if (n * es.length > 100000) throw new O.OpError(tr('Mảng quá lớn (tối đa 100.000 đối tượng).'));
     const turn = (yield* askOpt(tr('Xoay từng phần tử theo tâm?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y', b = O.boundsOf(es as Shape[]), g = own ?? (b && mid(pt(b.x0, b.y0), pt(b.x1, b.y1)));
     for (let i = 1; i < n; i++) { const r = O.rotation(o, (f * deg * i) / (Math.abs(f) === 360 ? n : n - 1)); ms.push(turn || !g ? r : O.translate(sub(O.apply(r, g), g))); }
+    spec = { k: 'PO', c: o, n, fill: f, turn: turn || !g, o: g ?? o };
   }
+  if (h.mem.arrAssoc && !spec) h.log(tr('Mảng theo đường luôn tạo các bản sao rời.'));
+  if (h.mem.arrAssoc && spec && !es.some(e => e.type === 'viewport' || e.type === 'xline')) { const id = mkArray(h, es, spec); h.sel = new Set([id]); return h.log(tr('Đã tạo mảng liên kết. Gõ ARRAYEDIT để sửa, X để tách rời.')); }
   for (const m of ms) clone(h, es, m);
 }
 
@@ -836,7 +847,7 @@ export function* insertCmd(h: Runner, name?: string, o?: InsertFrom): Cmd {
   if (o) name = o.def.name;
   if (!name && h.doc.blocks.every(generated)) throw new O.OpError(tr('Bản vẽ chưa có khối nào. Dùng lệnh B để tạo khối.'));
   if (!name) {
-    const names = h.doc.blocks.filter(b => !generated(b)).map(b => b.name), def = names.find(n => n === h.mem.block) ?? names[0];
+    const names = h.doc.blocks.filter(b => !generated(b) && !/^\*/.test(b.name)).map(b => b.name), def = names.find(n => n === h.mem.block) ?? names[0];
     const a = yield { kind: 'text', msg: tr`Tên khối (${names.slice(0, 8).join(', ')}${names.length > 8 ? '...' : ''})`, def };
     if (!a || !('text' in a)) return;
     name = a.text.trim();
@@ -931,6 +942,9 @@ function* cZoom(h: Runner): Cmd {
   let p: Pt | null = isPt(a) ? a : null;
   if (!isPt(a)) {
     if (a.opt === 'P') return h.view.previous();
+    if (a.opt === 'A' && h.doc.vars.LIMMAX && !h.doc.space) { // như AutoCAD: giới hạn hoặc toàn bộ hình, tùy cái nào rộng hơn
+      const l = h.doc.limits, b = O.boundsOf(h.doc.visible() as Shape[]); return h.view.window(pt(Math.min(l.x0, b?.x0 ?? l.x0), Math.min(l.y0, b?.y0 ?? l.y0)), pt(Math.max(l.x1, b?.x1 ?? l.x1), Math.max(l.y1, b?.y1 ?? l.y1)));
+    }
     if (a.opt === 'A' || a.opt === 'E') return h.view.extents();
     if (a.opt === 'S') { const k = yield { kind: 'point', msg: tr('Hệ số so với khung đang nhìn (2 hoặc 2X)'), num: true, noSnap: true }; if (k && 'num' in k) by(k.num); return; }
     if (a.opt === 'O') { const es = yield* select(h), b = es.length ? O.boundsOf(es as Shape[]) : null; if (b) { const g = Math.max(b.x1 - b.x0, b.y1 - b.y0, 1e-3) * 0.04; h.view.window(pt(b.x0 - g, b.y0 - g), pt(b.x1 + g, b.y1 + g)); } return; }
@@ -955,6 +969,13 @@ export function* gripCmd(h: Runner, e: Entity, i: number): Cmd {
 }
 export const GRIP: Command = { name: 'GRIP', aliases: [], label: tr('Điểm nắm'), group: '' };
 
+/** REGION: các đường khép kín thành đa tuyến kín, dùng được cho cộng, trừ, giao và tính diện tích. */
+function* cRegion(h: Runner): Cmd {
+  const es = (yield* select(h, tr('Chọn các đường khép kín, Enter để tiếp tục'))).filter(e => e.type !== 'insert' && e.type !== 'viewport'); if (!es.length) return;
+  const ls = loopsIn(es); if (!ls.length) throw new O.OpError(tr('Các đường đã chọn không khép kín.')); const used = new Set(ls.flatMap(l => l.of).map(e => e.id)), from = es.find(e => used.has(e.id))!;
+  const ids = ls.map(l => h.doc.add({ type: 'poly', closed: true, v: l.v }, strip(l.of[0] ?? from))); h.doc.remove(used); h.sel = new Set(ids);
+  h.log(tr`Đã tạo ${ids.length} vùng, là đa tuyến kín. Dùng UNION, SUBTRACT, INTERSECT để ghép.`);
+}
 const D = tr('Vẽ'), M = tr('Hiệu chỉnh'), K = tr('Kích thước'), T = tr('Công cụ');
 export const COMMANDS: Command[] = [
   { name: 'LINE', aliases: ['L'], label: tr('Đoạn thẳng'), group: D, run: cLine },
@@ -989,6 +1010,7 @@ export const COMMANDS: Command[] = [
   { name: 'ARRAYPOLAR', aliases: [], label: tr('Mảng tròn'), group: M, run: h => cArray(h, 'PO') },
   { name: 'BREAK', aliases: ['BR'], label: tr('Ngắt'), group: M, run: cBreak },
   { name: 'JOIN', aliases: ['J'], label: tr('Nối'), group: M, run: cJoin },
+  { name: 'REGION', aliases: ['REG'], label: tr('Tạo vùng'), group: D, run: cRegion },
   { name: 'EXPLODE', aliases: ['X'], label: tr('Phân rã'), group: M, run: cExplode },
   { name: 'ERASE', aliases: ['E'], label: tr('Xóa'), group: M, run: cErase, key: 'Delete' },
   { name: 'DDEDIT', aliases: ['ED', 'TEXTEDIT', 'ATTEDIT', 'ATE', 'EATTEDIT'], label: tr('Sửa chữ'), group: M, run: cEditText },
@@ -999,6 +1021,6 @@ export const COMMANDS: Command[] = [
   { name: 'DIST', aliases: ['DI'], label: tr('Đo khoảng cách'), group: T, run: distCmd },
   { name: 'AREA', aliases: ['AA'], label: tr('Đo diện tích'), group: T, run: areaCmd },
   { name: 'LTSCALE', aliases: ['LTS'], label: tr('Tỷ lệ kiểu nét'), group: T, run: cLtscale },
-  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MORE10, ...CMDLINE, ...MEASURE,
+  ...MORE, ...DIMCMDS, ...MORE3, ...MORE4, ...MORE5, ...LEADERS(tr('Kích thước')), ...LAYOUTS(tr('Layout', 'nhóm')), ...MORE8, ...MORE9, ...MORE10, ...XCLIP, ...SETUP, ...DIMEXTRA, ...ARRAYS, ...SPLINEDIT, ...MLINES, ...BLOCKATT, ...CMDLINE, ...MEASURE,
   { name: 'ZOOM', aliases: ['Z'], label: tr('Phóng to khung chọn'), group: tr('Xem'), run: cZoom },
 ];

@@ -1,6 +1,7 @@
 /** Dựng hình của kích thước theo kiểu kích thước, cách xếp chỗ theo AutoCAD. */
 import { Pt, ArcP, TAU, add, ang, cross, dist, dot, mid, mul, norm, perp, polar, pt, sub, unit } from './geom';
 import { DimS, TextS, dimArc, dimValue, readable, styled, textBox } from './entities';
+import { dressX, jogPts } from './dimx';
 import { layout, readRich, symbols } from './mtext';
 import { DimOver, DimStyle, METRIC, dimText, textH, tipsOf } from './dimstyle';
 
@@ -40,7 +41,8 @@ export function tipShape(name: string, p: Pt, dir: Pt, a: number): { tris: [Pt, 
 /** Mã định dạng của chữ gõ, nếu chữ chưa bị sửa. */
 export const dimCode = (d: DimS) => (d.code && d.code.s === d.text ? d.code.raw : undefined);
 
-export function dimGeo(d: DimS): DimGeo {
+export const dimGeo = (d: DimS): DimGeo => { const g = plainGeo(d); return d.x && (d.x.brk || d.x.line || d.x.insp) ? dressX(d, g) : g; };
+function plainGeo(d: DimS): DimGeo {
   const { s, k } = styleOf(d), h = d.h, [t1, t2] = tipsOf(s), asz = (s.tsz > 0 ? 2 * s.tsz : s.asz) * k, gap = Math.abs(s.gap) * k, exo = s.exo * k, exe = s.exe * k;
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
@@ -112,11 +114,12 @@ export function dimGeo(d: DimS): DimGeo {
   }
   // Bán kính / đường kính: đường kích thước đi qua tâm
   const c = d.kind === 'radius' ? d.p1 : mid(d.p1, d.p2), r = d.kind === 'radius' ? dist(d.p1, d.p2) : dist(d.p1, d.p2) / 2, u = unit(sub(d.p2, c)), t = dot(sub(d.p3, c), u), outside = t > r, turn = readable(ang(u)), lie = outside ? s.toh : s.tih, a = lie ? turn : 0, P = (x: number) => add(c, mul(u, x));
-  const from = d.kind === 'radius' ? 0 : -r, off = Math.abs(Math.sin(a)) < 1e-6 && s.tad ? gap + H / 2 : 0, wide = half(a), inner = outside ? !!s.tofl : true, trim = trimOf(t2), put = (p: number, q: number) => {
+  const bent = d.kind === 'radius' ? jogPts(d, s.jog ? (s.jog * Math.PI) / 180 : Math.PI / 4) : null, from = bent ? dot(sub(bent.q, c), u) : d.kind === 'radius' ? 0 : -r, off = Math.abs(Math.sin(a)) < 1e-6 && s.tad ? gap + H / 2 : 0, wide = half(a), inner = outside && !bent ? !!s.tofl : true, trim = trimOf(t2), put = (p: number, q: number) => {
     if (!off && t + wide > p && t - wide < q) { if (t - wide > p + 1e-9) lines.push([P(p), P(t - wide)]); if (t + wide < q - 1e-9) lines.push([P(t + wide), P(q)]); } else if (q > p + 1e-9) lines.push([P(p), P(q)]);
   }, start = d.kind === 'diameter' ? from + trimOf(t1) : from;
   if (outside) { const end = off ? Math.max(t + W / 2, r + 2 * asz) : t; if (inner) put(start, trim ? r : end); if (!inner || trim) put(r + trim, end); tip(t2, P(r), u); if (d.kind === 'diameter' && inner) tip(t1, P(-r), u); }
   else { put(start, r - trim); tip(t2, P(r), mul(u, -1)); if (d.kind === 'diameter') tip(t1, P(-r), u); }
+  if (bent) lines.push([bent.q, bent.z], [bent.z, d.x!.jog!.c]);
   return done(label(add(P(t), mul(polar(pt(0, 0), 1, turn + Math.PI / 2), off * (s.tad === 4 ? -1 : 1))), lie ? 0 : turn), d.kind === 'radius' ? c : P(-r));
 }
 

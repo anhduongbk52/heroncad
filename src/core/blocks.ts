@@ -8,6 +8,7 @@ import type { Tab } from './table';
 import type { Coded } from './mtext';
 import type { Ref } from './refs';
 import { pt, mul } from './geom';
+import { clipAll } from './xclip';
 import { Mat, compose, rotation, scaling, transform, translate } from './ops';
 
 /** Khối là một bản vẽ tham chiếu: hình lấy từ file khác, không ghi vào bản vẽ này. overlay: không đi theo khi bản vẽ này lại được tham chiếu. */
@@ -49,14 +50,16 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
       if (out!.length >= LIMIT || depth > 20) return;
       if (c.inv || (c.type === 'text' && c.tag)) continue; // định nghĩa thuộc tính: hiển thị qua giá trị ở dưới
       const p = inherit(c, by);
-      if (c.type === 'insert') { walk(c, compose(m, insertMat(c)), p, depth + 1, up.includes(p.layer) ? up : [...up, p.layer]); atts(c, m, by, up); } else out!.push(dress(transform(c as Shape, m), held(p, up), e.def.ents.length));
+      if (c.type === 'insert') { const n = out!.length; walk(c, compose(m, insertMat(c)), p, depth + 1, up.includes(p.layer) ? up : [...up, p.layer]); atts(c, m, by, up); trim(c, m, n); } else out!.push(dress(transform(c as Shape, m), held(p, up), e.def.ents.length));
     }
   };
+  /** Cắt phần hình vừa mở ra của ins, từ vị trí n. */
+  const trim = (ins: InsertS, m: Mat | null, n: number) => { if (!ins.cut || ins.cut.off) return; const t = insertMat(ins), es = clipAll(out!.splice(n), ins.cut, m ? compose(m, t) : t); for (const x of es) out!.push(x); };
   const held = (p: Props, up: readonly string[]): Props => (up.length === 1 && up[0] === p.layer ? p : { ...p, under: up });
   const atts = (ins: InsertS, m: Mat | null, by: Props, up: readonly string[]) => { for (const a of ins.att ?? []) if (!a.hid && !a.inv) { const { tag, ...t } = a; out!.push(dress(m ? transform(t as TextS, m) : (t as TextS), held(inherit(a, by), up), 0)); } };
   const by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }, top = [by.layer];
   walk(e, insertMat(e), by, 0, top);
-  atts(e, null, by, top);
+  atts(e, null, by, top); trim(e, null, 0);
   cache.set(e, out);
   return out;
 }
@@ -90,7 +93,7 @@ export function explodeInsert(e: InsertS & Partial<Props>, own = false, src?: (E
     if (c.type === 'text' && c.tag) continue;
     const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }), ...(c.inv && { inv: c.inv }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
-    if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined }).map(({ under, ...x }) => x as Entity));
+    if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined, cut: undefined }).map(({ under, ...x }) => x as Entity));
     else { if (src) src[out.length] = c; out.push(dress(transform(c as Shape, m), p, 0)); }
   }
   for (const a of e.att ?? []) if (!a.hid && !a.inv) { const { tag, ...t } = a; out.push(dress(t as TextS, inherit(a, by), 0)); }

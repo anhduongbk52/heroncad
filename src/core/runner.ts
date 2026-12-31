@@ -60,6 +60,8 @@ export function rubber(q: Req | null, ps: readonly (Shape | Ghost)[] = []): Pt |
 }
 export class Runner {
   refs: RefHost | null = null;
+  /** Nơi mở được bản vẽ khác: other để đọc một file (không vào thẻ), show để hiện bản vẽ mới trong thẻ riêng. */
+  io: { other(f: (d: Doc, name: string) => void): void; show(d: Doc, name: string): void } | null = null;
   sel = new Set<number>();
   /** Nhóm đối tượng của lệnh trước, gọi lại bằng P khi được hỏi chọn. */
   prevSel = new Set<number>();
@@ -77,7 +79,7 @@ export class Runner {
   view: ViewApi = { extents() {}, window() {}, previous() {}, pan() {}, box: () => ({ x0: 0, y0: 0, x1: 100, y1: 100 }) };
   commands = new Map<string, Command>();
   /** Giá trị nhớ giữa các lần chạy lệnh. */
-  mem = { offset: 10, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
+  mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ. */ ord: pt(0, 0) };
   log: (s: string, err?: boolean) => void = () => {};
   onChange: () => void = () => {};
   constructor(public doc: Doc) {}
@@ -177,7 +179,9 @@ export class Runner {
     if (own) d.commit();
   }
 
-  point(p: Pt) { if (this.req?.kind === 'point') { this.last = p; this.step({ pt: p }); } }
+  point(p: Pt) { if (this.req?.kind === 'point') {
+    const l = this.doc.limits; if (l.on && !this.doc.space && !this.req.noSnap && this.active?.cmd.name !== 'LIMITS' && (p.x < l.x0 || p.x > l.x1 || p.y < l.y0 || p.y > l.y1)) return this.log(tr('Điểm nằm ngoài giới hạn bản vẽ. Gõ LIMITS rồi OFF để tắt kiểm tra.'), true);
+    this.last = p; this.step({ pt: p }); } }
   pick(id: number, p: Pt, shift = false) { if (this.req?.kind === 'pick') this.step({ id, p, shift }); }
   /** Gọi sau khi người dùng vừa đổi tập chọn. */
   selected() { const r = this.req; if (r?.kind === 'select' && r.live && this.sel.size) this.step(null); else this.onChange(); }

@@ -9,6 +9,7 @@ import {
 import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
 import { mapVp, moveVpGrip, vpGrips } from './vport';
+import { mapX } from './dimx';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
 import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS } from './entities';
 
@@ -111,7 +112,7 @@ export function transform(e: Shape, m: Mat): Shape {
     }
     case 'viewport': return mapVp(e, M(e.c), k, ang(applyV(m, pt(1, 0))), flip);
     case 'leader': return mapLead(e, M, u => applyV(m, u), k, e.text && transform(e.text, m));
-    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }) }; }
+    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, ...(e.x && { x: mapX(e.x, M, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))) }), p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }) }; }
   }
 }
 
@@ -437,7 +438,7 @@ export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
     case 'poly': return { ...e, v: bend(e.v, e.v.map(mv), e.closed) };
     case 'wipe': return { ...e, v: e.v.map(mv) };
     case 'image': return imgFrame(e).every(p => has(p)) ? transform(e, translate(d)) : e;
-    case 'dim': if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : has(e.p1) && has(e.p2) ? add(e.p3, d) : mv(e.p3) };
+    case 'dim': if (e.x && has(e.p1) && has(e.p2)) { const { x, ...g } = e; return { ...stretch(g as DimS, b, d) as DimS, x: mapX(x, p => add(p, d), 1) }; } if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : has(e.p1) && has(e.p2) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': { const a = polar(e.c, e.r, e.a0), z = polar(e.c, e.r, e.a1), i = has(a), k = has(z); return i && k ? transform(e, translate(d)) : i || k ? reArc(e, mv(a), mv(z)) : e; }
     case 'ellipse': {
       if (isClosed(e)) return has(e.c) ? { ...e, c: add(e.c, d) } : e; const a = ellAt(e, e.a0), z = ellAt(e, e.a1), i = has(a), k = has(z); if (i === k) return i ? transform(e, translate(d)) : e;

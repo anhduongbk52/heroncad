@@ -185,6 +185,7 @@ function update(c: Ctx, a: J) {
         else if (e.type === 'spline' && !has(geo, 'points')) s = { ...e };
         else if (e.type === 'insert' && has(geo, 'table')) bad(tr('Hãy xóa bảng rồi vẽ lại bằng heroncad_draw.'));
         else s = fromJson({ ...old, ...geo, ...(e.type === 'insert' && has(geo, 'attributes') && { attributes: { ...(old.attributes as J), ...(geo.attributes as J) } }) }, d, h);
+        if (e.type === 'insert' && e.cut && s!.type === 'insert' && s!.def === e.def) s = { ...s!, cut: e.cut };
         d.replace(id, s!);
       }
       if (layer !== undefined || color !== undefined || ltype !== undefined || lineweight !== undefined || ltscale !== undefined) { const p = propsOf({ ...(layer !== undefined && { layer }), ...(color !== undefined && { color }), ...(ltype !== undefined && { ltype }), ...(lineweight !== undefined && { lineweight }), ...(ltscale !== undefined && { ltscale }) }, d, made, e); d.setProps([id], { layer: p.layer, color: p.color, ltype: p.ltype, lw: p.lw, lts: p.lts }); }
