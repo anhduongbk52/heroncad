@@ -20,6 +20,8 @@ npm test       # kiểm thử
 npm run dist   # tạo bộ cài Windows trong thư mục release
 ```
 
+Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.vi.md).
+
 ## Thao tác
 
 - Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy. Chuột phải tương đương Enter, đang chọn đối tượng thì mở menu nhanh.

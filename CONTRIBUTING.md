@@ -10,7 +10,7 @@ npm test
 npm run app
 ```
 
-Requires Node.js 20 or later. Reading and writing DWG also needs ODA File Converter; nothing else does.
+Requires Node.js 20 or later. Reading and writing DWG also needs ODA File Converter; nothing else does. New machine? Follow the step-by-step [setup guide](SETUP.md).
 
 ## Conventions
 

@@ -10,7 +10,7 @@ npm test
 npm run app
 ```
 
-Cần Node.js 20 trở lên. Đọc và ghi DWG cần thêm ODA File Converter; các phần khác thì không.
+Cần Node.js 20 trở lên. Đọc và ghi DWG cần thêm ODA File Converter; các phần khác thì không. Máy mới thì làm theo [hướng dẫn cài đặt từng bước](SETUP.vi.md).
 
 ## Quy ước
 

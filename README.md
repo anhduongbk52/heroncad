@@ -20,6 +20,8 @@ npm test       # tests
 npm run dist   # build the Windows installer into the release folder
 ```
 
+For the tools to install first, see [Setting up a development machine](SETUP.md).
+
 ## Basics
 
 - Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels. Right-click works like Enter, or opens the shortcut menu when objects are selected.
