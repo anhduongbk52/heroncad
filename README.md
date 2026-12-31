@@ -26,7 +26,7 @@ For the tools to install first, see [Setting up a development machine](SETUP.md)
 
 - Type a command, then press Enter or Space. Enter on an empty line repeats the last command, Esc cancels. Right-click works like Enter, or opens the shortcut menu when objects are selected.
 - The command line takes one row. Messages appear over the bottom of the drawing and fade after a few seconds; F2 opens the full history (drag its top edge to resize, × closes it). Ctrl+9 hides the command line and closes the history; the line then shows only while you type or run a command.
-- Coordinates: `x,y` absolute, `@dx,dy` relative, `@length<angle` polar. Or point the cursor in a direction and type a distance.
+- Coordinates: `x,y` absolute, `@dx,dy` relative, `@length<angle` polar. Or point the cursor in a direction and type a distance. Any number can be a calculation: `50/2`, `24*2`, `@(100-20)/2,0`.
 - One-time object snap while a point is requested: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - Several scales on one sheet: click the Layout1 tab below the drawing area, type MV to add a viewport, pick its scale in the status bar, then lock it. Double-click inside a viewport to edit the model, outside it to return to paper. Plotting uses the layout's paper size, one sheet or all sheets in one PDF.
 - Wheel to zoom, hold the middle button to pan, double-click it to zoom to extents.

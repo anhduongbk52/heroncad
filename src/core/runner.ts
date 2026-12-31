@@ -4,6 +4,7 @@
  */
 import type { ImgDef } from './image';
 import { lang, tr } from './lang';
+import { parseNum } from './calc';
 import { EN } from './en';
 import { DimOver, DimStyle, textH } from './dimstyle';
 import { Box, Pt, add, boxOf, dist, mul, pt, polar, sub, unit } from './geom';
@@ -35,15 +36,14 @@ export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous
 
 const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
 
-/** Phân tích tọa độ: "x,y", "@dx,dy", "@r<góc", "r<góc". */
+export { parseNum };
+/** Phân tích tọa độ: "x,y", "@dx,dy", "@r<góc", "r<góc". Mỗi số có thể là phép tính. */
 export function parsePoint(s: string, last: Pt): Pt | null {
-  const N = '([-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?)';
-  const m = new RegExp(`^(@?)\\s*${N}\\s*([,;<])\\s*${N}$`, 'i').exec(s.trim());
-  if (!m) return null;
-  const a = +m[2], b = +m[4], v = m[3] === '<' ? polar(pt(0, 0), a, (b * Math.PI) / 180) : pt(a, b);
+  const m = /^(@?)([^,;<]+)([,;<])([^,;<]+)$/.exec(s.trim()), a = m && parseNum(m[2]), b = m && parseNum(m[4]);
+  if (!m || a === null || b === null) return null;
+  const v = m[3] === '<' ? polar(pt(0, 0), a, (b * Math.PI) / 180) : pt(a, b);
   return m[1] ? add(last, v) : v;
 }
-export const parseNum = (s: string) => (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s.trim()) ? +s : null);
 
 /** Chữ gõ ứng với lựa chọn nào: mã của nó, hoặc phần đầu tên tiếng Anh dài hơn mã (Close, WINDOW). Dấu _ ở đầu là cách AutoCAD ghi tên gốc. */
 export function optOf(opts: Opts | undefined, s: string): string | null {
@@ -222,7 +222,7 @@ export class Runner {
       if (p) return this.point(p);
       if (n !== null && r.num) return this.step({ num: n });
       if (r.turn && s.startsWith('<') && parseNum(s.slice(1)) !== null) return this.step({ num: parseNum(s.slice(1))! });
-      if (r.num && /^(\d+\.?\d*|\.\d+)X$/.test(up)) return this.step({ num: parseFloat(up) }); // 2X khi thu phóng
+      if (r.num && /^[\d.(].*X$/.test(up)) { const k = parseNum(up.slice(0, -1)); if (k !== null) return this.step({ num: k }); } // 2X khi thu phóng
       if (r.num && /^[\d.]+(\/[\d.]+)?XP$/.test(up)) { const k = parseScale(up.slice(0, -2)); if (k) return this.step({ num: k, xp: true }); }
       if (n !== null && r.base) {
         if (dist(this.cursor, r.base) < 1e-9) return this.log(tr('Hãy đưa con trỏ về hướng cần vẽ rồi nhập khoảng cách.'), true);

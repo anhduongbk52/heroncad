@@ -17,7 +17,7 @@ import { LWEIGHTS, nearLw } from './doc';
 import type { Doc, Group } from './doc';
 import * as O from './ops';
 import type { Cmd, Command } from './runner';
-import { Runner } from './runner';
+import { Runner, parseNum } from './runner';
 
 const err = (s: string): never => { throw new O.OpError(s); };
 const ids = (es: Entity[]) => es.map(e => e.id);
@@ -240,7 +240,7 @@ export function mergeTexts(es: (Entity & TextS)[]): TextS {
 }
 function* cTxt2Mtxt(h: Runner): Cmd { const es = yield* texts(h); if (es.length < 2) err(tr('Cần chọn ít nhất hai chữ.')); const t = mergeTexts(es); h.doc.replace(es[0].id, t); h.doc.remove(ids(es.slice(1))); h.log(tr`Đã gộp ${es.length} chữ thành một.`); }
 function* cTorient(h: Runner): Cmd {
-  const es = yield* texts(h), s = yield* askText(tr('Góc chữ (độ), Enter để xoay về chiều dễ đọc')), a = s ? parseFloat(s) : NaN; if (s && Number.isNaN(a)) err(tr`Giá trị "${s}" không hợp lệ.`);
+  const es = yield* texts(h), s = yield* askText(tr('Góc chữ (độ), Enter để xoay về chiều dễ đọc')), a = s ? parseNum(s) ?? parseFloat(s) : NaN; if (s && Number.isNaN(a)) err(tr`Giá trị "${s}" không hợp lệ.`);
   for (const e of es) { const q = textCorners(e), c = mid(q[0], q[2]); h.doc.replace(e.id, O.transform(e as TextS, O.rotation(c, (s ? a * deg : readable(e.rot)) - e.rot))); }
 }
 function* cTcount(h: Runner): Cmd {
@@ -277,7 +277,7 @@ function* cDimSpace(h: Runner): Cmd {
   const a = yield* pickOne(h, tr('Chọn kích thước làm chuẩn')); if (!isPick(a)) return; const b = a.e; if (!straightDim(b)) return err(tr('Hãy chọn một kích thước thẳng.'));
   const u = dirOf(b), n = perp(u), es = (yield* again(h, tr('Chọn các kích thước cần giãn đều, Enter để tiếp tục'))).filter(straightDim).filter(e => e.id !== b.id && Math.abs(cross(dirOf(e), u)) < 1e-6); if (!es.length) err(tr('Không có kích thước nào song song với kích thước chuẩn.'));
   const s = yield* askText(tr('Khoảng cách, A là tự động (hai lần cỡ chữ), 0 là thẳng hàng'), 'A'); if (!s) return;
-  const g = /^a$/i.test(s) ? b.h * 2 : parseFloat(s); if (!(g >= 0)) err(tr`Giá trị "${s}" không hợp lệ.`);
+  const g = /^a$/i.test(s) ? b.h * 2 : parseNum(s) ?? parseFloat(s); if (!(g >= 0)) err(tr`Giá trị "${s}" không hợp lệ.`);
   const off = (e: DimS) => dot(sub(e.p3, b.p3), n);
   for (const side of [1, -1]) es.filter(e => (off(e) >= 0 ? 1 : -1) === side).sort((p, q) => Math.abs(off(p)) - Math.abs(off(q))).forEach((e, i) => { const v = mul(n, side * g * (i + 1) - off(e)); h.doc.replace(e.id, { ...e, p3: add(e.p3, v), ...(e.tp && { tp: add(e.tp, v) }) }); });
 }

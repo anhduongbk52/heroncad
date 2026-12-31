@@ -26,7 +26,7 @@ Các công cụ cần cài trước: xem [Cài đặt máy lập trình](SETUP.v
 
 - Gõ lệnh rồi Enter hoặc phím cách. Enter khi trống lặp lại lệnh trước, Esc hủy. Chuột phải tương đương Enter, đang chọn đối tượng thì mở menu nhanh.
 - Dòng lệnh chỉ chiếm một hàng. Thông báo hiện đè lên đáy vùng vẽ rồi mờ đi sau vài giây; F2 mở cả lịch sử (kéo mép trên để đổi chiều cao, bấm × để đóng). Ctrl+9 ẩn dòng lệnh và đóng lịch sử, khi đó nó chỉ hiện lúc đang gõ hoặc đang chạy lệnh.
-- Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách.
+- Tọa độ: `x,y` tuyệt đối, `@dx,dy` tương đối, `@dài<góc` cực. Hoặc hướng con trỏ rồi nhập khoảng cách. Chỗ nào nhập số cũng gõ được phép tính: `50/2`, `24*2`, `@(100-20)/2,0`.
 - Bắt điểm một lần khi đang hỏi điểm: `END MID CEN GCE NOD QUA INT EXT INS PER TAN NEA APP PAR NON`.
 - In nhiều tỷ lệ trên một tờ: bấm tab Layout1 ở dưới khung vẽ, gõ MV để thêm khung nhìn, chọn tỷ lệ ở thanh trạng thái rồi khóa lại. Bấm đúp vào trong khung để sửa hình, bấm đúp ra ngoài để về giấy. Lệnh in ra đúng khổ giấy của layout, một tờ hoặc mọi tờ trong một PDF.
 - Lăn chuột để phóng to, giữ nút giữa để kéo khung nhìn, nhấp đúp nút giữa để xem toàn bộ.

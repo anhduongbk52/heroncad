@@ -3,7 +3,7 @@ import { TAU, dist, intersect, pt, bulgePrim, Prim } from '../src/core/geom';
 import { curveAt, ArcS, CircleS, DimS, EllipseS, LineS, PolyS, Shape, area, bbox, curveLen, dimValue, inWindow, line, nearest, poly, prims } from '../src/core/entities';
 import * as O from '../src/core/ops';
 import { Doc, mkLayer } from '../src/core/doc';
-import { Runner, parsePoint } from '../src/core/runner';
+import { Runner, parseNum, parsePoint } from '../src/core/runner';
 import { COMMANDS } from '../src/core/commands';
 import { expand } from '../src/core/blocks';
 import { findSnap } from '../src/core/snap';
@@ -103,6 +103,14 @@ describe('dòng lệnh', () => {
   it('phân tích tọa độ', () => {
     near(parsePoint('@10<90', pt(1, 1))!, 1, 11); near(parsePoint('-3.5,2', pt(9, 9))!, -3.5, 2); near(parsePoint('@.5,1', pt(1, 1))!, 1.5, 2);
     expect(parsePoint('abc', pt(0, 0))).toBeNull();
+    near(parsePoint('50/2,24*2', pt(9, 9))!, 25, 48); near(parsePoint('@(100-20)/2,-3*2', pt(1, 1))!, 41, -5); near(parsePoint('@20/2<180/2', pt(1, 1))!, 1, 11); expect(parsePoint('5/0,1', pt(0, 0))).toBeNull(); expect(parsePoint('1,2,3', pt(0, 0))).toBeNull();
+  });
+  it('phép tính ở chỗ nhập số', () => {
+    for (const [s, v] of [['50/2', 25], ['24*2', 48], ['-50/2', -25], ['2+3*4', 14], ['(2+3)*4', 20], ['100/2/5', 10], ['10-2-3', 5], ['5*-2', -10], ['.5*4', 2], ['1e2/4', 25], [' 7 ', 7], ['-3.5', -3.5]] as [string, number][]) expect(parseNum(s), s).toBeCloseTo(v, 9);
+    for (const s of ['', '50/', '*2', '5/0', '(5', '5)', '5 5', '2(3)', '1.2.3', 'e', 'a*2', '50//2', '()', '-', '5,2']) expect(parseNum(s), s).toBeNull();
+    const d = new Doc(), h = new Runner(d); h.register(COMMANDS); h.start('LINE'); h.submit('0,0'); h.cursor = pt(100, 0); h.submit('50/2'); h.cursor = pt(25, 100); h.submit('24*2'); h.submit('@10*3<180/2'); h.submit('5/'); expect(h.active).not.toBeNull(); h.submit('');
+    expect(d.list().map(e => (e.type === 'line' ? [e.b.x, e.b.y].map(x => +x.toFixed(6)) : 0))).toEqual([[25, 0], [25, 48], [25, 78]]);
+    h.start('CIRCLE'); h.submit('0,0'); h.submit('24*2'); expect(d.list().at(-1)).toMatchObject({ type: 'circle', r: 48 });
   });
   it('LINE có Đóng, Lùi và hoàn tác cả lệnh', () => {
     const r = run(); type(r, 'l', '0,0', '10,0', '@0,10', '@5,5', 'u', 'c');
