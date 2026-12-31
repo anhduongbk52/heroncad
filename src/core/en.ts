@@ -1326,6 +1326,8 @@ export const EN: Record<string, string> = {
   "Sửa bảng": "Edit table",
   "Tiêu đề": "Title",
   "Xóa hàng": "Delete row",
+  "Xóa các hàng đang chọn": "Delete the selected rows",
+  "Xóa các cột đang chọn": "Delete the selected columns",
   "Xóa cột": "Delete column",
   "Dung sai 1": "Tolerance 1",
   "Dung sai 2": "Tolerance 2",
@@ -3274,4 +3276,8 @@ export const EN: Record<string, string> = {
   "Đổi": "Change",
   "thư mục|Bỏ": "Remove",
   "Xem file đính kèm.": "See the attached files.",
+  'Đóng hộp thoại đang mở để HeronCAD mở {0}.': 'Close the open dialog so HeronCAD can open {0}.',
+  'Nhấp đúp để mở': 'Double-click to open',
+  'Ứng dụng mặc định của Windows...': 'Windows default apps...',
+  'Hoặc bấm chuột phải vào một file DWG, DXF ngoài Windows, chọn Open with, Choose another app, HeronCAD rồi tích Always.': 'Or right-click a DWG or DXF file in Windows, choose Open with, Choose another app, HeronCAD, then tick Always.',
 };

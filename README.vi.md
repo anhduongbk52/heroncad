@@ -8,6 +8,8 @@ Phần mềm vẽ kỹ thuật 2D cho desktop, cách dùng theo LibreCAD/AutoCAD
 
 Cho Windows 10, 11 (64-bit): tải `HeronCAD-Setup-….exe` ở trang [Releases](https://github.com/anhduongbk52/heroncad/releases) rồi chạy. Không cần quyền quản trị hay Node.js. Gỡ trong Settings → Apps của Windows; thiết lập và bản tự lưu được giữ lại.
 
+**Mở bản vẽ bằng nhấp đúp:** bộ cài thêm HeronCAD vào danh sách **Open with** của file DWG, DXF nhưng không đổi chương trình mặc định của bạn. Muốn đặt mặc định: bấm chuột phải vào một file `.dwg`, chọn **Open with → Choose another app → HeronCAD**, tích **Always use this app** rồi bấm OK; làm lại với file `.dxf`. Muốn quay về AutoCAD thì làm tương tự và chọn AutoCAD. HeronCAD đang chạy thì file mở thành thẻ mới.
+
 Bộ cài chưa có chữ ký số nên Windows có thể hiện "Windows protected your PC". Chỉ tiếp tục (**More info → Run anyway**) khi file được tải từ đúng trang trên. Xem [Code signing policy](CODE_SIGNING.md#chính-sách-ký-số) (chính sách ký số và quyền riêng tư).
 
 ## Chạy từ mã nguồn

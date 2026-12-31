@@ -8,6 +8,8 @@
 
 Windows 10 or 11 (64-bit): download `HeronCAD-Setup-….exe` from [Releases](https://github.com/anhduongbk52/heroncad/releases) and run it. No administrator rights or Node.js needed. Uninstall from Windows Settings → Apps; your settings and autosaves are kept.
 
+**Open drawings by double-clicking:** the installer adds HeronCAD to **Open with** for DWG and DXF but does not change your default program. To make it the default, right-click a `.dwg` file, choose **Open with → Choose another app → HeronCAD**, tick **Always use this app** and click OK; repeat for `.dxf`. Do the same with AutoCAD to switch back. If HeronCAD is already running, the file opens as a new tab.
+
 The installer is not code-signed yet, so Windows may show "Windows protected your PC". Continue (**More info → Run anyway**) only if you downloaded the file from the page above. See the [Code signing policy](CODE_SIGNING.md), which also covers privacy.
 
 ## Run from source

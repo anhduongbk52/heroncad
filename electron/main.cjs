@@ -255,16 +255,17 @@ function openWindow() {
   win.on('closed', () => { try { for (const n of fsSync.readdirSync(autoDir())) if (n.startsWith(own)) fsSync.rmSync(path.join(autoDir(), n), { force: true }); } catch { /* chưa có bản tự lưu */ } }); // người dùng đã chọn đóng
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', ev => ev.preventDefault());
-  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
+  win.loadFile(path.join(__dirname, '..', 'dist', 'index.html')); return win;
 }
+const args = require('./openargs.cjs'), openFiles = args.openArgs({ target: () => drawWins[0] ?? null, open: openWindow, picked });
 // Mọi cửa sổ chạy chung một tiến trình để dùng chung cấu hình
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!args.lock()) app.quit();
 else {
-  app.on('second-instance', openWindow);
+  app.on('second-instance', (_, argv, cwd, data) => void app.whenReady().then(() => openFiles(Array.isArray(data?.files) ? data.files.map(String) : args.filesOf(argv, cwd)))); // mở nhiều file cùng lúc: các lần sau có thể tới khi lần đầu chưa sẵn sàng
   app.whenReady().then(() => {
     // Trang chỉ cần danh sách font; máy ảnh, micro, vị trí, thông báo... đều từ chối
     session.defaultSession.setSpellCheckerLanguages([]); session.defaultSession.setSpellCheckerEnabled(false); // không ô nào dùng, mà Chromium tự tải từ điển của ngôn ngữ máy từ mạng
     session.defaultSession.setPermissionRequestHandler((_, p, done) => done(p === 'local-fonts')); session.defaultSession.setPermissionCheckHandler((_, p) => p === 'local-fonts');
-    Menu.setApplicationMenu(null); openWindow(); const panel = require('./chat.cjs')({ reader, owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf, panel }); });
+    Menu.setApplicationMenu(null); openFiles(args.filesOf(process.argv, process.cwd())); const panel = require('./chat.cjs')({ reader, owns: wc => drawWins.some(w => w.webContents === wc) || BrowserWindow.fromWebContents(wc) !== null }); require('./mcp-host.cjs')({ windows: () => drawWins, picked, allowed, pdf: htmlToPdf, panel }); });
 }
 app.on('window-all-closed', () => app.quit());

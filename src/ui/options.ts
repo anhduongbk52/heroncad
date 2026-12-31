@@ -12,7 +12,7 @@ const BASE: Partial<Draft> = { ...DEFAULTS, theme: 'dark', side: true, tools: fa
 type Of<T> = { [K in keyof Draft]-?: Draft[K] extends T ? K : never }[keyof Draft];
 let lastTab = 0;
 
-export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): void; snapModes(done: () => void): void; desktop: boolean }) {
+export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): void; snapModes(done: () => void): void; desktop: boolean; defaultApps?(): unknown }) {
   if (document.querySelector('dialog.options')) return;
   if (o.tab !== undefined) lastTab = o.tab;
   let d = o.get();
@@ -33,7 +33,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
   };
   const box = (title: string, ...kids: (Node | false)[]) => el('fieldset', {}, el('legend', {}, title), ...kids);
   const anglePicks = [90, 45, 30, 22.5, 18, 15, 10, 5]; if (!anglePicks.includes(d.polar)) anglePicks.push(d.polar);
-  const tabs: [string, () => Node[]][] = [
+  const tabs: [string, () => (Node | false)[]][] = [
     [tr('Hiển thị'), () => [
       box(tr('Ngôn ngữ (Language)'), pick('lang', tr('Hiển thị bằng'), LANGS)),
       box(tr('Màu và giao diện'), pick('theme', tr('Giao diện'), [['dark', tr('Tối')], ['light', tr('Sáng')]]), color('bg', tr('Nền bản vẽ'), true), color('cross', tr('Dấu thập'))),
@@ -41,6 +41,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
       box(tr('Thành phần cửa sổ'), check('ribbon', 'Ribbon'), check('side', tr('Bảng layer và thuộc tính bên phải')), check('tools', tr('Thanh công cụ bên trái')), check('grid', tr('Lưới nền (F7)')), check('lw', tr('Hiện bề dày nét')), check('fieldBack', tr('Nền xám dưới chữ của trường (không in ra)')), num('lockFade', tr('Làm mờ layer khóa'), tr('% (tối đa 90), 0 hoặc âm là tắt')), check('gpu', tr('Tăng tốc bằng card đồ họa')))]],
     [tr('Mở và lưu'), () => [
       box(tr('Định dạng khi lưu'), pick('saveAs', tr('Bản vẽ mới'), [['dxf', tr('DXF (lưu tức thì)')], ['dwg', tr('DWG (mất vài giây)')]]), pick('dwgVer', tr('Đời DWG'), DWG_VERS.map(v => [v, `AutoCAD ${v}${v === '2018' ? tr(' trở lên') : ''}`])), el('p', { className: 'hint' }, tr('Ghi DWG cần ODA File Converter (miễn phí) trên máy. Chọn đời thấp hơn nếu người nhận dùng AutoCAD cũ.'))),
+      o.desktop && box(tr('Nhấp đúp để mở'), el('div', {}, el('button', { type: 'button', onclick: () => void o.defaultApps?.() }, tr('Ứng dụng mặc định của Windows...'))), el('p', { className: 'hint' }, tr('Hoặc bấm chuột phải vào một file DWG, DXF ngoài Windows, chọn Open with, Choose another app, HeronCAD rồi tích Always.'))),
       box(tr('An toàn dữ liệu'), num('saveMin', tr('Tự lưu sau mỗi'), tr('phút, 0 là tắt')), check('backup', tr('Giữ bản trước đó thành file .bak khi lưu')), el('p', { className: 'hint' }, o.desktop ? tr('Bản tự lưu nằm riêng, không ghi đè file của bạn. Nếu HeronCAD bị tắt đột ngột, lần mở sau sẽ hỏi khôi phục.') : tr('Tự lưu và file .bak chỉ hoạt động trên bản desktop.')))]],
     [tr('Thao tác'), () => [
       box(tr('Chuột phải khi không có lệnh'), pick('rclick', tr('Tác dụng'), [['enter', tr('Lặp lại lệnh trước (như Enter)')], ['menu', tr('Mở menu nhanh')]]), el('p', { className: 'hint' }, tr('Đang chọn đối tượng thì luôn mở menu nhanh. Trong lệnh, chuột phải là Enter; Shift + chuột phải chọn kiểu bắt.'))),
@@ -61,7 +62,7 @@ export function optionsDialog(o: { tab?: number; get(): Draft; put(d: Draft): vo
   ];
   const body = el('div', { className: 'opt-body', role: 'tabpanel' });
   const heads = tabs.map(([n], i) => el('button', { type: 'button', role: 'tab', onclick: () => show(i) }, n));
-  function show(i: number) { lastTab = i; heads.forEach((b, k) => { b.ariaSelected = String(k === i); b.tabIndex = k === i ? 0 : -1; }); body.replaceChildren(...tabs[i][1]()); preview(); }
+  function show(i: number) { lastTab = i; heads.forEach((b, k) => { b.ariaSelected = String(k === i); b.tabIndex = k === i ? 0 : -1; }); body.replaceChildren(...tabs[i][1]().filter(n => n !== false)); preview(); }
   function preview() {
     const c = demo.getContext('2d')!, t = canvasTheme(d.theme, d.bg), n = tabs[lastTab][0]; c.setTransform(2, 0, 0, 2, 0, 0); c.fillStyle = t.bg; c.fillRect(0, 0, 220, 110);
     const cur = { x: 110, y: 55, arm: d.cursor * 2.2, half: d.pickbox, ink: d.cross || t.ink, bg: t.bg };

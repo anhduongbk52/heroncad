@@ -76,7 +76,7 @@ import { Vals, dynApply, dynFields } from '../core/dyn';
 import { cfg, clean, okNum, saveCfg, VARS } from './config';
 import { drawCursor, lookOf } from './cursor';
 import { Draft, optionsDialog } from './options';
-import { Picked, Target, autosave, clipIn, clipOut, hasDesktop, isDwg, readPath, refFind, refOpen, refPick, refRead, onSaveAll, pickFiles, saveFile } from './files';
+import { Picked, Target, autosave, clipIn, clipOut, hasDesktop, isDwg, readPath, refFind, refOpen, refPick, refRead, onSaveAll, pickFiles, argFiles, onArgFiles, defaultApps, saveFile } from './files';
 import { $, ask, el } from './dom';
 import { icon } from './icons';
 import { cssColor } from '../core/color';
@@ -839,6 +839,9 @@ function missingFonts(doc: Doc): string { const l = lostFonts(doc); if (l.length
 async function open() {
   let list;
   try { list = await pickFiles(); } catch (e) { log(tr`Không mở được file: ${errText(e)}`, true); return; }
+  await openList(list);
+}
+async function openList(list: Picked[]) {
   const notes: string[] = []; fontGap = propGap = false; onlyFonts = true;
   for (const f of list) {
     stash();
@@ -876,6 +879,18 @@ async function openFile(f: Picked): Promise<string> {
       if (by) log(tr`Đọc DWG nhờ ${by}. Lần lưu đầu, HeronCAD sẽ hỏi nơi lưu để giữ nguyên file gốc.`);
       return [Object.keys(r.skipped).length ? tr`Bỏ qua:\n${count(r.skipped)}` : '', Object.keys(r.converted).length ? tr`Chuyển đổi:\n${count(r.converted)}` : '', refs?.fails.length ? tr`Không nạp được bản vẽ tham chiếu:\n${failed(refs).join('\n')}` : '', lost.length ? tr`Không tìm thấy ảnh:\n${lostImages(lost).join('\n')}` : '', fonts && tr`Thiếu phông chữ:\n${fonts}`, gaps && tr`Trường dùng thuộc tính bản vẽ chưa có:\n${gaps}`].filter(Boolean).join('\n');
     } finally { wait(null); }
+}
+/** Mở các file nhấp đúp ngoài Windows, lần lượt; đang có hộp thoại thì chờ đóng. */
+let taking = false, moreArgs = false;
+async function takeArgs() {
+  moreArgs = true; if (taking) return; taking = true;
+  try {
+    while (moreArgs) {
+      moreArgs = false; const l = await argFiles(); if (!l.length) continue;
+      const shut = () => !document.querySelector('dialog[open]'); if (!shut()) { log(tr`Đóng hộp thoại đang mở để HeronCAD mở ${l.map(f => f.name).join(', ')}.`, true); while (!shut()) await new Promise(r => setTimeout(r, 250)); }
+      await openList(l);
+    }
+  } catch (e) { caught('open', e); log(tr`Không mở được file: ${errText(e)}`, true); } finally { taking = false; }
 }
 const REOPEN = 'vicad.reopen';
 /** Nạp lại cửa sổ để đổi ngôn ngữ rồi mở lại các file. Còn bản vẽ chưa lưu thì để tới lần mở HeronCAD sau. */
@@ -1301,7 +1316,7 @@ const closeMenus = () => { modeBox.hidden = onceBox.hidden = true; if (peek !== 
 const openOsnap = () => osnapDialog(() => { set.osnap = osnap.on; status(); track(); draw(); input.focus(); });
 const openStates = () => layerStates(h, () => { refresh(); draw(true); }, () => input.focus());
 const openOptions = (tab?: number) => optionsDialog({
-  tab, desktop: hasDesktop, snapModes: osnapDialogThen,
+  tab, desktop: hasDesktop, snapModes: osnapDialogThen, defaultApps,
   get: (): Draft => ({ ...cfg, selCycle: Math.max(0, cfg.selCycle), lang: nextLang(), grid: set.grid, gsnap: set.gsnap, ortho: set.ortho, polarOn: set.polar, otrack: set.otrack, dyn: set.dyn, lw: set.lw, osnap: set.osnap, tip: osnap.tip, aper: osnap.aper, mark: osnap.mark, theme: prefs.theme, side: prefs.side, tools: prefs.tools, ribbon: prefs.ribbon, textH: h.mem.textH, ltscale: h.doc.ltscale }),
   put: d => {
     saveCfg(clean({ ...d, selCycle: d.selCycle || -Math.abs(cfg.selCycle) })); saveOsnap({ on: d.osnap, tip: d.tip, aper: d.aper, mark: d.mark }); if (prefs.chat) chat?.sync();
@@ -1464,6 +1479,6 @@ new ResizeObserver(() => {
 
 document.documentElement.lang = lang; autosave?.setLang(lang);
 for (const [id, l] of [['tools', tr('Công cụ vẽ')], ['split-v', tr('Đổi bề rộng bảng')], ['split-h', tr('Đổi chiều cao bảng layer')]]) $(id).ariaLabel = l;
-ui(); status(); refresh(); input.focus(); if (paneOn('library')) void library.show(); void scanCad(); reopen().then(rescue).then(afterCrash);
+ui(); status(); refresh(); input.focus(); if (paneOn('library')) void library.show(); void scanCad(); reopen().then(rescue).then(() => { onArgFiles(() => void takeArgs()); void afterCrash(); return takeArgs(); });
 log(tr('Gõ lệnh như trong AutoCAD (L, C, REC, TR, O...). Enter hoặc chuột phải để kết thúc, Esc để hủy.'));
 if (import.meta.env.DEV) Object.assign(window, { heroncad: { h, view, load, readDxf, writeDxf, bbox, unit } });
