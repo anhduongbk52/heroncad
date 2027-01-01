@@ -7,7 +7,7 @@ import { Doc, Layer } from './doc';
 import { tiedDown } from './dyneval';
 import { readDxf, writeDxf } from './dxf';
 import { askPt, isPt, moved } from './ask';
-import { fieldsOf, moveRefs } from './table';
+import { fieldsOf, localize, moveRefs, reRef } from './table';
 import * as O from './ops';
 import { inBlock } from './bond';
 import type { Cmd, Runner } from './runner';
@@ -25,10 +25,15 @@ export function extract(d: Doc, es: Entity[]): Doc {
   return n;
 }
 /** Thêm es vào d, trường trỏ tới đối tượng cùng đi được nối theo id mới. */
-function copyAll(d: Doc, es: Entity[], f: (e: Shape) => Shape = e => e): number[] {
+/** Khối mới sang d (không có tên trong had): trường trong đó trỏ ra ngoài khối theo id của bản vẽ cũ, phải đổi sang id mới hoặc thành chữ thường. */
+function settle(d: Doc, had: Set<string>, ids: Map<number, number>) {
+  for (const b of d.blocks) if (!had.has(b.name.toLowerCase())) { const ents = b.ents.map(e => reRef(e, i => (i > 0 ? ids.get(i) : i))); if (ents.some((e, i) => e !== b.ents[i])) d.redefine(b.name, ents); }
+}
+const names = (d: Doc) => new Set(d.blocks.map(b => b.name.toLowerCase()));
+function copyAll(d: Doc, es: Entity[], f: (e: Shape) => Shape = e => e, had = names(d)): number[] {
   const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }); ids.set(e.id, id); return id; });
   for (const id of out) { const e = d.get(id)!, n = fieldsOf(e).length ? moveRefs(e, ids) : e; if (n !== e) d.replace(id, n); }
-  d.retie(es, out); return out;
+  settle(d, had, ids); d.retie(es, out); return out;
 }
 export const pack = (d: Doc, es: Entity[], base: Pt, key: string) => JSON.stringify({ key, base, dxf: writeDxf(extract(d, es)) });
 export function unpack(s: string): { key: string; clip: Clip } | null {
@@ -58,7 +63,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T); if (c.from === h.doc) h.doc.retie(es, to); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const had = names(h.doc), put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T, had); if (c.from === h.doc) h.doc.retie(es, to); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
@@ -66,8 +71,9 @@ export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
   if (mode === 'at') return put(es, sub(a, c.base));
   let name = '';
   do name = 'A$C' + Math.floor(Math.random() * 0xffffffff).toString(16).toUpperCase().padStart(8, '0'); while (h.doc.block(name));
-  const def: BlockDef = { name, base: c.base, ents: inBlock(es, es.map((e, i) => ({ ...(c.from === h.doc ? e : moveRefs(e, new Map())), id: i + 1 }))) }, ins: InsertS = { type: 'insert', def, p: a, sx: 1, sy: 1, rot: 0 };
+  const in1 = new Set(es.map(e => e.id)), def: BlockDef = { name, base: c.base, ents: inBlock(es, es.map((e, i) => ({ ...(c.from === h.doc ? e : reRef(e, k => (k > 0 && !in1.has(k) ? undefined : k))), id: i + 1 }))) }, ins: InsertS = { type: 'insert', def, p: a, sx: 1, sy: 1, rot: 0 };
   h.sel = new Set([h.doc.add({ ...ins, att: makeAtts(ins, (_, v) => v) })]);
+  if (c.from !== h.doc) settle(h.doc, had, new Map());
   h.log(tr`Đã dán thành khối ${name}.`);
 }
 
@@ -78,8 +84,10 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
   t.ltypes = d.ltypes; t.setLtscale(d.ltscale); t.styles = d.styles; t.dimStyles = d.dimStyles; t.dimStyle = d.dimStyle; t.dimOver = d.dimOver;
   for (const l of d.layers) if (l.name === '0') t.updateLayer('0', l); else t.addLayer(l);
   for (const b of d.blocks) if (b !== def && !uses(b, def.name)) t.defineBlock(b);
+  // Trường trong khối có khi trỏ ra đối tượng của bản vẽ: id ở đây phải lớn hơn mọi id bên đó
+  t.outer = d; t.startAt(d.top + 1000000);
   const m = !def.dyn && (def.base.x || def.base.y) ? O.translate(pt(-def.base.x, -def.base.y)) : null;
-  t.retie(def.ents, def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv })));
+  const to = def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv })); t.unlocal(def.ents.map(e => e.id), to); t.retie(def.ents, to);
   t.textStyle = d.textStyle; t.settle();
   return t;
 }
@@ -87,6 +95,7 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
 export function saveBlock(d: Doc, t: Doc, name: string, spare = false): string | null {
   const old = d.block(name), def: BlockDef = { name, base: old?.dyn ? old.base : pt(0, 0), ents: t.list(), ...(old?.dyn && { dyn: old.dyn }) };
   if (uses(def, name)) return tr('Khối không thể chứa chính nó.');
+  localize(t.list(), (def.ents = [...def.ents])); def.ents = def.ents.map(e => reRef(e, i => (i > 0 && !d.get(i) ? undefined : i))); // trỏ tới hình đã xóa trong lúc sửa
   const held = tiedDown(old, def.ents); if (held && !spare) return held; if (held) { def.name = freeName(d, name); delete def.dyn; def.ents = def.ents.map(({ tie, ...e }) => e as Entity); }
   d.begin();
   for (const l of t.layers) { const o = d.layers.find(x => x.name === l.name); if (!o) d.addLayer(l); else if (JSON.stringify(o) !== JSON.stringify(l)) d.updateLayer(l.name, l); }

@@ -38,7 +38,7 @@ export function setArray(d: Doc, e: ArrE, a: ArrSpec, item = itemOf(e)): void {
   const def = layout(d, item, a), old = [e.def.name, itemOf(e)?.name]; d.defineBlock(def); d.replace(e.id, { ...e, def: d.block(def.name)!, arr: a } as Shape); for (const n of old) if (n && n !== item.name) d.removeBlock(n);
 }
 /** Phân rã hẳn thành các bản sao của đối tượng gốc. */
-export const flatArray = (e: InsertS): Shape[] => (O.explode({ ...e, arr: undefined } as Shape) ?? []).flatMap(x => (x.type === 'insert' ? O.explode(x) ?? [x] : [x]));
+export const flatArray = (e: InsertS, src: (Entity | undefined)[] = []): Shape[] => { const out: Shape[] = []; for (const x of O.explode({ ...e, arr: undefined } as Shape) ?? []) { const s: (Entity | undefined)[] = [], l = (x.type === 'insert' && O.explode(x, s)) || [x]; l.forEach((y, i) => { src[out.length] = s[i]; out.push(y); }); } return out; };
 const isArr = (e: Entity): e is ArrE => e.type === 'insert' && !!(e as InsertS).arr;
 function* cArrayEdit(h: Runner): Cmd {
   const own = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, s = own && isArr(own) ? { e: own } : yield* pickOne(h, tr('Chọn mảng')); if (!s || typeof s === 'string') return;

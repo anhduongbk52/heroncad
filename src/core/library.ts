@@ -7,6 +7,8 @@ import { stem } from './refs';
 import { unitScale } from './xref';
 import { pt } from './geom';
 import type { Doc } from './doc';
+import { inBlock } from './bond';
+import { reRef } from './table';
 
 export type Clash = 'use' | 'rename' | 'redefine';
 /** Khối lấy từ nơi khác. k: tỷ lệ đổi đơn vị; lost: số ảnh và bản vẽ tham chiếu không mang theo được. */
@@ -17,19 +19,19 @@ export const fileName = (file: string) => stem(file).replace(/[<>/\\":;?*|=,`]/g
 /** Các khối dùng được trong một bản vẽ. */
 export const libBlocks = (d: Doc) => d.blocks.filter(b => !/^[*_]/.test(b.name) && !generated(b) && !b.xref && !/^BANG_ACAD_\d+$/i.test(b.name)).sort((a, b) => a.name.localeCompare(b.name, 'vi', { numeric: true }));
 
-/** Bỏ ảnh và xref: đường dẫn của chúng tính theo file nguồn nên mang sang sẽ hỏng. */
+/** Bỏ ảnh và xref: đường dẫn của chúng tính theo file nguồn nên mang sang sẽ hỏng. Trường trỏ ra ngoài khối thành chữ thường. */
 function strip(d: BlockDef): { def: BlockDef; lost: number } {
   let lost = 0; const memo = new Map<BlockDef, BlockDef>();
   const go = (d: BlockDef): BlockDef => {
     const hit = memo.get(d); if (hit) return hit;
-    const ents = d.ents.flatMap((e): Entity[] => { if (e.type === 'image' || (e.type === 'insert' && e.def.xref)) { lost++; return []; } if (e.type === 'viewport') return []; if (e.type !== 'insert') return [e]; const n = go(e.def); return [n === e.def ? e : { ...e, def: n }]; });
+    const ents = d.ents.flatMap((e): Entity[] => { if (e.type === 'image' || (e.type === 'insert' && e.def.xref)) { lost++; return []; } if (e.type === 'viewport') return []; e = reRef(e, i => (i > 0 ? undefined : i)); if (e.type !== 'insert') return [e]; const n = go(e.def); return [n === e.def ? e : { ...e, def: n }]; });
     const r = ents.length === d.ents.length && ents.every((e, i) => e === d.ents[i]) ? d : { ...d, ents }; memo.set(d, r); return r;
   };
   return { def: go(d), lost };
 }
 /** Cả bản vẽ (phần Model) thành một khối, gốc là điểm gốc của file. */
 export function wholeFile(from: Doc, file: string): LibItem {
-  let name = fileName(file); const ents = from.list(0).map((e, i) => { const { sp, ...r } = e; return { ...r, id: i + 1 } as Entity; }), raw = { name, base: from.base, ents };
+  let name = fileName(file); const es = from.list(0), ents = inBlock(es, es.map((e, i) => { const { sp, ...r } = e; return { ...r, id: i + 1 } as Entity; })), raw = { name, base: from.base, ents };
   for (let i = 1; uses(raw, name); i++) name = `${fileName(file)}_${i}`; // trong file đã có khối trùng tên file
   const { def, lost } = strip({ ...raw, name }); return { def, from, k: 1, lost };
 }
@@ -42,7 +44,7 @@ const sigs = new WeakMap<BlockDef, string>();
 /** Dấu nhận dạng nội dung khối: bỏ số thứ tự, làm tròn số lẻ, kiểu chữ và khối con chỉ xét tên. */
 function sig(d: BlockDef): string {
   let s = sigs.get(d); if (s) return s;
-  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || k === 'bond' || k === 'tie' || k === 'rep' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
+  s = JSON.stringify([d.base, d.ents], (k, v) => (k === 'id' || k === 'sp' || k === 'bond' || k === 'tie' || k === 'rep' || k === 'vals' || v === undefined || (k === 'st' && v && same(String((v as { name: string }).name), 'Standard')) ? undefined : k === 't' && typeof v === 'string' ? v.replace(/_ObjId #?-?\w+/g, '_ObjId') : typeof v === 'number' ? Math.round(v * 1e6) / 1e6 + 0 : (k === 'st' || k === 'ds' || k === 'def') && v && typeof v === 'object' ? String((v as { name: string }).name).toLowerCase() : k === 'layer' ? String(v).toLowerCase() : v));
   // Thứ tự khóa trong đối tượng tùy nơi tạo ra nó
   s = JSON.stringify(JSON.parse(s), (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
   sigs.set(d, s); return s;

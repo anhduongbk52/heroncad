@@ -31,8 +31,8 @@ import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentNam
 import { ARC_SIGN, arcSpan, dimCode, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { nearestAci } from './color';
-import { rawNow, refsIn } from './field';
-import { Cell, TAB, Tab, cellTexts, covers, dimTxt, fieldsOf, isTab, scaleTab, stdStyle, tabDef, wrap } from './table';
+import { isLocal, local, rawNow, refsIn } from './field';
+import { Cell, TAB, Tab, cellTexts, covers, dimTxt, fieldsOf, isTab, reRef, scaleTab, stdStyle, tabDef, wrap } from './table';
 import { type AssocOut, type Assoc, pinsOf, readAssoc, usedBy, writeAssoc } from './dxfassoc';
 import { type DimE } from './dimbond';
 import { CLASSES, Extras, TabOut, linkRefs, plainTab } from './dxftab';
@@ -337,15 +337,13 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (ctx.m) s = O.transform(s, ctx.m);
     if (!finite(s)) { note(skipped, r.type + tr(' (tọa độ hỏng)')); return; }
     if (ex.fields && s.type !== 'insert') {
-      if ((s.type === 'text' || s.type === 'dim') && s.fld && ctx.sink && /_ObjId #0+>/.test(s.fld.t)) s = { ...s, fld: { ...s.fld, t: s.fld.t.replace(/_ObjId #0+>/g, '_ObjId 0>') } }; // nguồn đã mất từ trước
-      if ((s.type === 'text' || s.type === 'dim') && s.fld && ctx.sink && s.fld.t.includes('_ObjId #')) { const { fld, ...t } = s; s = t as Shape; }
       if (ex.has(r) && !fieldsOf(s as Entity).length) noField();
     }
     const p = propsOf(r, ctx);
     const mine = !ctx.sink && !ctx.depth && inGrp.get(S(r, 5).trim().toUpperCase());
     const tie = s.type === 'hatch' && !ctx.depth && !ctx.m ? tied.get(r) : undefined, own = !ctx.depth && rims.size ? S(r, 5).trim().toUpperCase() : '', link = s.type === 'dim' && own && !ctx.m ? assoc.get(own) : undefined;
     const mark = ctx.sink && !ctx.depth ? stamps.get(ctx.sink) : undefined;
-    if (ctx.sink) { ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1, ...(mark && { tie: stampOf(r.c, mark) }) } as Entity); if (rims.has(own)) kin(ctx.sink).at.set(own, ctx.sink.length); if (tie) kin(ctx.sink).ties.push([ctx.sink.length, tie]); if (link) kin(ctx.sink).pins.push([ctx.sink.length, link, r]); } else { const id = doc.add(s, p); if (rims.has(own)) kin(null).at.set(own, id); if (tie) kin(null).ties.push([id, tie]); if (link) kin(null).pins.push([id, link, r]); if (mine) mine.push(id); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
+    if (ctx.sink) { if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) { let l = inside.get(ctx.sink); if (!l) inside.set(ctx.sink, (l = new Map())); l.set(h, local(ctx.sink.length + 1)); } } ctx.sink.push({ ...s, ...p, id: ctx.sink.length + 1, ...(mark && { tie: stampOf(r.c, mark) }) } as Entity); if (rims.has(own)) kin(ctx.sink).at.set(own, ctx.sink.length); if (tie) kin(ctx.sink).ties.push([ctx.sink.length, tie]); if (link) kin(ctx.sink).pins.push([ctx.sink.length, link, r]); } else { const id = doc.add(s, p); if (rims.has(own)) kin(null).at.set(own, id); if (tie) kin(null).ties.push([id, tie]); if (link) kin(null).pins.push([id, link, r]); if (mine) mine.push(id); if (!ctx.depth && ex.wanted.size) { const h = S(r, 5).trim().toUpperCase(); if (ex.wanted.has(h)) ids.set(h, id); } }
   };
   const layerAt = new Map<string, string>();
   const headOf = (r: Rec) => {
@@ -496,6 +494,8 @@ export function readDxf(text: string, soft = false): ImportResult {
   const brec = new Map<string, Rec>(), keep = objs.some(r => r.type === 'DICTIONARY' && r.c.some(p => p[0] === 3 && p[1].trim() === GRAPH)) ? new KeepIn(objs, secs.CLASSES ?? []) : null, stamps = new Map<Entity[], string>();
   if (keep) for (const r of secs.TABLES ?? []) if (r.type === 'BLOCK_RECORD') brec.set(up(S(r, 5)), r);
   /** Định nghĩa khối, dựng khi cần; null nếu thiếu, hoặc tự chứa chính nó. */
+  /** Trường trong khối trỏ tới hình cùng khối thì nối ngay; trỏ ra ngoài thì chờ đọc hết bản vẽ. */
+  const inside = new Map<Entity[], Map<string, number>>();
   const defOf = (raw: string): BlockDef | null => {
     const k = raw.trim().toUpperCase(), old = defs.get(k), b = blocks.get(k);
     if (old !== undefined) return old;
@@ -507,6 +507,7 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (dyn || of?.dyn) stamps.set(ents, b.rec);
     for (const x of ordered(b.recs)) conv(x, { m: null, depth: 0, sink: ents });
     bonded(ents, i => ents[i - 1], (i, e) => { ents[i - 1] = e; });
+    if (ex.fields) { const at = inside.get(ents); ents.forEach((e, i) => { ents[i] = linkRefs(e, h => (/^0+$/.test(h) ? 0 : at?.get(h))); }); }
     const d: BlockDef = { name: b.name, base: b.base, ents, ...(dyn && { dyn }), ...(of?.dyn && { of, ...(own && { net: own }) }) };
     defs.set(k, d);
     return d;
@@ -878,6 +879,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   if (header.$PSTYLEMODE?.trim() === '0') note(converted, tr('Kiểu in theo tên (STB) chưa hỗ trợ: bản in giữ màu của đối tượng'));
   if (header.$TILEMODE === '0') { const p = pages.find(p => blocks.get('*PAPER_SPACE')?.rec === p.rec) ?? pages[0]; if (p && !p.l.fresh) doc.go(p.l.id); }
   if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? (/^0+$/.test(h) ? 0 : -1)); if (n !== e) doc.replace(e.id, n); }
+  if (ex.fields) for (const b of doc.blocks) { const ents = b.ents.map(e => { const n = reRef(linkRefs(e, h => ids.get(h) ?? -1), i => (i === -1 ? undefined : i)); if (fieldsOf(n).length < fieldsOf(e).length) noField(); return n; }); if (ents.some((e, i) => e !== b.ents[i])) doc.redefine(b.name, ents); }
   bonded(null, i => doc.get(i), (i, e) => doc.replace(i, e));
   doc.mlStyles = [...mlRead.values()].filter(s => s.name.toUpperCase() !== 'STANDARD');
   if (grpRecs.length) doc.setGroups([...grpRecs.flatMap((r, i) => {
@@ -968,8 +970,12 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   for (const id of new Set(all.flatMap(fieldsOf).flatMap(x => refsIn(x.t)))) { const e = doc.get(id); if (e) fixed.set(e, H()); }
   for (const { def } of tabs.values()) for (const c of def.tab!.cells.flat()) if (c.blk) for (const e of doc.block(c.blk.def.name)?.ents ?? []) if (e.type === 'text' && e.tag && !fixed.has(e)) fixed.set(e, H());
   // Trong mỗi không gian hay khối có gạch liên kết, handle được cấp trước theo đúng thứ tự vẽ: bảng SORTENTSTABLE coi đối tượng không có trong bảng là xếp theo handle
+  /** Hình cùng khối theo số trong trường, của khối và của khối hình từng bảng trong đó; scope: của khối đang ghi. */
+  const scopes = new Map<object, Map<number, Entity>>(); let scope: Map<number, Entity> | undefined;
   const slots = new Map<object, string[]>(), nTied = (l: readonly Entity[]) => l.some(e => e.type === 'hatch' && e.bond), twice = new Set<object>();
   { const seen = new Set<object>(), lists = [ents, ...doc.layouts.map(l => doc.list(l.id)), ...blocks.map(b => b.ents)]; for (const l of lists) for (const e of l) if (seen.has(e)) twice.add(e); else seen.add(e);
+    // Trường trong khối trỏ tới hình cùng khối
+    for (const b of blocks) { let m: Map<number, Entity> | undefined; for (const e of b.ents) for (const i of fieldsOf(e).flatMap(x => refsIn(x.t))) if (isLocal(i)) { m ??= new Map(b.ents.map(e => [local(e.id), e])); const o = m.get(i); if (o && !twice.has(o) && !fixed.has(o)) fixed.set(o, H()); } if (m) for (const e of b.ents) { scopes.set(b, m); if (tabs.has(e)) scopes.set(tabs.get(e)!, m); } }
     for (const l of lists) if (nTied(l) && !(twice.size && l.some(e => twice.has(e)))) for (const e of l) { const n = e.type === 'viewport' ? 2 : e.type === 'leader' && e.old ? e.arms.reduce((k, a) => k + a.lines.length, 1) : 1, hs = Array.from({ length: n }, H); slots.set(e, hs); if (n === 1) fixed.set(e, hs[0]); } }
   const ties = new Map<object, Entity[][]>(), ofEdge = new Map<object, string[]>();
   { const tie = (l: readonly Entity[], get: (id: number) => Entity | undefined) => { for (const e of l) if (e.type === 'hatch' && e.bond) { const b = boundOf(e, get); if (!b || twice.has(e) || b.flat().some(x => twice.has(x))) continue; ties.set(e, b); const h = fixed.get(e) ?? H(); fixed.set(e, h); for (const x of new Set(b.flat())) { if (!fixed.has(x)) fixed.set(x, H()); const o = ofEdge.get(x); if (o) o.push(h); else ofEdge.set(x, [h]); } } };
@@ -1036,7 +1042,8 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
   const recOf = (d: BlockDef) => recs.get(d) ?? recs.get(doc.block(d.name)!), reps: { id: string; e: InsertS; dict: string }[] = [];
   let sheet = '';
   const styleH = (s?: TextStyle) => texts.get(s ?? std) ?? texts.get(std)!, styleN = (t: Styled) => nameOf((t.st ?? std).name);
-  const xt = new TabOut({ w, H, esc, f, styleN: st => styleN({ st }), recOf: d => recs.get(d) ?? recs.get(doc.block(d.name)!), refOf: id => { const e = doc.get(id); return e && fixed.get(e); }, attOf: (d, tag) => { const e = doc.block(d.name)?.ents.find(e => e.type === 'text' && e.tag === tag); return e && fixed.get(e); }, env: doc.env() });
+  const byRef = (id: number) => (isLocal(id) ? scope?.get(id) : doc.get(id));
+  const xt = new TabOut({ w, H, esc, f, styleN: st => styleN({ st }), recOf: d => recs.get(d) ?? recs.get(doc.block(d.name)!), refOf: id => { const e = byRef(id); return e && fixed.get(e); }, attOf: (d, tag) => { const e = doc.block(d.name)?.ents.find(e => e.type === 'text' && e.tag === tag); return e && fixed.get(e); }, env: { ...doc.env(), get: byRef } });
 
   const layTab = H(), layXd = doc.states.length ? H() : '';
   const table = (name: string, rows: ((owner: string) => void)[], extra?: () => void) => {
@@ -1327,8 +1334,9 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
       put(g.text, tint(2), rec); g.more.forEach(t => put(t, tint(2), rec));
     });
   }
-  for (const { name, rec, def } of tabs.values()) block(name, rec, () => def.ents.forEach(e => put(e, e, rec)), def.base);
-  for (const [b, rec] of recs) block(b.name, rec, () => { if (!b.xref) spill(b.ents, rec, e => { const n = out.length; put(e, e, rec); const h = e.tie?.i !== undefined && (b.dyn || b.of) && fixed.get(e); if (h && !out.some((c, i) => i > n && !((i - n) & 1) && c === '0')) w(1001, ETAG, 1070, 1, 1071, e.tie!.i!, 1005, h, ...(e.tie!.arr ? [1001, ATAG, 1070, 1] : [])); }); }, b.base, !b.xref && b.ents.some(e => e.type === 'text' && e.tag), b.xref);
+  for (const v of tabs.values()) { scope = scopes.get(v); block(v.name, v.rec, () => v.def.ents.forEach(e => put(e, e, v.rec)), v.def.base); }
+  for (const [b, rec] of recs) { scope = scopes.get(b); block(b.name, rec, () => { if (!b.xref) spill(b.ents, rec, e => { const n = out.length; put(e, e, rec); const h = e.tie?.i !== undefined && (b.dyn || b.of) && fixed.get(e); if (h && !out.some((c, i) => i > n && !((i - n) & 1) && c === '0')) w(1001, ETAG, 1070, 1, 1071, e.tie!.i!, 1005, h, ...(e.tie!.arr ? [1001, ATAG, 1070, 1] : [])); }); }, b.base, !b.xref && b.ents.some(e => e.type === 'text' && e.tag), b.xref); }
+  scope = undefined;
   for (const { name, rec, r, k } of tipDefs) block(name, rec, () => { if (k) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }, t = TICK(k); t.deco.forEach(([a, b]) => put(line(a, b), p, rec)); t.tris.forEach(v => { w(0, 'SOLID'); common(p, rec); w(100, 'AcDbTrace'); xy(10, v[0]); xy(11, v[1]); xy(12, v[2]); xy(13, v[2]); }); return; } if (r) { const p: Props = { layer: '0', color: 0, ltype: 'BYBLOCK', lw: -2 }; put({ type: 'poly', closed: true, v: [-r / 2, r / 2].map(x => ({ x, y: 0, b: 1, w0: r, w1: r })) }, p, rec); if (r === 0.5) put(line(pt(-0.5, 0), pt(-1, 0)), p, rec); } });
   w(0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
   spill(ents, MS, e => put(e, e, MS)); ko.put({ h: '', x: '', roots: [], raws: hold.ents }, hold.map);

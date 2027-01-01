@@ -9,7 +9,7 @@ import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
 import { fitArcs, lengthenPoly } from './corners';
 import { scaleText } from './scale';
-import { askDir, askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip, askDist, lenOr, nested } from './ask';
+import { applied, askDir, askFree, askText, G, R, askNum, askOpt, askPt, circle, deg, isPt, moved, num, select, strip, askDist, lenOr, nested } from './ask';
 import { mkHatch, restyle } from './hatch';
 import { buildRegions, regionAt } from './region';
 import { edges } from './entities';
@@ -444,7 +444,7 @@ function* cAlign(h: Runner): Cmd {
       m = to(d2); if (cross(sub(s2, s1), sub(s3, s1)) * cross(sub(d2, d1), sub(d3, d1)) < 0) m = O.compose(O.mirroring(d1, d2), m); // điểm thứ ba sang phía bên kia: hình lật qua trục
     } else m = to(d2, (yield* askOpt(tr('Co giãn cho khớp hai điểm?'), { Y: tr('Có'), N: tr('Không') }, 'N')) === 'Y' ? dist(d1, d2) / dist(s1, s2) : 1);
   }
-  es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
+  es.forEach(e => h.doc.replace(e.id, applied(e, m)));
 }
 const MATCH: Record<string, string> = { L: 'Layer', C: tr('Màu'), T: tr('Kiểu nét'), W: tr('Bề dày nét'), X: tr('Chữ'), D: tr('Kích thước'), H: tr('Gạch mặt cắt'), P: tr('Bề rộng đa tuyến') };
 /** Phần thuộc tính MATCHPROP được chép, giữ trong suốt phiên làm việc. */

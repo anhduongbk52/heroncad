@@ -16,8 +16,8 @@ import type { NamedUcs, NamedView } from './views';
 import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
 import { inBox, pt } from './geom';
-import { TabStyle, stdStyle } from './table';
-import { FldEnv, HOST } from './field';
+import { TabStyle, reRef, stdStyle } from './table';
+import { FldEnv, HOST, isLocal, local } from './field';
 import type { MlStyle } from './mline';
 import { follow, rebond } from './bond';
 import { Pin, attach, followDim, pinIds, rebondDims } from './dimbond';
@@ -250,6 +250,8 @@ export class Doc {
   joinGroups(id: number, more: number[]) { if (more.length && this.groupsOf(id).length) this.setGroups(this.st.groups.map(g => (g.ids.includes(id) ? { ...g, ids: [...g.ids, ...more] } : g))); }
   private renumber(m: Map<number, number>) {
     for (const id of [...this.bonds()]) { const e = this.ents.get(id); if (e?.type === 'dim' && e.bond?.some(p => pinIds(p).some(i => m.has(i)))) this.put(id, { ...e, bond: e.bond.map(p => ({ ...p, id: m.get(p.id) ?? p.id, ...(p.id2 !== undefined && { id2: m.get(p.id2) ?? p.id2 }), ...(p.vp !== undefined && { vp: m.get(p.vp) ?? p.vp }) })) }); else if (e?.type === 'hatch' && e.bond?.ids.some(l => l.some(i => m.has(i)))) this.put(id, { ...e, bond: { ...e.bond, ids: e.bond.ids.map(l => l.map(i => m.get(i) ?? i)) } }); }
+    for (const e of this.every()) { const n = reRef(e, i => m.get(i) ?? i); if (n !== e) this.put(e.id, n); }
+    for (const b of this.blocks) { const ents = b.ents.map(e => reRef(e, i => (i > 0 ? m.get(i) ?? i : i))); if (ents.some((e, i) => e !== b.ents[i])) this.redefine(b.name, ents); }
     if (this.hidden.size) this.hidden = new Set([...this.hidden].map(i => m.get(i) ?? i));
     if (this.st.groups.some(g => g.ids.some(i => m.has(i)))) this.setState({ groups: this.st.groups.map(g => ({ ...g, ids: g.ids.map(i => m.get(i) ?? i) })) });
   }
@@ -351,6 +353,14 @@ export class Doc {
     const was = to.map(i => this.ents.get(i)!), es = [...was]; this.loosened += rebond(from, es); rebondDims(from, es, i => this.ents.get(i), new Map(from.map((e, i) => [e.id, to[i]])));
     this.run(() => es.forEach((e, i) => { if (e !== was[i]) this.put(e.id, e); }));
   }
+  /** Hình vừa lấy ra khỏi khối: trường trỏ tới hình cùng khối nối lại theo id mới, không còn thì thành chữ thường. from: id của từng hình trong khối; id lặp lại là bản thứ hai, thứ ba... của mảng. */
+  unlocal(from: readonly (number | undefined)[], to: readonly number[]) {
+    if (!to.some(i => { const e = this.ents.get(i); return e && reRef(e, r => (isLocal(r) ? undefined : r)) !== e; })) return;
+    const nth = new Map<number, number>(), at: Map<number, number>[] = [], lap = from.map((o, i) => { if (o === undefined) return 0; const k = nth.get(o) ?? 0; nth.set(o, k + 1); (at[k] ??= new Map()).set(local(o), to[i]); return k; });
+    this.run(() => to.forEach((i, j) => { const e = this.ents.get(i), n = e && reRef(e, r => (isLocal(r) ? at[lap[j]]?.get(r) : r)); if (n && n !== e) this.put(i, n); }));
+  }
+  /** Chừa các id nhỏ hơn n cho bản vẽ khác. */
+  startAt(n: number) { this.nextId = Math.max(this.nextId, n); this.lowId = n; }
   begin() { this.tx ??= { log: [], ents: new Map(), state: [this.st, this.st], rev: ++this.revs }; }
   commit() {
     const t = this.tx;

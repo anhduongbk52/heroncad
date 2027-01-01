@@ -4,7 +4,7 @@ import type { Color, Entity, InsertS, Shape } from '../core/entities';
 import { colName, fldOf, pieces, refText, seenOf } from '../core/field';
 import { Easy, renewed } from '../core/easy';
 import { framesIn } from '../core/frame';
-import { Al9, Cell, Edge, Resized, RowStyle, Side, Tab, TabStyle, blank, calcTab, circleIn, covers, easyOf, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, seenEnv, stdStyle, stylesIn, tabNames, tabOf, tsv, typed, unmerge, whole } from '../core/table';
+import { Al9, Cell, Edge, Resized, RowStyle, Side, Tab, TabStyle, blank, calcTab, circleIn, covers, easyOf, fromData, isTab, kindOf, lookOf, merge, resize, restyleTabs, seenEnv, shiftedEnv, stdStyle, stylesIn, tabNames, tabOf, tsv, typed, unmerge, whole } from '../core/table';
 import type { Runner } from '../core/runner';
 import { cssColor } from '../core/color';
 import { colorButton } from './panels';
@@ -33,11 +33,11 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   const names = tabNames(doc, edit), notes = el('div', { className: 'tab-notes' }), env = doc.env(), grid = el('table'), msg = el('p', { className: 'hint' }), asks = el('div', { className: 'table-ask', hidden: true }), tools = el('div', { className: 'table-tools' }), tools2 = el('div', { className: 'table-tools' }), name = el('output', { className: 'num' });
   const box = (i: number, j: number) => grid.querySelector<HTMLTextAreaElement>(`[data-at="${i},${j}"]`);
   const range = () => whole(t, at, to), each = (f: (c: Cell, i: number, j: number) => Cell): Tab => { const [a, b] = range(), cov = covers(t); return { ...t, cells: t.cells.map((r, i) => r.map((c, j) => (i < a[0] || i > b[0] || j < a[1] || j > b[1] || cov.has(`${i},${j}`) ? c : f(c, i, j)))) }; };
-  const keep = () => { undo.push({ t, ops }); if (undo.length > 100) undo.shift(); }, calc = (n: Tab) => calcTab(n, env, false, edit);
+  const keep = () => { undo.push({ t, ops }); if (undo.length > 100) undo.shift(); }, now = () => shiftedEnv(env, edit, ops), calc = (n: Tab) => calcTab(n, now(), false, edit);
   const say = (s: string, bad = false) => { msg.textContent = s; msg.classList.toggle('warn', bad); };
   /** Báo công thức trỏ vòng tròn, kể cả qua bảng khác. */
   let round = false;
-  const loops = () => { const r = t.cells.some(l => l.some(c => c.fld)) ? circleIn(t, env, edit) : null; if (r) say(tr`Công thức trỏ vòng tròn: ${r.join(' → ')}.` + (r.some(x => x.endsWith('*')) ? tr(' Dấu * là ô của bảng khác.') : ''), true); else if (round) say(''); round = !!r; };
+  const loops = () => { const r = t.cells.some(l => l.some(c => c.fld)) ? circleIn(t, now(), edit) : null; if (r) say(tr`Công thức trỏ vòng tròn: ${r.join(' → ')}.` + (r.some(x => x.endsWith('*')) ? tr(' Dấu * là ô của bảng khác.') : ''), true); else if (round) say(''); round = !!r; };
   const set = (n: Tab, move?: At) => { if (n === t) return; keep(); ops = next; t = calc(n); loops(); at = to = clampAt(move ?? at); draw(); };
   const clampAt = ([i, j]: At): At => { const p: At = [Math.max(0, Math.min(t.rows.length - 1, i)), Math.max(0, Math.min(t.cols.length - 1, j))]; return covers(t).get(p.join()) ?? p; };
   const focus = (p: At) => { at = to = clampAt(p); box(...at)?.focus(); mark(); };
@@ -139,7 +139,7 @@ export function tableDialog(h: Runner, run: (t: Tab, edit?: number, ops?: readon
   /** Dãy ô dữ liệu liền phía trên ô p. */
   function runAbove(p: At): [At, At] | null { let i = p[0] - 1; while (i >= 0 && kindOf(t, i) === 'data') i--; return i + 1 >= p[0] ? null : [[i + 1, p[1]], [p[0] - 1, p[1]]]; }
   const formulaBy = (v: string) => { if (v === 'cell') begin(''); else if (v === 'obj') addField('object'); else if (v === 'eq') { focus(at); const b = box(...at); if (b && !/^\s*=/.test(b.value)) { b.value = '='; touched(b); } if (b) { b.setSelectionRange(b.value.length, b.value.length); say(tr('Gõ công thức; bấm một ô để chèn địa chỉ của nó, kéo để chèn cả vùng.')); } } else quick(v); };
-  const addField = (cat?: 'object') => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: seenEnv(env)(t), host: d, cell: true, cat, own: edit, bad: stale }, (f, v) => { const { num, mt, blk, ...o } = c; const r = renewed(fldOf(c), f, v); set(setCellFull(p[0], p[1], { ...o, s: v, fld: r.fld, ...(mt && mt.v === c.s && r.raw !== undefined && { mt: { t: r.raw, v } }) }), p); }); };
+  const addField = (cat?: 'object') => { const c = t.cells[at[0]][at[1]], p = at; fieldDialog(h, { t: fldOf(c)?.t, env: seenEnv(now())(t), host: d, cell: true, cat, own: edit, bad: stale }, (f, v) => { const { num, mt, blk, ...o } = c; const r = renewed(fldOf(c), f, v); set(setCellFull(p[0], p[1], { ...o, s: v, fld: r.fld, ...(mt && mt.v === c.s && r.raw !== undefined && { mt: { t: r.raw, v } }) }), p); }); };
   function format() {
     const L = lookOf(t, at[0], at[1]), c = t.cells[at[0]][at[1]];
     const hi = el('input', { value: n4(L.h), className: 'num', title: tr('Chiều cao chữ'), ariaLabel: tr('Chiều cao chữ'), onchange: () => { const v = read(hi.value); if (v > 0) set(each(c => ({ ...c, h: v }))); else hi.value = n4(L.h); } });

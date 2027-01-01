@@ -14,8 +14,8 @@ import { G, askOpt, askPt, isPt, select } from './ask';
 import { boundOf } from './hatch';
 import { rebond } from './bond';
 import { rebondDims } from './dimbond';
-import { mapFld } from './table';
-import { refsIn } from './field';
+import { localize, reRef } from './table';
+import { isLocal, local } from './field';
 
 type Ins = Entity & InsertS;
 /** Lý do một khối không sửa tại chỗ được, hoặc null. */
@@ -52,6 +52,8 @@ export class RefEdit {
   readonly doc: Doc;
   readonly m: Mat;
   private inv: Mat;
+  /** Id đầu tiên của bản vẽ tạm. */
+  private base: number;
   /** Hình đã đặt vào chỗ và bản gốc của nó trong khối. */
   private src = new Map<object | number, { placed: Entity; orig: Entity }>();
   private under: Doc; private seen: Work | undefined;
@@ -62,7 +64,7 @@ export class RefEdit {
     this.m = chain.slice(1).reduce((m, c) => O.compose(m, insertMat(c)), insertMat(chain[0]));
     const inv = O.invert(this.m); if (!inv || !similar(this.m)) throw new O.OpError(uneven(name)); this.inv = inv;
     // Id trong bản vẽ tạm lớn hơn mọi id của bản vẽ chính, để hai bên không lẫn nhau
-    const from = main.top + 1000000, ids = new Map(this.def.ents.map((e, i) => [e.id, from + i])), es = this.def.ents.map((e, i) => ({ ...O.transform(e as Shape, this.m), id: from + i }) as Entity);
+    const from = main.top + 1000000, ids = new Map(this.def.ents.map((e, i) => [e.id, from + i])), es = this.def.ents.map((e, i) => reRef({ ...O.transform(e as Shape, this.m), id: from + i } as Entity, r => (isLocal(r) ? ids.get(local(r)) ?? r : r))); this.base = from;
     bond(this.def.ents, es, ids); es.forEach((e, i) => { const s = { placed: e, orig: this.def.ents[i] }; this.src.set(core(e), s); this.src.set(e.id, s); });
     this.doc = main.stage(es, from, main.blocks.filter(b => !same(b.name, name) && !uses(b, name)));
     this.under = main.fork(); this.under.hidden = main.hidden; if (main.vp) this.under.go(0);
@@ -85,7 +87,8 @@ export class RefEdit {
     if (!es.length) return [];
     const w = t.work ?? { out: [], put: [] }, set = new Set(es.map(e => e.id)), to = es.map((e, i) => ({ ...bare(e), id: t.top + i }) as Entity);
     bond(es, to, new Map(es.map((e, i) => [e.id, to[i].id])));
-    t.run(() => { t.revive(to); t.setWork({ out: [...w.out, ...[...set].filter(i => this.main.get(i) && !w.out.includes(i))], put: w.put.filter(e => !set.has(e.id)) }); });
+    const now = new Map(es.map((e, i) => [e.id, to[i].id])), here = (r: number) => now.get(r) ?? r; to.forEach((e, i) => { to[i] = reRef(e, here); });
+    t.run(() => { for (const e of t.list()) { const n = reRef(e, here); if (n !== e) t.replace(e.id, n); } t.revive(to); t.setWork({ out: [...w.out, ...[...set].filter(i => this.main.get(i) && !w.out.includes(i))], put: w.put.filter(e => !set.has(e.id)) }); });
     return to.map(e => e.id);
   }
   /** Trả các đối tượng của khối ra bản vẽ (REFSET, bớt). */
@@ -93,26 +96,26 @@ export class RefEdit {
     const t = this.doc, es = [...ids].map(i => t.get(i)).filter((e): e is Entity => !!e); if (!es.length) return 0;
     const w = t.work ?? { out: [], put: [] }; let n = Math.max(this.main.top, ...w.put.map(e => e.id + 1));
     const to = es.map(e => ({ ...e, id: n++, ...(this.main.space && { sp: this.main.space }) }) as Entity); rebond(es, to); rebondDims(es, to);
-    t.run(() => { t.setWork({ out: w.out, put: [...w.put, ...to] }); t.remove(es.map(e => e.id)); });
+    const now = new Map(es.map((e, i) => [e.id, to[i].id])); to.forEach((e, i) => { to[i] = reRef(e, r => now.get(r) ?? (r >= this.base ? undefined : r)); });
+    t.run(() => { for (const e of t.list()) { const n = reRef(e, r => now.get(r) ?? r); if (n !== e) t.replace(e.id, n); } t.setWork({ out: w.out, put: [...w.put, ...to] }); t.remove(es.map(e => e.id)); });
     return es.length;
   }
   /** Đối tượng đã sửa trở về tọa độ trong khối; phần nào không đổi thì lấy lại đúng bản gốc. */
   private home(e: Entity, id: () => number, used: Set<number>): Entity {
     const s = this.src.get(core(e)), a = e as unknown as Record<string, unknown>, b = s?.placed as unknown as Record<string, unknown>, flip = this.m.a * this.m.d - this.m.b * this.m.c < 0;
     const own = s && !used.has(s.orig.id) ? s.orig.id : id(); used.add(own);
-    const fix = (x: Entity): Entity => mapFld(x as Shape, f => (refsIn(f.t).some(i => this.doc.get(i) || this.doc.work?.out.includes(i)) ? undefined : f)) as Entity; // trường trỏ tới hình trong khối thì thành chữ thường
     if (s) {
       const diff = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k => k !== 'id' && k !== 'bond' && a[k] !== b[k]);
       if (e.type === 'hatch' && !e.bond && s.orig.type === 'hatch' && s.orig.bond) { const { bond, ...r } = s.orig; return { ...r, ...Object.fromEntries(diff.map(k => [k, a[k]])), id: own } as Entity; } // đã mất đường bao
       if (!diff.length) return s.orig.id === own ? s.orig : ({ ...s.orig, id: own } as Entity);
-      if (diff.every(k => LOOK.includes(k) || (!flip && e.type === 'text' && WORDS.includes(k)))) { const n = { ...s.orig, id: own } as unknown as Record<string, unknown>; for (const k of diff) if (a[k] === undefined) delete n[k]; else n[k] = a[k]; return fix(n as unknown as Entity); }
+      if (diff.every(k => LOOK.includes(k) || (!flip && e.type === 'text' && WORDS.includes(k)))) { const n = { ...s.orig, id: own } as unknown as Record<string, unknown>; for (const k of diff) if (a[k] === undefined) delete n[k]; else n[k] = a[k]; return n as unknown as Entity; }
     }
-    if (e.type === 'image' && e.def.ole) return fix({ ...this.oleHome(e, (s ?? this.src.get(e.id) ?? [...this.src.values()].find(x => x.orig.type === 'image' && x.orig.def === e.def))), id: own } as Entity);
+    if (e.type === 'image' && e.def.ole) return { ...this.oleHome(e, (s ?? this.src.get(e.id) ?? [...this.src.values()].find(x => x.orig.type === 'image' && x.orig.def === e.def))), id: own } as Entity;
     let r = { ...O.transform(e as Shape, this.inv), id: own } as Entity; if ('bond' in r) delete r.bond;
     // Chữ trong khối lật gương được vẽ cho đọc xuôi, nên góc ghi lại phải tính từ góc gốc chứ không từ góc đang thấy
     const was = s ?? this.src.get(e.id), o = was?.orig, p = was?.placed;
     if (flip && r.type === 'text' && e.type === 'text' && o?.type === 'text' && p?.type === 'text' && (s || p.s === e.s)) { const want = o.rot - (e.rot - p.rot); if (Math.cos(r.rot - want) < 0) r = O.transform(r as TextS, O.rotation(middle(r), Math.PI)) as Entity; }
-    return fix(r);
+    return r;
   }
   /** Khung OLE luôn nằm ngang nên áp phép ngược sẽ phình ra: chỉ lấy phần đã dời và tỷ lệ rộng, cao đã đổi so với lúc mở. Bản chép theo hình gốc cùng nội dung; hình mới đưa vào giữ cỡ đang thấy. */
   private oleHome(e: Entity & ImageS, s?: { placed: Entity; orig: Entity }): Entity {
@@ -131,6 +134,7 @@ export class RefEdit {
     if (uses({ ...cur, ents: list }, cur.name)) return tr('Khối không thể chứa chính nó.');
     let next = Math.max(0, ...this.def.ents.map(e => e.id)) + 1; const used = new Set<number>(), ents = list.map(e => this.home(e, () => next++, used));
     bond(list, ents, new Map(list.map((e, i) => [e.id, ents[i].id])), i => { const e = ents[i]; return e.type === 'hatch' && e.bond?.loops === e.loops; }, i => t.get(i));
+    localize(list, ents); ents.forEach((e, i) => { ents[i] = reRef(e, r => (r >= this.base ? undefined : r)); });
     const held = tiedDown(cur, ents); if (held && !spare) return held;
     const w = t.work, put = new Set(w?.put.map(e => e.id)), n = (d.commit(), d.depth);
     try {
@@ -141,6 +145,8 @@ export class RefEdit {
         d.remove(w?.out.filter(i => !put.has(i)) ?? []);
         const to = (w?.put ?? []).map(e => { if (d.get(e.id)) { d.swapIn(e.id, e); return e.id; } const { id: _, layer, color, ltype, lw, lts, tra, inv, ...g } = bare(e); return d.add(g as Shape, { layer, color, ltype, lw, lts, tra, inv }); });
         d.retie(w?.put ?? [], to);
+        const at = new Map((w?.put ?? []).map((e, i) => [e.id, to[i]])), out = (r: number) => at.get(r) ?? r; // hình đã bớt ra có thể nhận id khác lúc ghi
+        for (const i of to) { const e = d.get(i)!, n = reRef(e, out); if (n !== e) d.replace(i, n); } ents.forEach((e, i) => { ents[i] = reRef(e, r => (r > 0 ? out(r) : r)); });
         if (held) d.defineBlock({ name: freeName(d, cur.name), base: cur.base, ents: ents.map(({ tie, ...e }) => e as Entity) }); // bản tự lưu: khối gốc giữ nguyên, phần đang sửa thành khối thường
         else if (ents.length !== cur.ents.length || ents.some((e, i) => e !== cur.ents[i])) d.defineBlock({ ...cur, ents });
       });

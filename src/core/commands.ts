@@ -4,7 +4,7 @@ import { turned } from './tiles';
 import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
 import { offsets } from './offset';
-import { G, askDir, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back } from './ask';
+import { G, askDir, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back, applied } from './ask';
 import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
@@ -42,7 +42,7 @@ import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
 import { dimGeo } from './dimgeo';
 import { evalTpl, fldOf, type Fld } from './field';
 import { Easy } from './easy';
-import { dimTxt, fieldCmd, seenEnv, tabNames } from './table';
+import { dimTxt, fieldCmd, seenEnv, tabNames, unflip } from './table';
 import type { Ans, Cmd, Command, Draft, Req, Runner } from './runner';
 
 /** Đầu cuối của nét vẽ gần nhất và hướng đi ra, để vẽ nối tiếp. */
@@ -528,7 +528,7 @@ function* cMirror(h: Runner): Cmd {
   const b = yield* askPt(tr('Điểm thứ hai'), { base: a, preview: q => (same(a, q) ? [] : [line(a, q), ...moved(es, O.mirroring(a, q))]) });
   if (!isPt(b) || same(a, b)) return;
   const del = yield* askOpt(tr('Xóa đối tượng gốc?'), { Y: tr('Có'), N: tr('Không') }, 'N');
-  if (del !== 'Y') clone(h, es, O.mirroring(a, b)); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.mirroring(a, b))));
+  if (del !== 'Y') clone(h, es, O.mirroring(a, b)); else es.forEach(e => h.doc.replace(e.id, applied(e, O.mirroring(a, b))));
 }
 
 function* cOffset(h: Runner): Cmd {
@@ -714,7 +714,7 @@ function* cExplode(h: Runner): Cmd {
   if (h.scripted && !h.sel.size) yield { kind: 'select', msg: tr('Chọn đối tượng, Enter để tiếp tục'), live: true }; // file lệnh: nhận một lần chọn rồi làm ngay
   const es = yield* select(h);
   let n = 0;
-  for (const e of es) { const src: (Entity | undefined)[] = [], ps = e.type === 'insert' && e.arr ? flatArray(e) : O.explode(e, src); if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; back(h, src, ps.map(p => h.doc.add(p, strip(own ? (p as Entity) : e)))); n++; } }
+  for (const e of es) { const src: (Entity | undefined)[] = [], all: typeof src = [], ps = e.type === 'insert' && e.arr ? flatArray(e, all) : O.explode(e, src), of = all.length ? all : src; if (ps) { h.doc.remove(e.id); const own = e.type === 'insert' && !e.def.tab && !e.def.tol; back(h, src, ps.map((p, i) => h.doc.add(of[i] ? unflip(p, of[i] as Shape) : p, strip(own ? (p as Entity) : e))), of); n++; } }
   h.sel.clear();
   if (es.some(e => e.type === 'insert' && e.def.xref)) h.log(tr('Bản vẽ tham chiếu không phân rã được. Nhập hẳn nó vào bản vẽ trước bằng lệnh XREF.'), true); else if (es.length) h.log(n ? tr`Đã phân rã ${n} đối tượng.` : tr('Không có đối tượng nào phân rã được.'), !n);
 }

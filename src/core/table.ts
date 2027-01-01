@@ -1,11 +1,11 @@
 /** Bảng (TABLE): một lần chèn mang sẵn nội dung bảng, hình trong khối được sinh từ đó. Kiểu, ô, biên và công thức theo mô hình của AutoCAD. */
 import { tr } from './lang';
-import { Pt, pt } from './geom';
+import { Pt, norm, pt } from './geom';
 import { Color, DimS, Entity, InsertS, LINE_GAP, Shape, TextS, bbox, metrics, line, poly, styled } from './entities';
 import { TextStyle } from './style';
 import { layout, most, runsOf } from './mtext';
 import { BlockDef, insertMat, makeAtts } from './blocks';
-import { Fld, FldEnv, BAD, CellVal, Res, fmtOf, refText, evalTpl, exactOf, fldOf, mapRefs, hasCode, num, rawFld, refsIn, shiftRefs, toFormula } from './field';
+import { Fld, FldEnv, BAD, CellVal, Res, fmtOf, refText, evalTpl, exactOf, fldOf, mapRefs, hasCode, num, isLocal, local, rawFld, refsIn, shiftRefs, toFormula } from './field';
 import { mkHatch } from './hatch';
 import { apply, invert } from './ops';
 import { G, askPt, isPt, askDist } from './ask';
@@ -186,7 +186,8 @@ const spoils = (v: string, old: string) => v.includes(BAD) && !old.includes(BAD)
 const later = (f: Fld, auto: boolean) => auto && /\\AcVar\s+Date\b/i.test(f.t);
 /** Bộ tính dùng chung cho nhiều bảng: ô trỏ sang bảng khác được tính theo giá trị mới của bảng đó, vòng tròn thì dừng. */
 function calculator(env: FldEnv, auto: boolean) {
-  const done = new Map<Cell, { c: Cell; n?: Res }>(), busy: Cell[] = [], loop = new Set<Cell>(), rings: Cell[][] = [], cov = new Map<Tab, ReturnType<typeof covers>>(), tabs = new Map<number, Tab | undefined>();
+  // Bảng chép ra dùng chung ô với bảng gốc, nên kết quả phải nhớ theo từng bảng
+  const done = new Map<Tab, Map<Cell, { c: Cell; n?: Res }>>(), busy: { t: Tab; c: Cell }[] = [], loop = new Map<Tab, Set<Cell>>(), rings: { t: Tab; c: Cell }[][] = [], cov = new Map<Tab, ReturnType<typeof covers>>(), tabs = new Map<number, Tab | undefined>();
   const at = (t: Tab, i: number, j: number): CellVal | null => {
     const x = t.cells[i]?.[j]; if (!x) return null;
     let k = cov.get(t); if (!k) cov.set(t, (k = covers(t)));
@@ -196,19 +197,20 @@ function calculator(env: FldEnv, auto: boolean) {
     return c.num && c.num.v === c.s ? { n: c.num.n, int: c.num.int, s: c.s } : { n: num(c.s), int: /^\s*[-+]?\d+\s*$/.test(c.s), s: c.s };
   };
   const tab = (id: number) => { if (!tabs.has(id)) { const e = env.get(id); tabs.set(id, e?.type === 'insert' ? e.def.tab : undefined); } return tabs.get(id); };
-  const other = (id: number, i: number, j: number) => { const o = tab(id); return o && at(o, i, j); };
+  const other = (id: number, i: number, j: number) => { const o = tab(id); return o ? at(o, i, j) : id > 0 && !env.get(id) ? null : undefined; }; // bảng nguồn đã xóa: công thức sai, như AutoCAD
   const go = (t: Tab, c: Cell): { c: Cell; n?: Res } => {
-    const f = fldOf(c), old = done.get(c);
+    let mine = done.get(t); if (!mine) done.set(t, (mine = new Map()));
+    const f = fldOf(c), old = mine.get(c);
     if (old || !f || later(f, auto)) return old ?? { c };
-    const k = busy.indexOf(c); if (k >= 0) { rings.push(busy.slice(k)); busy.slice(k).forEach(x => loop.add(x)); return { c: { ...c, s: BAD } }; } // mọi ô trên vòng đều sai, không ô nào được tính theo chữ cũ của ô kia
-    busy.push(c);
-    const E: FldEnv = { ...env, other, cell: (i, j) => at(t, i, j) }, got = evalTpl(f.t, E), v = got !== null && loop.has(c) ? BAD : got, keep = v === null || (auto && spoils(v, c.s));
+    const k = busy.findIndex(b => b.c === c && b.t === t); if (k >= 0) { rings.push(busy.slice(k)); busy.slice(k).forEach(x => { const l = loop.get(x.t); if (l) l.add(x.c); else loop.set(x.t, new Set([x.c])); }); return { c: { ...c, s: BAD } }; } // mọi ô trên vòng đều sai, không ô nào được tính theo chữ cũ của ô kia
+    busy.push({ t, c });
+    const E: FldEnv = { ...env, other, cell: (i, j) => at(t, i, j) }, got = evalTpl(f.t, E), v = got !== null && loop.get(t)?.has(c) ? BAD : got, keep = v === null || (auto && spoils(v, c.s));
     const n = keep || v === BAD ? null : exactOf(f.t, E);
     busy.pop();
     // Ô có định dạng riêng: dựng lại chữ MTEXT quanh giá trị mới
     const next = (): Cell => { const { mt, ...o } = c, raw = mt?.v === c.s ? rawFld(f, E, c.s) : null; return { ...o, s: v!, fld: { ...f, v: v! }, ...(raw !== null && { mt: { t: raw, v: v! } }) }; };
     const r = { c: keep || v === c.s ? c : next(), ...(n !== null && { n }) };
-    done.set(c, r); return r;
+    mine.set(c, r); return r;
   };
   /** mine: t là nội dung mới của bảng id, chưa ghi vào bản vẽ. */
   const run = (t: Tab, id?: number, mine = false): Tab => {
@@ -235,15 +237,21 @@ export const calcTab = (t: Tab, env: FldEnv, auto = false, id?: number): Tab => 
 /** Các ô tạo thành vòng tròn, theo thứ tự trỏ tới nhau; ô của bảng khác có dấu * ở sau. null: không có vòng nào. */
 export function circleIn(t: Tab, env: FldEnv, id?: number): string[] | null {
   const k = calculator(env, false); k.run(t, id, true); if (!k.rings.length) return null;
-  const name = (c: Cell) => { for (const o of new Set([t, ...k.tabs.values()])) if (o) for (let i = 0; i < o.cells.length; i++) { const j = o.cells[i].indexOf(c); if (j >= 0) return refText([i, j]) + (o === t ? '' : '*'); } return '?'; };
-  const r = k.rings.find(r => r.some(c => t.cells.some(l => l.includes(c)))) ?? k.rings[0]; return [...r, r[0]].map(name);
+  const name = (x: { t: Tab; c: Cell }) => { for (let i = 0; i < x.t.cells.length; i++) { const j = x.t.cells[i].indexOf(x.c); if (j >= 0) return refText([i, j]) + (x.t === t ? '' : '*'); } return '?'; };
+  const r = k.rings.find(r => r.some(x => x.t === t)) ?? k.rings[0]; return [...r, r[0]].map(name);
 }
 /** Một lần thêm (n > 0) hoặc xóa hàng, cột của bảng. */
 export interface Resized { row: boolean; at: number; n: number }
+const shifted = <T extends Shape>(e: T, id: number, ops: readonly Resized[]): T => mapFld(e, f => { if (!refsIn(f.t).includes(id)) return f; const t = ops.reduce((t, o) => shiftRefs(t, o.row, o.at, o.n, id), f.t); return t === f.t ? f : { ...f, t }; });
+/** Như env, nhưng các bảng khác đã dời địa chỉ trỏ tới bảng id theo ops: nội dung mới của bảng id chỉ khớp với địa chỉ đã dời. */
+export function shiftedEnv(env: FldEnv, id: number | undefined, ops: readonly Resized[]): FldEnv {
+  if (id === undefined || !ops.length) return env; const memo = new Map<number, Entity | undefined>();
+  return { ...env, get: i => { if (i === id) return env.get(i); if (!memo.has(i)) { const e = env.get(i); memo.set(i, e && shifted(e, id, ops)); } return memo.get(i); } };
+}
 /** Bảng id vừa đổi hàng, cột: dời địa chỉ trong mọi trường của bản vẽ trỏ tới nó. Bảng id tự lo phần của nó. Trả về số đối tượng được sửa. */
 export function shiftOthers(d: Doc, id: number, ops: readonly Resized[]): number {
   let k = 0; if (!ops.length) return 0;
-  const fix = <T extends Shape>(e: T): T => mapFld(e, f => { if (!refsIn(f.t).includes(id)) return f; const t = ops.reduce((t, o) => shiftRefs(t, o.row, o.at, o.n, id), f.t); return t === f.t ? f : { ...f, t }; });
+  const fix = <T extends Shape>(e: T): T => shifted(e, id, ops);
   d.run(() => {
     for (const e of d.every()) if (e.id !== id) { const n = fix(e); if (n !== e) { d.replace(e.id, n); k++; } }
     for (const b of d.blocks) if (!b.xref && !b.tol) { const ents = b.ents.map(fix); if (ents.some((e, i) => e !== b.ents[i])) { d.redefine(b.name, ents); k++; } }
@@ -272,17 +280,32 @@ export function mapFld<T extends Shape>(e: T, g: (f: Fld) => Fld | undefined): T
 }
 /** Đối tượng sang bản vẽ khác: trường trỏ theo id mới; đối tượng không đi cùng thì trường thành chữ thường. */
 export const moveRefs = <T extends Shape>(e: T, ids: Map<number, number>) => mapFld(e, f => { const r = refsIn(f.t); return !r.length ? f : r.every(i => !i || ids.has(i)) ? { ...f, t: mapRefs(f.t, i => String(ids.get(+i) ?? 0)) } : undefined; });
+/** Đổi id trong mọi trường của e; g trả undefined thì trường đó thành chữ thường. */
+export const reRef = <T extends Shape>(e: T, g: (id: number) => number | undefined): T => mapFld(e, f => {
+  const r = refsIn(f.t), to = r.map(g); if (to.includes(undefined)) return undefined;
+  return to.every((x, i) => x === r[i]) ? f : { ...f, t: mapRefs(f.t, i => (i[0] === '#' ? i : String(g(+i)))) };
+});
+/** to là bản đặt trong khối của from: trường trỏ tới hình cùng nhóm thì trỏ theo trong khối. */
+export function localize(from: readonly Entity[], to: Entity[]) { const at = new Map(from.map((e, i) => [e.id, to[i].id])); to.forEach((e, i) => { to[i] = reRef(e, r => (r > 0 && at.has(r) ? local(at.get(r)!) : r)); }); }
+/** Bảng hoặc khung dung sai r vừa bị lật từ was: AutoCAD không để chữ bị ngược. Khung dung sai chỉ quay theo hướng mới; bảng giữ thứ tự cột, nằm gần song song với trục lật thì hàng mọc theo chiều kia, còn lại thì dời điểm chèn sang đầu kia. */
+export function unflip(r: Shape, was: Shape): Shape {
+  if (r.type !== 'insert' || was.type !== 'insert' || r.sx * r.sy >= 0 || was.sx * was.sy < 0) return r;
+  const sy = Math.abs(r.sy); if (r.def.tol) return { ...r, sy };
+  const t = r.def.tab; if (!t) return r;
+  if (Math.cos(r.rot - was.rot) > -1e-9) return { ...withTab(r, { ...t, up: !(t.up ?? t.style.up) }), sy };
+  const w = t.cols.reduce((a, b) => a + b, 0) * r.sx; return { ...r, p: pt(r.p.x + w * Math.cos(r.rot), r.p.y + w * Math.sin(r.rot)), rot: norm(r.rot + Math.PI), sy };
+}
 /** Tính lại trường. auto: gọi ngầm khi mở, lưu, in; ngày giờ chỉ đổi khi dùng lệnh UPDATEFIELD, như AutoCAD. */
 export function updateFields(d: Doc, auto = false, es?: Entity[]): { found: number; changed: number } {
-  const { run, env } = calculator(d.env(), auto); let found = 0, changed = 0;
+  const base = d.env(); let { run, env } = calculator(base, auto), found = 0, changed = 0;
   const one = <T extends { s: string; fld?: Fld }>(t: T): T => { const f = fldOf(t); if (!f || later(f, auto)) return t; const v = evalTpl(f.t, env, f.v); return v === null || v === t.s || (auto && spoils(v, t.s)) ? t : { ...t, s: v, fld: { ...f, v } }; }, dress = (f: Fld, old: string) => { const raw = rawFld(f, env, old); return raw === null ? undefined : { raw, s: f.v }; };
   const words = (t: TextS): TextS => { const n = one(t); if (n === t || !t.rich || t.rich.s !== t.s) return n; const c = dress(n.fld!, t.s); return c ? { ...n, rich: { ...t.rich, ...c } } : n; };
-  const renew = (e: Entity, inner = false): Entity => {
+  const renew = (e: Entity, id = e.id): Entity => {
       const k = fieldsOf(e).length; if (!k) return e; found += k;
       let n: Entity = e;
       if (e.type === 'text') n = words(e) as Entity; else if (e.type === 'dim') { const o = dimTxt(e), t = one(o); if (t !== o) n = { ...e, text: t.s, fld: t.fld, ...(e.code && { code: dress(t.fld!, o.s) }) }; } else if (e.type === 'leader' && e.text) { const t = words(e.text); if (t !== e.text) n = { ...e, text: t }; } else if (e.type === 'insert') {
         const att = e.att?.map(one); if (att?.some((a, i) => a !== e.att![i])) n = { ...e, att };
-        if (e.def.tab) { const t = run(e.def.tab, inner ? undefined : e.id); if (t !== e.def.tab) n = withTab(n as typeof e, t); }
+        if (e.def.tab) { const t = run(e.def.tab, id); if (t !== e.def.tab) n = withTab(n as typeof e, t); }
       }
       if (n !== e) changed++;
       return n;
@@ -290,7 +313,10 @@ export function updateFields(d: Doc, auto = false, es?: Entity[]): { found: numb
   d.run(() => {
     for (const e of es ?? d.every()) { const n = renew(e); if (n !== e) d.replace(e.id, n); }
     // Chữ có trường nằm trong định nghĩa khối, như khung tên làm thành khối
-    if (inside) for (const b of d.blocks) if (!b.xref && !b.tol) { const ents = b.ents.map(e => renew(e, true)); // id trong khối không phải id của bản vẽ
+    if (inside) for (const b of d.blocks) if (!b.xref && !b.tol) { 
+      if (!b.ents.some(e => fieldsOf(e).length)) continue;
+      const own = new Map(b.ents.map(e => [local(e.id), e])); ({ run, env } = calculator({ ...base, get: i => (isLocal(i) ? own.get(i) : base.get(i)) }, auto));
+      const ents = b.ents.map(e => renew(e, local(e.id))); // id trong khối không phải id của bản vẽ
       if (ents.some((e, i) => e !== b.ents[i])) d.redefine(b.name, ents); }
   });
   return { found, changed };
@@ -385,7 +411,7 @@ function oldTable(e: Shape | undefined): TableData | null {
 /** Đặt bảng mới, hoặc thay nội dung bảng edit. */
 /** ops: những lần thêm, xóa hàng cột đã làm trong lúc sửa, để dời địa chỉ ở nơi khác trỏ tới bảng này. */
 export function* tableCmd(h: Runner, data: TableData | Tab, edit?: number, ops: readonly Resized[] = []): G<void> {
-  const d = h.doc, old = edit === undefined ? undefined : d.get(edit), t = calcTab('cells' in data ? data : fromData(data, d.textStyle), d.env(), false, edit), n = t.rows.length - (kindOf(t, 0) === 'title' ? 1 : 0);
+  const d = h.doc, old = edit === undefined ? undefined : d.get(edit), t = calcTab('cells' in data ? data : fromData(data, d.textStyle), shiftedEnv(d.env(), edit, ops), false, edit), n = t.rows.length - (kindOf(t, 0) === 'title' ? 1 : 0);
   if (old?.type === 'insert') {
     d.run(() => { d.replace(old.id, withTab(old, t)); const k = shiftOthers(d, old.id, ops); if (k) h.log(tr`Đã dời địa chỉ ô trong ${k} đối tượng khác trỏ tới bảng này.`); }); if (!old.def.tab && !d.blockCount(old.def.name)) d.removeBlock(old.def.name);
     h.log(tr`Đã cập nhật bảng ${n} hàng, ${t.cols.length} cột.`);

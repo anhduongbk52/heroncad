@@ -33,7 +33,7 @@ describe('công thức của AutoCAD', () => {
   it('mã không hiểu thì giữ chữ, kể cả các ô trỏ tới nó; tính ngầm không thay số bằng ####', () => {
     const rows = [['=LA_GI(3)|12', '=A1+1|13', '=5 @ 2|7', `=${other(999)}.A1|8`, '=1/0|9', '=Z99|10', '=%<\\AcObjProp Object(%<\\_ObjId 999>%).Area>%|11', '=A2|x']];
     const d = new Doc(), id = d.add(tabIns(mk(rows), pt(0, 0))); updateFields(d, true); expect(S(d, id)[0]).toEqual(['12', '13', '7', '8', '9', '10', '11', 'x']);
-    updateFields(d); expect(S(d, id)[0]).toEqual(['12', '13', '7', '8', '####', '####', '####', '####']); // gọi lệnh UPDATEFIELD: chỉ công thức chắc chắn sai
+    updateFields(d); expect(S(d, id)[0]).toEqual(['12', '13', '7', '####', '####', '####', '####', '####']); // gọi lệnh UPDATEFIELD: chỉ công thức chắc chắn sai, kể cả bảng nguồn không còn
     expect(calc('A1 ? 2', d.env())).toBeNull(); expect(calc('Table(3).A1', d.env())).toBeNull();
   });
   it('không có định dạng: số nguyên hiện trơn, có phép chia hoặc số lẻ thì 6 số lẻ', () => {

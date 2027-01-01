@@ -1,4 +1,5 @@
 /** Nhóm đối tượng, ẩn tạm, và các lệnh AutoCAD bổ sung cho sửa hình, layer, chữ, kích thước, khối. */
+import { unflip } from './table';
 import { mlLines, mlStyle } from './mline';
 import { tr } from './lang';
 import { G, askNum, askOpt, askPt, askFree, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap, askAng, askDist, back } from './ask';
@@ -341,7 +342,7 @@ function* cBurst(h: Runner): Cmd {
   let n = 0; for (const e of yield* select(h, tr('Chọn khối cần phá, Enter để tiếp tục'))) if (e.type === 'insert' && !e.def.tab && !e.def.tol && !e.def.xref) { const src: (Entity | undefined)[] = []; swapAll(h, e, explodeInsert(e, false, src).map(c => h.doc.fixed(c)), src); n++; }
   h.log(tr`Đã phá ${n} khối, giá trị thuộc tính thành chữ.`);
 }
-const swapAll = (h: Runner, e: Entity, parts: Entity[], src: (Entity | undefined)[] = []) => { const to = parts.map(p => h.doc.add(p as Shape, strip(p))); h.doc.joinGroups(e.id, to); h.doc.remove(e.id); back(h, src, to); };
+const swapAll = (h: Runner, e: Entity, parts: Entity[], src: (Entity | undefined)[] = []) => { const to = parts.map((p, i) => h.doc.add(src[i] ? unflip(p as Shape, src[i] as Shape) : (p as Shape), strip(p))); h.doc.joinGroups(e.id, to); h.doc.remove(e.id); back(h, src, to); };
 function* cAttSync(h: Runner): Cmd {
   const a = yield* pickOne(h, tr('Chọn một khối có thuộc tính')); if (!isPick(a)) return; const b = a.e; if (b.type !== 'insert' || !b.def.ents.some(e => e.type === 'text' && e.tag)) return err(tr('Khối này không có thuộc tính.'));
   let n = 0; for (const e of h.doc.every()) if (e.type === 'insert' && nameOf(e.def) === nameOf(b.def) && h.doc.isEditable(e)) { h.doc.replace(e.id, { ...e, att: makeAtts(e, (t, v) => e.att?.find(x => x.tag === t)?.s ?? v) }); n++; }

@@ -265,6 +265,9 @@ export function valueOf(code: string, env: FldEnv, shown?: string): { s: string;
   const k = /%ct8\[([-\d.eE]+)\]/.exec(c.fmt), n = num(s.replace(/^[^\d.,+-]+|[^\d.,]+$/g, '')); return n === null ? null : { s, n: k ? n / +k[1] : n, int: !k && whole(s) };
 }
 export function seenOf(f: Fld): (string | undefined)[] { return shownBy(f.t, f.v) ?? (pieces(f.t).filter(p => p.code).length === 1 ? [f.v] : []); }
+/** Trong định nghĩa khối, trường trỏ tới hình cùng khối bằng số âm: id n của hình viết thành -(n + 1). Số dương luôn là đối tượng của bản vẽ, 0 là tham chiếu rỗng, -1 là đối tượng không đọc được. */
+export const local = (id: number) => -id - 1;
+export const isLocal = (ref: number) => ref < -1;
 /** Id các đối tượng mà mẫu trỏ tới. */
 export const refsIn = (t: string) => [...t.matchAll(/%<\\_ObjId (-?\d+)>%/g)].map(m => +m[1]);
 export const mapRefs = (t: string, f: (id: string) => string) => t.replace(/%<\\_ObjId (#?-?\w+)>%/g, (_, id) => `%<\\_ObjId ${f(id)}>%`);

@@ -10,6 +10,8 @@ import { boundOf, mkHatch } from '../src/core/hatch';
 import { apply, compose, transform, translate } from '../src/core/ops';
 import type { ImageS } from '../src/core/image';
 import type { Ole } from '../src/core/ole';
+import { local, refsIn } from '../src/core/field';
+import { fieldsOf } from '../src/core/table';
 import { RefEdit, inPlace, refeditCmd, refsetCmd } from '../src/core/refedit';
 import { readDxf, writeDxf } from '../src/core/dxf';
 
@@ -110,7 +112,7 @@ describe('sửa khối tại chỗ', () => {
   it('trường trong khối: không nhầm sang đối tượng khác khi id đổi', () => {
     const f = (id: number) => ({ fld: { t: `%<\\AcObjProp Object(%<\\_ObjId ${id}>%).Radius>%`, v: '4' } }), d = new Doc(), o = d.add(circle(pt(0, 60), 4), { layer: '0' }); d.defineBlock(K()); const i = put(d, 'K', pt(0, 0)), s = new RefEdit(d, [i]), t = s.doc, c = t.list()[1].id;
     expect(t.env().get(o)?.type).toBe('circle'); t.add({ ...text('4', pt(0, 0)), ...f(o) } as TextS, { layer: '0' }); t.add({ ...text('4', pt(0, 9)), ...f(c) } as TextS, { layer: '0' }); s.save();
-    const [a, b] = d.block('K')!.ents.slice(-2) as TextS[]; expect(a.fld?.t).toContain(`ObjId ${o}>`); expect(b.fld).toBeUndefined(); expect(b.s).toBe('4');
+    const [a, b] = d.block('K')!.ents.slice(-2) as TextS[]; expect(a.fld?.t).toContain(`ObjId ${o}>`); const r = d.block('K')!.ents[1]; expect(b.fld?.t).toContain(`ObjId ${local(r.id)}>`); expect(new RefEdit(d, [d.get(i.id) as Ins]).doc.list().filter(e => fieldsOf(e).some(x => refsIn(x.t).some(k => k > 1000000)))).toHaveLength(1);
   });
   it('trong layout: khối trên giấy, đối tượng trả ra nằm trên giấy', () => {
     const d = new Doc(); d.defineBlock(K()); d.go(d.layouts[0].id); const i = put(d, 'K', pt(20, 20)), s = new RefEdit(d, [i]); expect(s.doc.space).toBe(0); expect(s.doc.list()).toHaveLength(7); s.give([s.doc.list()[1].id]); s.save(); expect(d.list().map(e => e.type)).toEqual(['insert', 'circle']); expect(d.list(0)).toHaveLength(0); expect('sp' in d.block('K')!.ents[0]).toBe(false);

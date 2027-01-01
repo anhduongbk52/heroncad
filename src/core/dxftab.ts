@@ -146,9 +146,9 @@ const STR = (c: number) => c < 10 || (c >= 300 && c < 310);
 /** Mã màu, bề dày, ẩn hiện của từng cạnh ô. */
 const SIDE: Record<Side, [number, number, number]> = { t: [69, 279, 289], r: [65, 275, 285], b: [66, 276, 286], l: [68, 278, 288] };
 
-/** Đổi #handle thành id đối tượng ở mọi trường của e; tham chiếu rỗng thành 0, đối tượng không đọc được thành -1. */
-export function linkRefs(e: Entity, id: (h: string) => number): Entity {
-  return mapFld(e, f => (f.t.includes('_ObjId #') ? { ...f, t: mapRefs(f.t, h => (h[0] === '#' ? String(id(h.slice(1))) : h)) } : f));
+/** Đổi #handle thành id đối tượng ở mọi trường của e; tham chiếu rỗng thành 0, đối tượng không đọc được thành -1, chưa biết (undefined) thì để nguyên. */
+export function linkRefs(e: Entity, id: (h: string) => number | undefined): Entity {
+  return mapFld(e, f => (f.t.includes('_ObjId #') ? { ...f, t: mapRefs(f.t, h => (h[0] === '#' ? String(id(h.slice(1)) ?? h) : h)) } : f));
 }
 
 // ---------- Ghi ----------
@@ -186,7 +186,7 @@ export class TabOut {
       this.list.push(h);
       const m = mt && ev === '_text' ? wraps(fl) : around(code); let i = 1; // chữ quanh mã theo cách viết của MTEXT
       const body = m[0] + pieces(code).filter(p => p.code).map(p => {
-        const id = /^\\_ObjId (#?-?\w+)$/.exec(p.s); // còn dấu #: trường nằm trong định nghĩa khối, chưa nối được
+        const id = /^\\_ObjId (#?-?\w+)$/.exec(p.s); 
         if (id) return `%<\\_ObjIdx ${objs.push(this.o.refOf(+id[1]) ?? '0') - 1}>%${m[i++]}`;
         return `%<\\_FldIdx ${kids.push(put(p.s, split(p.s)?.ev ?? 'AcVar', h, ev === '_text' ? seen[i - 1] : undefined)) - 1}>%${m[i++]}`;
       }).join(''), text = esc(body), root = ev === '_text', data = root ? rest : withArgs(rest, code, objs[0] ?? '0');
