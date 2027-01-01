@@ -134,7 +134,7 @@ export class RefEdit {
     if (uses({ ...cur, ents: list }, cur.name)) return tr('Khối không thể chứa chính nó.');
     let next = Math.max(0, ...this.def.ents.map(e => e.id)) + 1; const used = new Set<number>(), ents = list.map(e => this.home(e, () => next++, used));
     bond(list, ents, new Map(list.map((e, i) => [e.id, ents[i].id])), i => { const e = ents[i]; return e.type === 'hatch' && e.bond?.loops === e.loops; }, i => t.get(i));
-    localize(list, ents); ents.forEach((e, i) => { ents[i] = reRef(e, r => (r >= this.base ? undefined : r)); });
+    localize(list, ents); const kept = new Set(ents.map(e => e.id)); ents.forEach((e, i) => { ents[i] = reRef(e, r => (r >= this.base || (isLocal(r) && !kept.has(local(r))) ? 0 : r)); }); // còn sót: hình đã xóa trong lúc sửa
     const held = tiedDown(cur, ents); if (held && !spare) return held;
     const w = t.work, put = new Set(w?.put.map(e => e.id)), n = (d.commit(), d.depth);
     try {

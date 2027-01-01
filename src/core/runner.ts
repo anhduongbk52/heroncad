@@ -166,7 +166,7 @@ export class Runner {
   /** Bốn góc hình chữ nhật có đường chéo ab, cạnh song song với hệ trục đang dùng. */
   corners(a: Pt, b: Pt): Pt[] { const u = this.ucs, p = toUcs(u, a), q = toUcs(u, b); return [a, toWorld(u, pt(q.x, p.y)), b, toWorld(u, pt(p.x, q.y))]; }
   /** Điểm gõ vào: theo hệ trục đang dùng; có dấu * ở đầu là theo hệ trục gốc. */
-  private typed(s: string): Pt | null { const w = /^\s*(@?)\*(.*)$/.exec(s); if (w) return parsePoint(w[1] + w[2], this.last); const u = this.ucs, p = parsePoint(s, toUcs(u, this.last)); return p && toWorld(u, p); }
+  private typed(s: string): Pt | null { if (s.trim() === '@') return this.last; const w = /^\s*(@?)\*(.*)$/.exec(s); if (w) return parsePoint(w[1] + w[2], this.last); const u = this.ucs, p = parsePoint(s, toUcs(u, this.last)); return p && toWorld(u, p); }
   /** Khung chọn có hai góc a, b chỉ trên màn hình. */
   zone(a: Pt, b: Pt): Frame { const tw = this.view.cam?.()?.tw; return tw ? { ...boxOf([turned(a, tw), turned(b, tw)]), tw } : boxOf([a, b]); }
   /** Các khung cắt và đối tượng chúng bắt; null khi phần đang chọn không do take() lập. fresh: bản vẽ cũng phải chưa đổi từ lúc đó. */

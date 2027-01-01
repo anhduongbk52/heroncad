@@ -11,7 +11,7 @@ import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './lead
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { mapX } from './dimx';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
-import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, inWindow } from './entities';
+import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, angLines, rays, inWindow } from './entities';
 
 import { flipW, scaleW, wid, widAt } from './width';
 import { chordCut, filletEdges } from './corners';
@@ -94,9 +94,11 @@ export function transform(e: Shape, m: Mat): Shape {
       // Giữ chữ đọc được: dời tâm khung chữ, không lật gương ký tự
       const h = e.h * Math.hypot(m.c, m.d), dir = applyV(m, polar(pt(0, 0), 1, e.rot));
       if (!flip) return { ...e, p: M(e.p), h, rot: norm(ang(dir)) };
-      const ctr = (t: typeof e) => { const b = textBox(t); return pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); };
+      // Nét dưới đường chân (g, p, y...) cũng nằm trong khung AutoCAD dùng để lật
+      const ctr = (t: typeof e) => { const b = textBox(t); if (!t.mt && !t.rich && (t.va ?? 0) % 3 === 0 && /[gjpqy]/.test(t.s) && !t.s.includes('\n')) b.y0 -= 0.27 * t.h; return pt((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2); };
       const spin = (p: Pt, r: number) => pt(p.x * Math.cos(r) - p.y * Math.sin(r), p.x * Math.sin(r) + p.y * Math.cos(r));
-      const rot = norm(dir.x < -1e-9 ? ang(dir) + Math.PI : ang(dir)), t = { ...e, h, rot };
+      const up = (a: number) => { const d = norm(a); return d <= Math.PI / 2 + 1e-9 || d > Math.PI * 1.5 + 1e-9; }; // chữ đang xuôi thì vẫn xuôi, đang ngược vẫn ngược, như AutoCAD
+      const rot = norm(ang(dir) + (up(ang(dir)) === up(e.rot) ? 0 : Math.PI)), t = { ...e, h, rot };
       return { ...t, p: sub(M(add(e.p, spin(ctr(e), e.rot))), spin(ctr(t), rot)) };
     }
     case 'hatch': {
@@ -112,7 +114,7 @@ export function transform(e: Shape, m: Mat): Shape {
     }
     case 'viewport': return mapVp(e, M(e.c), k, ang(applyV(m, pt(1, 0))), flip);
     case 'leader': return mapLead(e, M, u => applyV(m, u), k, e.text && transform(e.text, m));
-    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, ...(e.x && { x: mapX(e.x, M, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))) }), p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }) }; }
+    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, ...(e.x && { x: mapX(e.x, M, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))) }), p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), ...(e.ln && { ln: e.ln.map(M) as DimS['ln'] }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }), ...(e.kind === 'ordinate' && ordFlat(turn(e.rot), e.hx ?? 0)) }; }
   }
 }
 
@@ -385,6 +387,8 @@ export const reversed = (v: Vtx[]): Vtx[] => v.map((_, i) => { const k = v.lengt
 /** Nối các đoạn chạm đầu nhau thành đa tuyến, bắt đầu từ phần tử đầu tiên. */
 export function join(es: Shape[]): { poly: PolyS; used: number[] } {
   const parts = es.map(toVerts), used = [0];
+  // Đoạn thẳng, cung nối vào đa tuyến có bề rộng thì nhận bề rộng ở chỗ nối, như AutoCAD
+  const wide = (w: Vtx[], i: number, a?: number, b?: number): Vtx[] => (es[i].type !== 'poly' && (a || b) ? w.map((x, k) => (k < w.length - 1 ? { ...x, w0: a ?? 0, w1: b ?? 0 } : x)) : w);
   let v = parts[0];
   if (!v) throw new OpError(tr('Đối tượng đầu tiên không nối được.'));
   for (let found = true; found;) {
@@ -392,11 +396,11 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
     for (let i = 1; i < parts.length; i++) {
       const w = parts[i];
       if (!w || used.includes(i)) continue;
-      const S = v[0], E = v[v.length - 1], ws = w[0], we = w[w.length - 1], T = 1e-5;
-      if (same(E, ws, T)) v = [...v.slice(0, -1), ...w];
-      else if (same(E, we, T)) v = [...v.slice(0, -1), ...reversed(w)];
-      else if (same(S, we, T)) v = [...w.slice(0, -1), ...v];
-      else if (same(S, ws, T)) v = [...reversed(w).slice(0, -1), ...v];
+      const S = v[0], E = v[v.length - 1], ws = w[0], we = w[w.length - 1], T = 1e-5, P: number | undefined = v[v.length - 2].w1;
+      if (same(E, ws, T)) v = [...v.slice(0, -1), ...wide(w, i, P, P)];
+      else if (same(E, we, T)) v = [...v.slice(0, -1), ...wide(reversed(w), i, P, P)];
+      else if (same(S, we, T)) v = [...wide(w, i, v[0].w0, v[0].w1).slice(0, -1), ...v];
+      else if (same(S, ws, T)) v = [...wide(reversed(w), i, v[0].w0, v[0].w1).slice(0, -1), ...v];
       else continue;
       used.push(i); found = true;
       if (same(v[0], v[v.length - 1], T)) return { poly: { type: 'poly', closed: true, v: v.slice(0, -1) }, used };
@@ -408,10 +412,10 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
 
 export function explode(e: Shape, src?: (Entity | undefined)[]): Shape[] | null {
   if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
-  if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): PolyS => ({ type: 'poly', closed: true, v: t.map(p => ({ ...p, b: 0 })) })), g.text, ...g.more]; }
+  if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): HatchS => ({ type: 'hatch', loops: [t.map(p => ({ x: p.x, y: p.y, b: 0 }))], pattern: 'SOLID', scale: 1, angle: 0, lines: [] })), g.text, ...g.more]; }
   if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e, !e.def.tab && !e.def.tol, src);
   if (e.type === 'leader') return leadParts(e);
-  if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' || !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
+  if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' ? null : !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
   return null;
 }
 
@@ -422,6 +426,13 @@ export function arc3(a: Pt, b: Pt, c: Pt): ArcS | null {
   return { type: 'arc', c: o.c, r: o.r, a0: ccw ? s : t, a1: ccw ? t : s };
 }
 
+/** Kích thước tọa độ đo theo đúng trục của nó: phương ngang đi theo, chọn hướng gần phương cũ nhất để chữ còn dễ đọc. */
+function ordFlat(rot: number, was: number): { hx?: number } {
+  const off = (a: number) => { const k = norm(a - was); return Math.min(k, TAU - k); }, a = [0, 1, 2, 3].map(i => norm(rot + (i * Math.PI) / 2)).sort((a, b) => off(a) - off(b))[0];
+  return { hx: Math.min(a, TAU - a) < 1e-9 ? undefined : a };
+}
+/** Chân đường gióng thứ nhất trên đường kích thước: nằm trong khung kéo giãn thì cả đường đi theo, như AutoCAD. */
+const footOf = (e: DimS): Pt => { const n = perp(e.kind === 'aligned' ? unit(sub(e.p2, e.p1)) : polar(pt(0, 0), 1, e.rot)); return add(e.p1, mul(n, dot(sub(e.p3, e.p1), n))); };
 /** Kéo giãn: đỉnh nằm trong khung di chuyển theo d. */
 /** Cung có chiều cong giữ nguyên khi hai đầu đổi thành a, z (theo chiều dương). */
 function reArc(e: ArcS, a: Pt, z: Pt): ArcS {
@@ -447,7 +458,7 @@ export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
     case 'poly': return { ...e, v: bend(e.v, e.v.map(mv), e.closed) };
     case 'wipe': return { ...e, v: e.v.map(mv) };
     case 'image': return imgFrame(e).every(p => has(p)) ? transform(e, translate(d)) : e;
-    case 'dim': if (e.x && has(e.p1) && has(e.p2)) { const { x, ...g } = e; return { ...stretch(g as DimS, b, d) as DimS, x: mapX(x, p => add(p, d), 1) }; } if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : has(e.p1) && has(e.p2) ? add(e.p3, d) : mv(e.p3) };
+    case 'dim': if (e.x && has(e.p1) && has(e.p2)) { const { x, ...g } = e; return { ...stretch(g as DimS, b, d) as DimS, x: mapX(x, p => add(p, d), 1) }; } if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; { const l = angLines(e), n = l?.map(mv) as DimS['ln']; if (l && n && l.some((p, i) => p !== n[i])) { const q = mv(e.p3), c = intersect({ k: 's', a: n[0], b: n[1] }, { k: 's', a: n[2], b: n[3] }, true, true)[0], r = c && rays(c, [n[0], n[1]], [n[2], n[3]], q); if (r) return { ...e, p1: r[0], p2: r[1], p3: q, p4: c, ln: n }; } } return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : (has(e.p1) && has(e.p2)) || has(footOf(e)) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': { const a = polar(e.c, e.r, e.a0), z = polar(e.c, e.r, e.a1), i = has(a), k = has(z); return i && k ? transform(e, translate(d)) : i || k ? reArc(e, mv(a), mv(z)) : e; }
     case 'ellipse': {
       if (isClosed(e)) return has(e.c) ? { ...e, c: add(e.c, d) } : e; const a = ellAt(e, e.a0), z = ellAt(e, e.a1), i = has(a), k = has(z); if (i === k) return i ? transform(e, translate(d)) : e;

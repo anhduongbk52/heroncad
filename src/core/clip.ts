@@ -63,7 +63,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const had = names(h.doc), put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T, had); if (c.from === h.doc) h.doc.retie(es, to); if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const had = names(h.doc), put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T, had); if (c.from === h.doc) { const ids = new Map(es.map((e, i) => [e.id, to[i]])); for (const id of to) { const e = h.doc.get(id)!, n = reRef(e, i => ids.get(i) ?? i); if (n !== e) h.doc.replace(id, n); } h.doc.retie(es, to); } if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
@@ -95,7 +95,7 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
 export function saveBlock(d: Doc, t: Doc, name: string, spare = false): string | null {
   const old = d.block(name), def: BlockDef = { name, base: old?.dyn ? old.base : pt(0, 0), ents: t.list(), ...(old?.dyn && { dyn: old.dyn }) };
   if (uses(def, name)) return tr('Khối không thể chứa chính nó.');
-  localize(t.list(), (def.ents = [...def.ents])); def.ents = def.ents.map(e => reRef(e, i => (i > 0 && !d.get(i) ? undefined : i))); // trỏ tới hình đã xóa trong lúc sửa
+  localize(t.list(), (def.ents = [...def.ents])); def.ents = def.ents.map(e => reRef(e, i => (i > 0 && !d.get(i) ? 0 : i))); // trỏ tới hình đã xóa trong lúc sửa
   const held = tiedDown(old, def.ents); if (held && !spare) return held; if (held) { def.name = freeName(d, name); delete def.dyn; def.ents = def.ents.map(({ tie, ...e }) => e as Entity); }
   d.begin();
   for (const l of t.layers) { const o = d.layers.find(x => x.name === l.name); if (!o) d.addLayer(l); else if (JSON.stringify(o) !== JSON.stringify(l)) d.updateLayer(l.name, l); }

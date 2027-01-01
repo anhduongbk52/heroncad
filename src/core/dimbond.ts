@@ -1,6 +1,6 @@
 /** Kích thước liên kết: gắn điểm của kích thước vào hình, và cho kích thước chạy theo khi hình đổi (DIMASSOC = 2 của AutoCAD). */
 import { ArcP, EllP, Pt, Prim, Seg, add, ang, cross, dist, dot, ellAt, intersect, mid, mul, norm, polar, primAt, primNearest, pt, sub, unit } from './geom';
-import { DimS, Entity, InsertS, Shape, dimArc, prims, rays } from './entities';
+import { DimS, Entity, InsertS, Shape, dimArc, dimGeo, prims, rays } from './entities';
 import { insertMat } from './blocks';
 import { mapX } from './dimx';
 import { ViewportS, toModel, toPaper } from './vport';
@@ -171,7 +171,8 @@ export function carry(d: DimE, to: Partial<Record<Slot, Pt>>, r?: number): DimE 
       const e = rays(c, [to.a1, to.a2], [to.b1, to.b2], add(c, mul(add(u, v), g.r || 1))); if (!e) return d; [p1, p2] = e; p4 = c; flip = g.sw < Math.PI && norm(first ? ang(sub(p2, c)) - ang(sub(p1, c)) : ang(sub(p1, c)) - ang(sub(p2, c))) > Math.PI; // hai đường quét qua nhau
     }
     const a = ang(sub(p1, p4)), b = ang(sub(p2, p4)), one = first !== flip, a0 = one ? a : b, sw = one ? norm(b - a) : norm(a - b), p3 = polar(p4, g.r, a0 + k * sw), turn = ang(sub(p3, p4)) - ang(sub(d.p3, d.p4!));
-    return { ...d, p1, p2, p3, p4, ...(d.tp && { tp: polar(p4, dist(d.tp, d.p4!), ang(sub(d.tp, d.p4!)) + turn) }) };
+    const { ln, ...rest } = d, l = to.a1 && to.a2 && to.b1 && to.b2 ? ([to.a1, to.a2, to.b1, to.b2] as DimS['ln']) : ln;
+    return { ...rest, p1, p2, p3, p4, ...(l && { ln: l }), ...(d.tp && { tp: polar(p4, dist(d.tp, d.p4!), ang(sub(d.tp, d.p4!)) + turn) }) };
   }
   const p1 = to.p1 ?? d.p1, p2 = to.p2 ?? d.p2, dir = (a: Pt, b: Pt) => (d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(b, a))), u0 = dir(d.p1, d.p2), u = dir(p1, p2), n0 = pt(-u0.y, u0.x), n = pt(-u.y, u.x);
   const h = dot(d.p3, n0), a = dot(d.p1, n0), b = dot(d.p2, n0), A = dot(p1, n), B = dot(p2, n), lo = Math.min(a, b), hi = Math.max(a, b);
@@ -263,7 +264,8 @@ export function rebondDims(from: readonly Entity[], to: Entity[], get?: Get, ids
 }
 /** Gắn kích thước id vào hình nếu DIMASSOC = 2. */
 export function tieDim(doc: Doc, id: number, on?: [Pt, Pt]): void { if (doc.dimAssoc < 2) return; const d = doc.get(id); if (!isDimE(d)) return; const bond = attach(doc, d, on); if (bond.length) doc.replace(id, { ...d, bond }); }
-export const addDim = (doc: Doc, d: DimS, on?: [Pt, Pt]): number => doc.run(() => { const id = doc.add(d); tieDim(doc, id, on); return id; });
+/** Đường kích thước thẳng được nhớ bằng chân đường gióng thứ hai, như file ghi ra: sửa trước và sau khi lưu cho cùng kết quả. */
+export const addDim = (doc: Doc, d: DimS, on?: [Pt, Pt]): number => doc.run(() => { const id = doc.add(d.kind === 'linear' || d.kind === 'aligned' ? { ...d, p3: dimGeo(d).def } : d); tieDim(doc, id, on); return id; });
 /** Đối tượng khác với pin sang bản có id mới. */
 export const pinIds = (p: Pin) => [p.id, p.id2, p.vp].filter((i): i is number => i !== undefined);
 /** Khoảng góc và đoạn dùng khi ghi file. */

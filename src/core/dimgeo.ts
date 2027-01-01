@@ -1,7 +1,7 @@
 /** Dựng hình của kích thước theo kiểu kích thước, cách xếp chỗ theo AutoCAD. */
 import { Pt, ArcP, TAU, add, ang, cross, dist, dot, mid, mul, norm, perp, polar, pt, sub, unit } from './geom';
-import { DimS, TextS, dimArc, dimValue, readable, styled, textBox } from './entities';
-import { dressX, jogPts } from './dimx';
+import { DimS, TextS, angLines, dimArc, dimValue, readable, styled, textBox } from './entities';
+import { dressX, jogPts, mapX } from './dimx';
 import { layout, readRich, symbols } from './mtext';
 import { DimOver, DimStyle, METRIC, dimText, textH, tipsOf } from './dimstyle';
 
@@ -41,7 +41,14 @@ export function tipShape(name: string, p: Pt, dir: Pt, a: number): { tris: [Pt, 
 /** Mã định dạng của chữ gõ, nếu chữ chưa bị sửa. */
 export const dimCode = (d: DimS) => (d.code && d.code.s === d.text ? d.code.raw : undefined);
 
-export const dimGeo = (d: DimS): DimGeo => { const g = plainGeo(d); return d.x && (d.x.brk || d.x.line || d.x.insp) ? dressX(d, g) : g; };
+export const dimGeo = (d: DimS): DimGeo => { const g = d.hx ? spun(d, d.hx) : plainGeo(d); return d.x && (d.x.brk || d.x.line || d.x.insp) ? dressX(d, g) : g; };
+/** Chữ dễ đọc theo phương ngang riêng: dựng khi phương đó nằm ngang rồi xoay lại. */
+function spun(d: DimS, a: number): DimGeo {
+  const by = (t: number) => { const c = Math.cos(t), s = Math.sin(t); return (p: Pt): Pt => pt(p.x * c - p.y * s, p.x * s + p.y * c); }, I = by(-a), B = by(a), { hx, ...e } = d;
+  const g = plainGeo({ ...e, p1: I(d.p1), p2: I(d.p2), p3: I(d.p3), rot: d.rot - a, ...(d.p4 && { p4: I(d.p4) }), ...(d.ln && { ln: d.ln.map(I) as DimS['ln'] }), ...(d.tp && { tp: I(d.tp) }), ...(d.ta !== undefined && { ta: d.ta - a }), ...(d.ob !== undefined && { ob: d.ob - a }), ...(d.x && { x: mapX(d.x, I, 1) }) });
+  const two = ([p, q]: [Pt, Pt]): [Pt, Pt] => [B(p), B(q)], text = (t: TextS): TextS => ({ ...t, p: B(t.p), rot: norm(t.rot + a) });
+  return { ...g, arcs: g.arcs.map(k => ({ ...k, c: B(k.c), a0: k.a0 + a })), segs: g.segs.map(two), deco: g.deco.map(two), tris: g.tris.map(([p, q, r]): [Pt, Pt, Pt] => [B(p), B(q), B(r)]), text: text(g.text), more: g.more.map(text), at: B(g.at), def: B(g.def) };
+}
 /** Góc quét của đường kích thước cung như được vẽ. Chiều dài cung dưới 90 độ có hai đường gióng song song nên góc hẹp hơn góc của cung. */
 export function arcSpan(d: DimS) {
   const { c, r, sw } = dimArc(d), yh = dist(c, d.p1) * Math.sin(sw / 2), along = !!d.arc && sw < Math.PI / 2 - 1e-9 && r > yh, xh = along ? Math.sqrt(r * r - yh * yh) : 0;
@@ -109,7 +116,10 @@ function plainGeo(d: DimS): DimGeo {
   if (d.kind === 'angular') {
     const base = dimArc(d), { c, r } = base, am = base.a0 + base.sw / 2, R0 = dist(c, d.p1), { sw, along, xh } = arcSpan(d);
     const a0 = am - sw / 2, slide = mul(polar(pt(0, 0), 1, am), xh - R0 * Math.cos(base.sw / 2)), tilt = readable(am - Math.PI / 2), own = d.ta === undefined ? undefined : tilt - d.ta, turn = d.tp ? norm(ang(sub(d.tp, c)) - a0) : 0, f = fit(r * sw, own ?? (s.tih ? tilt : 0), own ?? (s.toh ? tilt : 0), d.tp && { c: (turn - sw > TAU - turn ? turn - TAU : turn) * r, off: dist(c, d.tp) - r }), at = (t: number) => a0 + t / Math.max(r, 1e-9), lean = asz / 2 / Math.max(r, asz || 1);
-    for (const [p, no] of [[d.p1, s.se1], [d.p2, s.se2]] as const) if (!no) ext(p, along ? add(p, slide) : polar(c, r, ang(sub(p, c))));
+    // Góc giữa hai đường: gióng từ đầu gần nhất của chính đường đó, hoặc từ đỉnh nếu cung nằm phía không có đường; cung chạm vào đường thì không gióng
+    const ln = angLines(d), from = (p: Pt, a: Pt, b: Pt) => { const q = polar(c, r, ang(sub(p, c))), u = unit(sub(b, a)), t = dot(sub(q, a), u), l = dist(a, b), e = t < 0 ? a : b; if (t < 0 || t > l) ext(dot(sub(e, c), sub(q, c)) > 0 ? e : c, q); };
+    if (ln) { if (!s.se1) from(d.p1, ln[0], ln[1]); if (!s.se2) from(d.p2, ln[2], ln[3]); }
+    else for (const [p, no] of [[d.p1, s.se1], [d.p2, s.se2]] as const) if (!no) ext(p, along ? add(p, slide) : polar(c, r, ang(sub(p, c))));
     if (d.arc && d.x?.lead) { const e = polar(c, R0, am), q = polar(c, r, am); if (dist(e, q) > 1e-9) { lines.push([q, e]); tip(tipsOf(s)[0], e, unit(sub(q, e))); } }
     const point = (name: string, a: number, g: number) => tip(name, polar(c, r, a), polar(pt(0, 0), 1, a + g * (Math.PI / 2 + lean)));
     if (f.a1) point(t1, a0, f.arrows ? 1 : -1); if (f.a2) point(t2, a0 + sw, f.arrows ? -1 : 1);
@@ -129,10 +139,24 @@ function plainGeo(d: DimS): DimGeo {
   const bent = d.kind === 'radius' ? jogPts(d, s.jog ? (s.jog * Math.PI) / 180 : Math.PI / 4) : null, from = bent ? dot(sub(bent.q, c), u) : d.kind === 'radius' ? 0 : -r, off = Math.abs(Math.sin(a)) < 1e-6 && s.tad ? gap + H / 2 : 0, wide = half(a), inner = outside && !bent ? !!s.tofl : true, trim = trimOf(t2), put = (p: number, q: number) => {
     if (!off && t + wide > p && t - wide < q) { if (t - wide > p + 1e-9) lines.push([P(p), P(t - wide)]); if (t + wide < q - 1e-9) lines.push([P(t + wide), P(q)]); } else if (q > p + 1e-9) lines.push([P(p), P(q)]);
   }, start = d.kind === 'diameter' ? from + trimOf(t1) : from;
+  // Theo AutoCAD: chữ trong thì chỉ một mũi tên và đường chạy hết chữ, chữ ngoài thì mũi tên chĩa vào từ ngoài; chữ luôn chừa đủ chỗ cho mũi tên
+  if (!bent) {
+    const w = off ? W / 2 + gap : wide, n = outside ? 1 : -1, x = outside ? Math.max(t, r + 2 * asz + w) : Math.min(t, r - 2 * asz - w), end = x + (off ? n : -n) * w, seg = (p: number, q: number) => { if (Math.abs(q - p) > 1e-9) lines.push([P(p), P(q)]); };
+    seg(r + n * trim, end); tip(t2, P(r), mul(u, n));
+    if (outside && s.tofl) { if (d.kind === 'diameter') { const k = trimOf(t1); if (k || !(TICKS.includes(t1) || t1 === '_DOTSMALL')) seg(-r - k, -r - 2 * asz); tip(t1, P(-r), mul(u, -1)); seg(-r, r); } else seg(0, r); } else if (outside && s.cen > 0) { const z = s.cen * k; deco.push([add(c, pt(-z, 0)), add(c, pt(z, 0))], [add(c, pt(0, -z)), add(c, pt(0, z))]); }
+    return done(label(add(P(x), mul(polar(pt(0, 0), 1, turn + Math.PI / 2), off * (s.tad === 4 ? -1 : 1))), lie ? 0 : turn), d.kind === 'radius' ? c : P(-r));
+  }
   if (outside) { const end = off ? Math.max(t + W / 2, r + 2 * asz) : t; if (inner) put(start, trim ? r : end); if (!inner || trim) put(r + trim, end); tip(t2, P(r), u); if (d.kind === 'diameter' && inner) tip(t1, P(-r), u); }
   else { put(start, r - trim); tip(t2, P(r), mul(u, -1)); if (d.kind === 'diameter') tip(t1, P(-r), u); }
   if (bent) lines.push([bent.q, bent.z], [bent.z, d.x!.jog!.c]);
   return done(label(add(P(t), mul(polar(pt(0, 0), 1, turn + Math.PI / 2), off * (s.tad === 4 ? -1 : 1))), lie ? 0 : turn), d.kind === 'radius' ? c : P(-r));
+}
+
+/** Chỗ mặc định của chữ bán kính, đường kính khi nằm ngoài vòng tròn, trên đường kích thước; null nếu chữ không nằm ngoài. */
+export function restAt(d: DimS): Pt | null {
+  if (d.kind !== 'radius' && d.kind !== 'diameter') return null;
+  const c = d.kind === 'radius' ? d.p1 : mid(d.p1, d.p2), r = dist(c, d.p2), u = unit(sub(d.p2, c)); if (!(dot(sub(d.p3, c), u) > r)) return null;
+  return add(c, mul(u, dot(sub(dimGeo({ ...d, p3: add(c, mul(u, r * (1 + 1e-9))) }).at, c), u)));
 }
 
 // ---------- Gắn kiểu vào kích thước ----------

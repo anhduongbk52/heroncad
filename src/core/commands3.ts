@@ -4,6 +4,7 @@ import { isDep } from './refs';
 import { tr } from './lang';
 import { Pt, add, dot, mul, polar, pt, sub, unit, same } from './geom';
 import { DimS, Entity, HatchS, Shape } from './entities';
+import { flatOf } from './ucs';
 import { addDim } from './dimbond';
 import * as O from './ops';
 import { G, askNum, askOpt, askPt, deg, isPt, num, select, strip, askAng, nested } from './ask';
@@ -112,7 +113,7 @@ function* cLayMerge(h: Runner): Cmd {
 }
 
 // ---------- Kích thước ----------
-const mk = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...h.doc.dimProps(d.kind), ...d });
+const mk = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps(d.kind), ...d });
 const ordinate = (h: Runner, p: Pt, q: Pt, rot: number) => mk(h, { kind: 'ordinate', p1: p, p2: q, p3: q, p4: h.mem.ord ?? h.ucs.o, rot });
 function* cOrdinate(h: Runner): Cmd {
   let force: number | null = null;
@@ -150,7 +151,7 @@ export function quickDims(h: Runner, es: Entity[], q: Pt, mode: string): DimS[] 
   });
   if (ps.length < 2 && !(ps.length && mode === 'O')) return [];
   const U = h.ucs.a, fs = ps.map(p => h.flat(p)), Q = h.flat(q), xs = fs.map(p => p.x), ys = fs.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  const vert = Math.max(x0 - Q.x, Q.x - x1) > Math.max(y0 - Q.y, Q.y - y1), rot = U + (vert ? Math.PI / 2 : 0), u = polar(pt(0, 0), 1, rot), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
+  const vert = x1 - x0 < 1e-9 || (y1 - y0 >= 1e-9 && Math.max(x0 - Q.x, Q.x - x1) > Math.max(y0 - Q.y, Q.y - y1)), rot = U + (vert ? Math.PI / 2 : 0), u = polar(pt(0, 0), 1, rot), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
   // Mỗi tọa độ lấy điểm gần đường kích thước nhất
   const pick: { t: number; p: Pt }[] = [];
   for (const p of [...ps].sort((a, b) => dot(a, u) - dot(b, u) || Math.abs(dot(sub(a, q), n)) - Math.abs(dot(sub(b, q), n)))) { const t = dot(p, u), l = pick[pick.length - 1]; if (!l || t - l.t > 1e-6) pick.push({ t, p }); else if (Math.abs(dot(sub(p, q), n)) < Math.abs(dot(sub(l.p, q), n)) - 1e-9) l.p = p; }

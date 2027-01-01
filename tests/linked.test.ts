@@ -23,6 +23,7 @@ const run = (d: Doc) => { const h = new Runner(d); h.register(COMMANDS); return 
 const two = () => { const d = new Doc(), a = d.add(tabIns(mk([['1', '2', '=A1+B1'], ['4', '5', '6']]), pt(0, 0))); updateFields(d); const b = d.add(tabIns(calcTab(mk([[`=${far(a, 'C1')}`, '10', '=A1*B1'], [`=Sum(${far(a, 'A1:C1')})`, '', '']]), d.env()), pt(300, 0))); return { d, a, b }; };
 /** Changes A1 of the first table in the list and returns the second one after an update. */
 const live = (d: Doc, es = () => d.list()) => { const a = es()[0] as T; d.replace(a.id, tabIns(set(a.def.tab, 0, 0, '11'), a.p)); updateFields(d); return words(es()[1]); };
+const LOST = [['####', '10', '####'], ['####', '', '']];
 const NEW = [['13', '10', '130'], ['26', '', '']], OLD = [['3', '10', '30'], ['6', '', '']];
 const insert = (d: Doc, name: string) => d.get(d.add({ type: 'insert', def: d.block(name)!, p: pt(0, 0), sx: 1, sy: 1, rot: 0 })) as Entity & InsertS;
 /** Opens the block, changes the source table inside and returns the dependent one. */
@@ -41,14 +42,44 @@ describe('formulas that read another table', () => {
     const { d, a, b } = two(), h = run(d); h.exec(cmd, tableCmd(h, set(tab(d, a), 1, 2, `=${far(b, 'A1')}*100`), a)); expect(words(d.get(a))[1][2]).toBe('300');
     h.exec(cmd, tableCmd(h, resize(tab(d, a), true, 0, 1, a), a, [{ row: true, at: 0, n: 1 }])); expect(words(d.get(a))[2][2]).toBe('300'); updateFields(d); expect(words(d.get(b))).toEqual(OLD);
   });
-  it('a deleted source table gives #### on UPDATEFIELD and keeps the number otherwise', () => {
-    const { d, a, b } = two(); d.remove(a); updateFields(d, true); expect(words(d.get(b))).toEqual(OLD); updateFields(d); expect(words(d.get(b))).toEqual([['####', '10', '####'], ['####', '', '']]);
+  it.each(['orig', 'at'] as const)('cut and paste (%s) in the same drawing keeps the tables linked', mode => {
+    const { d, a, b } = two(), h = run(d), k = makeClip(d, d.list(), pt(0, 0)); d.remove([a, b]); h.exec(cmd, pasteCmd(h, k, mode)); if (mode === 'at') h.point(pt(0, 500)); updateFields(d); expect(words(d.list()[1])).toEqual(OLD); expect(live(d)).toEqual(NEW);
+  });
+  it('a pasted copy reads its own source, a dependent pasted alone still reads the original', () => {
+    const { d, a, b } = two(), h = run(d); h.exec(cmd, pasteCmd(h, makeClip(d, d.list(), pt(0, 0)), 'orig')); expect(live(d, () => d.list().slice(2))).toEqual(NEW); expect(words(d.get(b))).toEqual(OLD);
+    h.exec(cmd, pasteCmd(h, makeClip(d, [d.get(b)!], pt(0, 0)), 'orig')); const c = d.list().at(-1)!.id; d.replace(a, tabIns(set(tab(d, a), 0, 0, '11'), pt(0, 0))); updateFields(d); expect(words(d.get(c))).toEqual(NEW);
+  });
+  it('a deleted source table gives #### on UPDATEFIELD', () => {
+    const { d, a, b } = two(); d.remove(a); updateFields(d); expect(words(d.get(b))).toEqual(LOST);
   });
   it('DRAWORDER keeps the link', () => {
     for (const how of ['front', 'back', 'above'] as const) { const { d, a, b } = two(), c = d.add({ type: 'circle', c: pt(0, 0), r: 5 }); d.order([a], how, c); expect(d.get(a) && how !== 'above' ? (d.get(a) as Shape).type : '').not.toBe('insert'); const src = d.list().find(e => words2(e) === '1')!; d.replace(src.id, tabIns(set((src as T).def.tab, 0, 0, '11'), pt(0, 0))); updateFields(d); expect(words(d.list().find(e => e.type === 'insert' && e.id !== src.id))).toEqual(NEW); expect(b).toBeGreaterThan(0); }
   });
 });
 const words2 = (e: Shape) => (e.type === 'insert' && e.def.tab ? e.def.tab.cells[0][0].s : '');
+
+/** Id mà các trường của e trỏ tới, theo từng trường. */
+const codes = (e: Shape) => fieldsOf(e).map(f => refsIn(f.t));
+const RAD = (id: number, v = '10.00') => ({ type: 'text', p: pt(0, 0), h: 5, rot: 0, s: v, ha: 0, va: 0, fld: { t: `%<\\AcObjProp Object(%<\\_ObjId ${id}>%).Radius \\f "%lu2%pr2">%`, v } }) as TextS;
+describe('the source was deleted and the drawing saved', () => {
+  const lost = () => { const { d, a, b } = two(), c = d.add({ type: 'circle', c: pt(0, 0), r: 10 }), t = d.add(RAD(c)); d.remove([a, c]); return { d, b, t }; }, text = (d: Doc) => d.list().find(e => e.type === 'text') as Entity & TextS, table = (d: Doc) => d.list().find(e => e.type === 'insert')!;
+  it('saving shows #### in the cells, the cells that depend on them and the text, and undo brings the numbers back', () => {
+    const { d, b, t } = lost(); updateFields(d, true); expect(words(d.get(b))).toEqual(LOST); expect((d.get(t) as TextS).s).toBe('####'); d.undo(); d.undo(); updateFields(d, true); expect(words(d.get(b))).toEqual(OLD); expect(text(d).s).toBe('10.00');
+  });
+  it('the formulas are written with an empty reference and still give #### after opening', () => {
+    for (const first of [true, false]) { const { d } = lost(); if (first) updateFields(d, true); let r = readDxf(writeDxf(d)); for (let i = 0; i < 2; i++) { expect(r.converted).toEqual({}); expect(codes(table(r.doc))).toEqual([[0], [], [0]]); expect(codes(text(r.doc))).toEqual([[0]]); updateFields(r.doc, true); expect(words(table(r.doc))).toEqual(LOST); expect(text(r.doc).s).toBe('####'); r = readDxf(writeDxf(r.doc)); } }
+  });
+  it('a handle that is not in the file counts as deleted, one that cannot be read keeps its number and is reported', () => {
+    const d = new Doc(), c = d.add({ type: 'circle', c: pt(0, 0), r: 10 }); d.add(RAD(c)); const s = writeDxf(d).replace(/\r/g, ''), at = s.split('\n').findIndex((x, i, l) => x === 'CIRCLE' && l[i - 1].trim() === '0'), own = (l => l.slice(at).findIndex((x, i) => x.trim() === '5' && i % 2 === 1) + at + 1)(s.split('\n')), cut = s.split('\n').map((x, i) => (i === own ? 'FFF1' : x)).join('\n'), odd = s.replace('\nCIRCLE\n', '\nHELIXX\n');
+    const g = readDxf(cut); updateFields(g.doc, true); expect(text(g.doc).s).toBe('####'); expect(Object.keys(g.converted)).toEqual([]);
+    const k = readDxf(odd); expect(codes(text(k.doc))).toEqual([[-1]]); updateFields(k.doc, true); updateFields(k.doc); expect(text(k.doc).s).toBe('10.00'); expect(Object.keys(k.converted).some(x => x.includes('FIELD'))).toBe(true);
+  });
+  it('a text in a block that reads a deleted object of the block or of the drawing', () => {
+    const d = new Doc(), c = d.add({ type: 'circle', c: pt(0, 0), r: 10 }); d.defineBlock({ name: 'KT', base: pt(0, 0), ents: [{ ...RAD(c), layer: '0', id: 1 }, { ...RAD(-4), layer: '0', id: 2 }, { type: 'circle', c: pt(0, 0), r: 10, layer: '0', id: 3 }] as Entity[] }); insert(d, 'KT');
+    const see = (d: Doc) => d.block('KT')!.ents.flatMap(e => (e.type === 'text' ? [e.s] : [])); d.remove(c); updateFields(d, true); expect(see(d)).toEqual(['####', '10.00']);
+    const s = new RefEdit(d, [d.list()[0] as Entity & InsertS]); s.doc.remove(s.doc.list().filter(e => e.type === 'circle').map(e => e.id)); expect(s.save()).toBeNull(); updateFields(d, true); expect(see(d)).toEqual(['####', '####']); const r = readDxf(writeDxf(d)); expect(r.doc.block('KT')!.ents.map(codes)).toEqual([[[0]], [[0]]]);
+  });
+});
 
 describe('linked tables inside a block', () => {
   it('stay linked after BLOCK, DXF and block editing', () => {
@@ -66,7 +97,7 @@ describe('linked tables inside a block', () => {
     const k = new RefEdit(d, [d.list().find(e => e.type === 'insert' && !e.def.tab) as Entity & InsertS]); k.take([out.id]); k.save(); expect(d.block('K')!.ents).toHaveLength(2); const ids = d.block('K')!.ents.flatMap(fieldsOf).flatMap(f => refsIn(f.t)); expect(ids.length).toBeGreaterThan(0); expect(ids.every(i => i < -1)).toBe(true);
   });
   it('deleting the source inside the block never makes the formula read another table', () => {
-    const d = blocked(); d.add(tabIns(mk([['100', '200', '300']]), pt(0, 900))); const t = openBlock(d, d.block('K')!); t.remove(t.list()[0].id); saveBlock(d, t, 'K'); updateFields(d, true); expect(words(d.block('K')!.ents[0])).toEqual(OLD);
+    const d = blocked(); d.add(tabIns(mk([['100', '200', '300']]), pt(0, 900))); const t = openBlock(d, d.block('K')!); t.remove(t.list()[0].id); saveBlock(d, t, 'K'); updateFields(d, true); expect(words(d.block('K')!.ents[0])).toEqual(LOST); const r = readDxf(writeDxf(d)); expect(r.converted).toEqual({}); updateFields(r.doc); expect(words(r.doc.block('K')!.ents[0])).toEqual(LOST); expect(codes(r.doc.block('K')!.ents[0])).toHaveLength(3);
   });
   it('each copy of an exploded array reads its own table', () => {
     const d = blocked(), h = run(d); h.sel = new Set(d.list().map(e => e.id)); h.start('EXPLODE'); const es = d.list(), def = { name: '*U9', base: pt(0, 0), ents: [] as Entity[] }; d.remove(es.map(e => e.id));

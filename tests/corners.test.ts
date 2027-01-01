@@ -30,7 +30,8 @@ describe('LENGTHEN đa tuyến hở', () => {
 describe('JOIN qua khoảng hở', () => {
   const run = (...es: Shape[]) => { const s = setup(...es); s.h.start('JOIN'); s.ids.forEach(i => s.h.sel.add(i)); s.h.submit(''); return s.all(); };
   it('đường thẳng hàng', () => { const r = run(line(pt(10, 10), pt(30, 10)), line(pt(40, 10), pt(70, 10))); expect(r.length).toBe(1); expect(r[0]).toMatchObject({ type: 'line', a: pt(10, 10), b: pt(70, 10) }); });
-  it('cung cùng đường tròn', () => { for (const l of [[0, 60, 90, 150], [90, 150, 0, 60]]) { const r = run(arc(pt(30, 30), 20, l[0], l[1]), arc(pt(30, 30), 20, l[2], l[3])); expect(r.length).toBe(1); expect(r[0]).toMatchObject({ type: 'arc', r: 20 }); expect(curveLen(r[0])).toBeCloseTo((20 * Math.PI * 150) / 180, 6); } });
+  // Nối ngược chiều kim đồng hồ từ cung chọn trước, như AutoCAD
+  it('cung cùng đường tròn', () => { for (const [n, ...l] of [[150, 0, 60, 90, 150], [330, 90, 150, 0, 60]]) { const r = run(arc(pt(30, 30), 20, l[0], l[1]), arc(pt(30, 30), 20, l[2], l[3])); expect(r.length).toBe(1); expect(r[0]).toMatchObject({ type: 'arc', r: 20 }); expect(curveLen(r[0])).toBeCloseTo((20 * Math.PI * n) / 180, 6); } });
   it('các cung khép kín thành hình tròn; song song thì không nối', () => { expect(run(arc(pt(0, 0), 5, 0, 180), arc(pt(0, 0), 5, 180, 360))[0].type).toBe('circle'); expect(run(arc(pt(0, 0), 5, 0, 200), arc(pt(0, 0), 5, 100, 150)).map(e => Math.round(curveLen(e)! * 100))).toEqual([Math.round((500 * Math.PI * 200) / 180)]); const s = setup(line(pt(0, 0), pt(5, 0)), line(pt(7, 1), pt(9, 1))); s.h.start('JOIN'); s.ids.forEach(i => s.h.sel.add(i)); s.h.submit(''); expect(s.all().length).toBe(2); });
 });
 
@@ -57,7 +58,7 @@ describe('FILLET và CHAMFER', () => {
   });
   it('giữa đa tuyến thì báo, không làm hỏng hình', () => { const e = P(false, [0, 0], [20, 0], [20, 20], [40, 20]), s = setup(e, line(pt(30, 5), pt(60, 5))); s.h.mem.fillet = 2; s.h.start('FILLET'); s.h.pick(s.ids[0], pt(20, 10)); s.h.pick(s.ids[1], pt(50, 5)); expect(s.all().length).toBe(2); expect(vs(s.all()[0])).toEqual(vs(e)); });
   it('đầu tự do nằm gần góc hơn điểm tiếp giáp vẫn nối đúng đầu', () => { const r = run('FILLET', R(2.844), [line(pt(93.762, 57.633), pt(31.216, 46.254)), P(false, [77.786, 53.143], [79.946, 56.612], [54.61, 23.998])], [[0, pt(70.924, 53.478)], [1, pt(63.015, 34.818)]]); expect(r.length).toBe(1); smooth({ ...(r[0] as PolyS), v: (r[0] as PolyS).v.slice(0, 4) }); });
-  it('chỗ gặp nằm phía sau cạnh của đa tuyến thì báo', () => { const e = P(false, [0, 20], [20, 20], [20, 40]), s = setup(e, line(pt(0, 5), pt(60, 5))); s.h.mem.fillet = 2; s.h.start('FILLET'); s.h.pick(s.ids[0], pt(20, 30)); s.h.pick(s.ids[1], pt(50, 5)); expect(s.all().length).toBe(2); expect(vs(s.all()[0])).toEqual(vs(e)); });
+  it('chỗ gặp nằm phía sau cạnh của đa tuyến: bỏ phần đa tuyến bên kia, như AutoCAD', () => { const e = P(false, [0, 20], [20, 20], [20, 40]), s = setup(e, line(pt(0, 5), pt(60, 5))); s.h.mem.fillet = 2; s.h.start('FILLET'); s.h.pick(s.ids[0], pt(20, 30)); s.h.pick(s.ids[1], pt(50, 5)); const l = s.all(); expect(l.length).toBe(1); const v = (l[0] as PolyS).v.map(p => [+p.x.toFixed(6), +p.y.toFixed(6)]); expect([v, [...v].reverse()]).toContainEqual([[60, 5], [22, 5], [20, 7], [20, 40]]); });
 });
 
 describe('EXTEND và STRETCH đường cong', () => {

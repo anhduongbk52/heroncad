@@ -31,12 +31,13 @@ import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mi
 import { styled, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
 import { bare, wid } from './width';
 import * as O from './ops';
+import { flatOf } from './ucs';
 import { bridge, cornerPair } from './corners';
 import { InsertS, HatchS, edges } from './entities';
 import { type Coded, coded, editOf, retyped, symbols } from './mtext';
 import { PATTERNS, hatchSegs, mkHatch } from './hatch';
 import { Regions, buildRegions, loopsAt, regionAt } from './region';
-import { Rim, inBlock, mkBond, rimsOf } from './bond';
+import { Rim, blockEnts, mkBond, rimsOf } from './bond';
 import { type BlockDef, askedTags, badName, makeAtts, tagsOf } from './blocks';
 import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
 import { dimGeo } from './dimgeo';
@@ -494,7 +495,7 @@ function* cRotate(h: Runner): Cmd {
       continue;
     }
     const m = O.rotation(o, (isPt(a) ? ang(sub(a, o)) : a.num * deg + u) - ref);
-    if (copy) clone(h, es, m); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
+    if (copy) clone(h, es, m); else es.forEach(e => h.doc.replace(e.id, applied(e, m)));
     return;
   }
 }
@@ -518,7 +519,7 @@ function* cScale(h: Runner): Cmd {
     if (d1 <= 0) return;
     k = d1 / d0;
   }
-  if (copy) clone(h, es, O.scaling(o, k)); else es.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.scaling(o, k))));
+  if (copy) clone(h, es, O.scaling(o, k)); else es.forEach(e => h.doc.replace(e.id, applied(e, O.scaling(o, k))));
 }
 function* cMirror(h: Runner): Cmd {
   const es = yield* select(h);
@@ -703,8 +704,8 @@ function* cBreak(h: Runner): Cmd {
 function* cJoin(h: Runner): Cmd {
   const es = yield* select(h, tr('Chọn các đoạn cần nối, Enter để tiếp tục'));
   if (!es.length) return;
-  const one = bridge(es);
-  if (one) { h.doc.replace(es[0].id, one); h.doc.remove(es.slice(1).map(e => e.id)); h.log(tr`Đã nối ${es.length} đối tượng thành một.`); return; }
+  const at = [...h.sel], by = [...es].sort((a, b) => at.indexOf(a.id) - at.indexOf(b.id)), one = bridge(by); // cung nối từ cái được chọn trước
+  if (one) { h.doc.replace(by[0].id, one); h.doc.remove(by.slice(1).map(e => e.id)); h.log(tr`Đã nối ${es.length} đối tượng thành một.`); return; }
   const r = O.join(es);
   h.doc.replace(es[0].id, r.poly);
   h.doc.remove(r.used.slice(1).map(i => es[i].id));
@@ -861,9 +862,9 @@ function* cBlock(h: Runner): Cmd {
   if (es.some(e => e.type === 'viewport')) throw new O.OpError(tr('Khối không chứa được khung nhìn.'));
   const p = yield* askPt(tr('Điểm gốc của khối'));
   if (!isPt(p)) return;
-  const err = h.doc.defineBlock({ name: old?.name ?? name, base: p, ents: inBlock(es) });
+  const err = h.doc.defineBlock({ name: old?.name ?? name, base: p, ents: blockEnts(h.ucs, es, p) });
   if (err) throw new O.OpError(err);
-  const def = h.doc.block(name)!, ins: InsertS = { type: 'insert', def, p, sx: 1, sy: 1, rot: 0 };
+  const def = h.doc.block(name)!, ins: InsertS = { type: 'insert', def, p, sx: 1, sy: 1, rot: h.ucs.a };
   h.doc.remove(es.map(e => e.id));
   h.doc.add({ ...ins, att: makeAtts(ins, (_, v) => v) });
   h.sel.clear(); h.mem.block = def.name;
@@ -913,7 +914,7 @@ function* cAttdef(h: Runner): Cmd {
   h.log(tr`Đã đặt thuộc tính ${tag}. Chọn nó cùng các nét khi tạo khối (B).`);
 }
 
-const dim = (h: Runner, kind: DimS['kind'], p1: Pt, p2: Pt, p3: Pt, rot = 0): DimS => ({ type: 'dim', kind, p1, p2, p3, rot, ...h.doc.dimProps(kind) });
+const dim = (h: Runner, kind: DimS['kind'], p1: Pt, p2: Pt, p3: Pt, rot = 0): DimS => ({ type: 'dim', kind, p1, p2, p3, rot, ...flatOf(h.ucs), ...h.doc.dimProps(kind) });
 /** Chữ thay cho số đo; <> là chỗ đặt số đo, để trống là chữ mặc định. */
 export function* dimText(old?: string): G<string | undefined> { const a = yield { kind: 'text', free: true, msg: tr('Chữ kích thước (<> là giá trị đo)'), def: old ?? '<>' }; const s = a && 'text' in a ? a.text.trim() : ''; return !s || s === '<>' ? undefined : s; }
 const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
@@ -933,8 +934,10 @@ const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
   const U = h.ucs.a, P = h.flat(p), R = h.flat(r); let text: string | undefined, dir: number | null = null;
   // Kéo lên/xuống cho kích thước ngang, kéo sang bên cho kích thước đứng
   const mk = (q: Pt): DimS => {
-    const m = mid(P, R), Q = h.flat(q), ox = Math.abs(Q.x - m.x) - Math.abs(P.x - R.x) / 2, oy = Math.abs(Q.y - m.y) - Math.abs(P.y - R.y) / 2;
-    return { ...dim(h, kind, p, r, q, dir ?? (kind === 'linear' ? U + (ox > oy ? Math.PI / 2 : 0) : 0)), ...(text && { text }) };
+    const m = mid(P, R), Q = h.flat(q), dx = Math.abs(P.x - R.x), dy = Math.abs(P.y - R.y), ox = Math.abs(Q.x - m.x) - dx / 2, oy = Math.abs(Q.y - m.y) - dy / 2;
+    // Ngoài cả hai dải thì đo ngang, như AutoCAD; phương nào dài 0 thì lấy phương kia
+    const up = dx < 1e-9 || (dy >= 1e-9 && ox > oy && !(ox > 0 && oy > 0) && !(h.scripted && ox <= 0));
+    return { ...dim(h, kind, p, r, q, dir ?? (kind === 'linear' ? U + (up ? Math.PI / 2 : 0) : 0)), ...(text && { text }) };
   };
   for (;;) {
     const c = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, opts: { T: tr('Chữ'), ...(kind === 'linear' && { H: tr('Ngang'), V: tr('Đứng'), R: tr('Xoay') }) }, preview: q => [mk(q)] });

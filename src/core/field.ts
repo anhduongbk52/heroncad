@@ -219,7 +219,7 @@ function evalCode(code: string, env: FldEnv, exact = false): string | Res | null
     const m = /^Object\(%<\\_ObjId (-?\d+)>%(?:,\s*\d+)?\)\.(\w+)$/.exec(c.body);
     if (!m) return null;
     const e = env.get(+m[1]);
-    if (!e) return +m[1] > 0 ? BAD : null;
+    if (!e) return +m[1] >= 0 ? BAD : null; // 0: nguồn đã mất từ lúc lưu; số âm: có mà không đọc được
     const v = propOf(e, m[2]);
     return v && (exact && 'n' in v ? { v: v.n, int: m[2].toLowerCase() === 'numberofvertices' } : show(v, c.fmt));
   }
@@ -270,6 +270,8 @@ export const local = (id: number) => -id - 1;
 export const isLocal = (ref: number) => ref < -1;
 /** Id các đối tượng mà mẫu trỏ tới. */
 export const refsIn = (t: string) => [...t.matchAll(/%<\\_ObjId (-?\d+)>%/g)].map(m => +m[1]);
+/** Mẫu trỏ tới đối tượng đã xóa (0: mất từ lúc lưu). Số âm là đối tượng không đọc được hoặc nằm trong khối khác nên không kết luận. */
+export const orphan = (t: string, get: (id: number) => unknown) => t.includes('_ObjId') && refsIn(t).some(i => i >= 0 && !get(i));
 export const mapRefs = (t: string, f: (id: string) => string) => t.replace(/%<\\_ObjId (#?-?\w+)>%/g, (_, id) => `%<\\_ObjId ${f(id)}>%`);
 /** Công thức gõ trong ô, =A1+B2, đổi qua lại với mã trường. */
 export const formula = (s: string, fmt = '%lu2%pr4%zs8') => `%<\\AcExpr (${s.replace(/^\s*=/, '').trim()})${fmt && ` \\f "${fmt}"`}>%`;

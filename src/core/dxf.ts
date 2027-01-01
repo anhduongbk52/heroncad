@@ -6,7 +6,7 @@ import { ImgDef, UNIT, boxy, imgKey } from './image';
 import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
 import { same, intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
-import { dimArc, dimValue, AttS, Color, Cut, DimS, Entity, Grad, HatchS, InsertS, Props, Shape, TextBg, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly, readable } from './entities';
+import { angLines, dimArc, dimValue, AttS, Color, Cut, DimS, Entity, Grad, HatchS, InsertS, Props, Shape, TextBg, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly, readable } from './entities';
 import { bezOf, fitSpline, mkSpline } from './spline';
 import { type DwgProps, STD } from './dwgprops';
 import { codeOf, coded, fldOut, frameOut, pct, readRich, real, richOut, uchar } from './mtext';
@@ -721,7 +721,7 @@ export function readDxf(text: string, soft = false): ImportResult {
   };
   const tols = new Map<string, BlockDef>();
   const tolerance = (r: Rec, ctx: Ctx) => {
-    const s = uni(S(r, 1)), ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), st = ds && byHandle.get(ds.tx), h = ds?.h ?? 2.5, k = `${h}|${st?.name ?? ''}|${s}`, d = P(r, 11);
+    const s = uni(S(r, 1)), ds = styles.get(uni(S(r, 3)).trim().toUpperCase()), st = ds && byHandle.get(ds.tx), o = dimOver(r), own = doc.findDim(uni(S(r, 3)).trim()), h = own || o.txt !== undefined || o.scale !== undefined ? textH({ ...ACAD, txt: ds?.h ?? 2.5, ...own, ...o }) : ds?.h ?? 2.5, k = `${h}|${st?.name ?? ''}|${s}`, d = P(r, 11);
     if (!s.trim()) return note(skipped, r.type);
     if (!tols.has(k)) { let i = tols.size + 1; while (blocks.has(`DUNG_SAI_${i}`)) i++; tols.set(k, tolDef(`DUNG_SAI_${i}`, s, h, st)); }
     emit(r, { type: 'insert', def: tols.get(k)!, p: P(r, 10), sx: 1, sy: 1, rot: has(r, 11) ? norm(ang(d)) : 0 }, ctx);
@@ -738,12 +738,12 @@ export function readDxf(text: string, soft = false): ImportResult {
     if (Math.abs(th - textH(eff)) > 1e-6 * th) ov.scale = th / (eff.st?.h || eff.txt);
     const { txt: _t, dec: _d, adec: _a, st: _s, lfac: _l, ...rest } = ov, own = Object.fromEntries(Object.entries(rest).filter(([k, v]) => v !== ds[k as keyof DimStyle])) as DimOver;
     const lf = eff.lfac || 1, k = lf < 0 ? (doc.space ? -lf : 1) : lf; // số âm: chỉ áp dụng trên giấy
-    const plus = readX(r.c, uni), raw = S(r, 1), base = { type: 'dim' as const, ...(plus && { x: plus }), rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw), ...(/[{}]|\\[^PX]/.test(raw) && { code: { raw: real(caret(raw)), s: plainMtext(raw) } }) }) };
+    const plus = readX(r.c, uni), hx = norm(-N(r, 51) / R), raw = S(r, 1), base = { type: 'dim' as const, ...(plus && { x: plus }), ...(hx > 1e-9 && hx < 2 * Math.PI - 1e-9 && { hx }), rot: 0, h: th, dec, ds, ...(Object.keys(own).length && { ov: own }), ...((k !== 1 || doc.space) && { lf: k }), ...(st && { st }), ...(raw && raw !== '<>' && { text: plainMtext(raw), ...(/[{}]|\\[^PX]/.test(raw) && { code: { raw: real(caret(raw)), s: plainMtext(raw) } }) }) };
     if (base.text) { const fld = ex.of(r, base.text, true); if (fld) Object.assign(base, { fld }); }
     // Chữ người dùng đã dời hoặc xoay; góc lấy theo hình vẽ sẵn nếu có
     if (kind === 'linear' || kind === 'aligned' || kind === 'angular') {
       if (N(r, 70) & 128 && has(r, 11)) Object.assign(base, { tp: P(r, 11) });
-      if (N(r, 53)) { const x = drawn && has(drawn, 11) && drawn.type === 'MTEXT' ? ang(P(drawn, 11)) : drawn && drawn.type === 'MTEXT' && has(drawn, 50) ? N(drawn, 50) / R : N(r, 53) / R; Object.assign(base, { ta: readable(x) }); }
+      if (N(r, 53)) { const x = drawn && has(drawn, 11) && drawn.type === 'MTEXT' ? ang(P(drawn, 11)) : drawn && drawn.type === 'MTEXT' && has(drawn, 50) ? N(drawn, 50) / R : N(r, 53) / R + (base.hx ?? 0); Object.assign(base, { ta: readable(x) }); }
       if (N(r, 52) && kind !== 'angular') Object.assign(base, { ob: norm(N(r, 52) / R) });
     }
     // Bản vẽ gốc trong hệ trục lật thì dùng hình vẽ sẵn của kích thước
@@ -767,13 +767,13 @@ export function readDxf(text: string, soft = false): ImportResult {
       if (t === 2) { // góc giữa hai đường: đổi về đỉnh và hai tia chứa cung
         const l = [[P(r, 13), P(r, 14)], [P(r, 15), P(r, 10)]], q = P(r, 16), c = intersect({ k: 's', a: l[0][0], b: l[0][1] }, { k: 's', a: l[1][0], b: l[1][1] }, true, true)[0];
         const e = c && rays(c, l[0], l[1], q);
-        if (e) return emit(r, { ...base, kind: 'angular', p1: e[0], p2: e[1], p3: q, p4: c }, ctx);
+        if (e) return emit(r, { ...base, kind: 'angular', p1: e[0], p2: e[1], p3: q, p4: c, ln: [l[0][0], l[0][1], l[1][0], l[1][1]] }, ctx);
       }
       if (t === 3 || t === 4) {
         const a = P(r, 10), b = P(r, 15), c = t === 4 ? a : mid(a, b);
         // Chữ nằm cạnh đường kích thước: chiếu về đường để lấy vị trí
         const u = unit(sub(b, c)), w = has(r, 11) ? add(c, mul(u, dot(sub(P(r, 11), c), u))) : c;
-        const near = dot(sub(w, c), u) >= 0;
+        const near = dot(sub(w, c), u) >= -1e-9 * dist(a, b);
         const [p1, p2] = t === 4 || near ? [a, b] : [b, a];
         if (dist(a, b) > 1e-9) return emit(r, { ...base, kind: t === 4 ? 'radius' : 'diameter', p1, p2, p3: w }, ctx);
       }
@@ -878,8 +878,10 @@ export function readDxf(text: string, soft = false): ImportResult {
   if (doc.layers.some(l => l.name === cur)) doc.setCurrent(cur);
   if (header.$PSTYLEMODE?.trim() === '0') note(converted, tr('Kiểu in theo tên (STB) chưa hỗ trợ: bản in giữ màu của đối tượng'));
   if (header.$TILEMODE === '0') { const p = pages.find(p => blocks.get('*PAPER_SPACE')?.rec === p.rec) ?? pages[0]; if (p && !p.l.fresh) doc.go(p.l.id); }
-  if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, h => ids.get(h) ?? (/^0+$/.test(h) ? 0 : -1)); if (n !== e) doc.replace(e.id, n); }
-  if (ex.fields) for (const b of doc.blocks) { const ents = b.ents.map(e => { const n = reRef(linkRefs(e, h => ids.get(h) ?? -1), i => (i === -1 ? undefined : i)); if (fieldsOf(n).length < fieldsOf(e).length) noField(); return n; }); if (ents.some((e, i) => e !== b.ents[i])) doc.redefine(b.name, ents); }
+  // Handle không có trong file là đối tượng đã xóa (AutoCAD ghi như vậy ở lần lưu đầu); có mà không đọc được thì là -1
+  let known: Set<string> | undefined; const inFile = (h: string) => (known ??= new Set(Object.values(secs).flatMap(l => (l ?? []).map(r => (r.c.find(p => p[0] === (r.type === 'DIMSTYLE' ? 105 : 5))?.[1] ?? '').trim().toUpperCase())))).has(h), refAt = (h: string) => ids.get(h) ?? (/^0+$/.test(h) || !inFile(h) ? 0 : -1);
+  if (ex.fields) for (const e of doc.every()) { const n = linkRefs(e, refAt); if (n !== e) { doc.replace(e.id, n); if (fieldsOf(n).some(f => refsIn(f.t).includes(-1))) noField(); } }
+  if (ex.fields) for (const b of doc.blocks) { const ents = b.ents.map(e => { const n = reRef(linkRefs(e, refAt), i => (i === -1 ? undefined : i)); if (fieldsOf(n).length < fieldsOf(e).length) noField(); return n; }); if (ents.some((e, i) => e !== b.ents[i])) doc.redefine(b.name, ents); }
   bonded(null, i => doc.get(i), (i, e) => doc.replace(i, e));
   doc.mlStyles = [...mlRead.values()].filter(s => s.name.toUpperCase() !== 'STANDARD');
   if (grpRecs.length) doc.setGroups([...grpRecs.flatMap((r, i) => {
@@ -1246,17 +1248,18 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     if (x.length) w(1001, 'ACAD', 1000, 'DSTYLE', 1002, '{', ...x, 1002, '}');
   };
   function dimension(e: DimS, p: Props, owner: string) {
-        const g = dimGeo(e), k = e.kind, pin = pinned.get(p), two = pin?.o.two;
+        const g = dimGeo(e), k = e.kind, pin = pinned.get(p), two = pin?.o.two ?? angLines(e);
         const id = hOf(p), big = e.x?.jog; w(0, big ? 'LARGE_RADIAL_DIMENSION' : e.arc ? 'ARC_DIMENSION' : 'DIMENSION'); const xd = xt.attach(dimTxt(e), id, true, undefined, undefined, pin && ['ACAD_DIMASSOC', pin.h]); if (pin) pin.dict = xd; common(p, owner, id, undefined, xd); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
         // Chiều dài cung: AutoCAD đặt điểm 10 ở một phần ba; để ở giữa thì cung trên 180 độ bị đo sang phía kia khi cập nhật
         const third = () => { const a = dimArc(e), s = arcSpan(e).sw; return polar(a.c, a.r, a.a0 + a.sw / 2 - s / 6); };
         xy(10, two ? two[3] : k === 'radius' ? e.p1 : e.arc ? third() : g.def); const ray = !big && (k === 'radius' || k === 'diameter'), c0 = k === 'diameter' ? mid(e.p1, e.p2) : e.p1, u0 = unit(sub(e.p2, c0)); xy(11, ray ? add(c0, mul(u0, dot(sub(e.p3, c0), u0))) : g.at); // chữ bán kính luôn do người dùng đặt: AutoCAD nhận điểm trên tia, thiếu cờ 128 thì nó đưa chữ về chỗ mặc định khi tính lại
-        const along = e.rot % Math.PI, isY = Math.abs(along - Math.PI / 2) < 1e-9; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
+        const hx = e.hx ?? 0, side = norm(e.rot - hx) % Math.PI, isY = Math.abs(side - Math.PI / 2) < 1e-9, own = !isY && Math.min(side, Math.PI - side) > 1e-9, turn = k === 'ordinate' && own ? e.rot % Math.PI : hx; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
         w(70, (e.tp || ray ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: big ? 9 : 4, angular: two ? 2 : 5, ordinate: isY ? 6 : 70 }[k], 71, 5, 42, f(famOf(e) === 'angular' ? dimArc(e).sw : dimValue(e))); // số đo thật, đã nhân DIMLFAC; góc bằng radian
         { const t = e.arc && styleOf(e).s.arcsym !== 2 ? e.text?.replace(ARC_SIGN, '') : e.text; if (t) w(1, dimCode(e) !== undefined ? codeOut(dimCode(e)!).join('') : t.split('\n').map(esc).join('\\P')); } // dấu cung do kiểu kích thước vẽ, không nằm trong chữ
-        if (e.ta !== undefined) w(53, f(e.ta * R || 360));
+        if (e.ta !== undefined) w(53, f((e.ta - hx) * R || 360));
+        if (turn) w(51, f(norm(-turn) * R));
         w(3, esc(e.ds ? (childDim(e) ? parentName(e.ds.name) : e.ds.name) : styleName(e)));
-        if (k === 'ordinate') { if (!isY && Math.sin(along) > 1e-9) w(51, f(-along * R)); w(100, 'AcDbOrdinateDimension'); xy(13, e.p1); xy(14, e.p2); return dimXd(e); }
+        if (k === 'ordinate') { w(100, 'AcDbOrdinateDimension'); xy(13, e.p1); xy(14, e.p2); return dimXd(e); }
         if (two) { w(100, 'AcDb2LineAngularDimension'); xy(13, two[0]); xy(14, two[1]); xy(15, two[2]); xy(16, e.p3); return dimXd(e); }
         if (e.arc) { const a = dimArc(e), one = Math.abs(norm(ang(sub(e.p1, e.p4!)) - a.a0 + 1) - 1) < 1e-6, [q1, q2] = one ? [e.p1, e.p2] : [e.p2, e.p1]; w(100, 'AcDbArcDimension'); xy(13, e.p1); xy(14, e.p2); xy(15, e.p4!); w(70, e.x?.part ? 1 : 0, 40, f(norm(a.a0)), 41, f(norm(a.a0 + a.sw)), 71, e.x?.lead ? 1 : 0); xy(16, q1); xy(17, q2); return dimXd(e); }
         if (k === 'angular') { w(100, 'AcDb3PointAngularDimension'); xy(13, e.p1); xy(14, e.p2); xy(15, e.p4!); return dimXd(e); }

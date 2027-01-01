@@ -1,10 +1,11 @@
 /** Các câu hỏi và tiện ích dùng chung cho lệnh. */
 import { tr } from './lang';
-import { Pt, ang, len, norm, overlap, polar, pt, sub, unit } from './geom';
+import { Pt, ang, dist, len, norm, overlap, polar, pt, sub, unit } from './geom';
 import { CircleS, Entity, Shape, bbox, hitDist, poly } from './entities';
 import { expand } from './blocks';
 import * as O from './ops';
 import { unflip } from './table';
+import { restAt } from './dimgeo';
 import type { Ans, Ghost, Req, Runner } from './runner';
 
 export type G<T> = Generator<Req, T, Ans>;
@@ -72,7 +73,14 @@ export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
 export const rect = (a: Pt, b: Pt) => poly([a, pt(b.x, a.y), b, pt(a.x, b.y)], true);
 export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length > 400 ? [{ type: 'ghost', es, m }] : es.map(e => applied(e, m)));
 /** Áp m cho một đối tượng của bản vẽ: bảng và khung dung sai bị lật vẫn đọc xuôi, như AutoCAD. */
-export const applied = (e: Entity, m: O.Mat): Shape => unflip(O.transform(e as Shape, m), e as Shape);
+export const applied = (e: Entity, m: O.Mat): Shape => {
+  const r = unflip(O.transform(e as Shape, m), e as Shape);
+  // MIRRHATCH = 0: lật vùng gạch chỉ lật đường bao, mẫu giữ nguyên
+  if (r.type === 'hatch' && e.type === 'hatch' && !r.grad && m.a * m.d - m.b * m.c < 0) return { ...r, angle: e.angle, lines: e.lines };
+  // Phóng to thì chữ bán kính, đường kính đang ở chỗ mặc định bên ngoài vẫn ở chỗ mặc định
+  if (r.type === 'dim' && e.type === 'dim' && !r.x && Math.abs(Math.hypot(m.a, m.b) - 1) > 1e-9) { const a = restAt(e), b = a && dist(a, e.p3) < 0.1 * e.h ? restAt(r) : null; if (b) return { ...r, p3: b }; }
+  return r;
+};
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
 export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */

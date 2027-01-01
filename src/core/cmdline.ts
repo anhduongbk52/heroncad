@@ -1,11 +1,11 @@
 /** Lệnh dạng dòng lệnh, hỏi đúng thứ tự của AutoCAD để file .scr viết cho AutoCAD chạy được: -LAYER, -INSERT, -BLOCK, -LINETYPE, CLAYER, TEXTSTYLE, SOLID, CHANGE, -MTEXT. */
-import { toWorld } from './ucs';
+import { toUcs, toWorld } from './ucs';
 import { poly } from './entities';
 import { tr } from './lang';
 import { Layer, mkLayer } from './doc';
 import { InsertS, TextS, styled } from './entities';
-import { inBlock } from './bond';
-import { type Pt, same } from './geom';
+import { blockEnts } from './bond';
+import { type Pt, pt, same } from './geom';
 import { mkHatch } from './hatch';
 import { updateFields, wrap } from './table';
 import { STD, sameKey } from './dwgprops';
@@ -72,7 +72,7 @@ function* cBlock(h: Runner): Cmd {
   if (old?.xref) err(tr`"${old.name}" là bản vẽ tham chiếu. Hãy đặt tên khác.`);
   if (old && (yield* askOpt(tr`Khối "${old.name}" đã có. Định nghĩa lại và cập nhật mọi chỗ đã chèn?`, { Y: tr('Có'), N: tr('Không') }, 'N')) === 'N') return;
   const p = yield* askPt(tr('Điểm gốc của khối')); if (!isPt(p)) return; const es = yield* select(h, tr('Chọn đối tượng tạo khối, Enter để tiếp tục')); if (!es.length) return;
-  if (es.some(e => e.type === 'viewport')) err(tr('Khối không chứa được khung nhìn.')); const e = h.doc.defineBlock({ name: old?.name ?? n, base: p, ents: inBlock(es) }); if (e) err(e);
+  if (es.some(e => e.type === 'viewport')) err(tr('Khối không chứa được khung nhìn.')); const e = h.doc.defineBlock({ name: old?.name ?? n, base: p, ents: blockEnts(h.ucs, es, p) }); if (e) err(e);
   h.doc.remove(es.map(e => e.id)); h.sel.clear(); h.mem.block = old?.name ?? n; h.log(tr`Đã tạo khối "${h.mem.block}" từ ${es.length} đối tượng.`);
 }
 function* cLinetype(h: Runner): Cmd {
@@ -108,8 +108,8 @@ function* cMtext(h: Runner): Cmd {
   const a = yield* askPt(tr('Góc thứ nhất của khung chữ')); if (!isPt(a)) return;
   let st = h.doc.textStyle, z = st.h || h.mem.textH, rot = 0, j = 'TL', w = 0, p = a; const J = 'TL TC TR ML MC MR BL BC BR'.split(' ');
   for (;;) {
-    const b = yield* askPt(tr('Góc đối diện của khung chữ'), { ...(h.ucs.a ? { preview: q => [poly(h.corners(a, q), true)] } : { box: a }), opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
-    if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, u = h.ucs, A = h.inU(a), B = h.inU(b), x0 = Math.min(A.x, B.x), y1 = Math.max(A.y, B.y); w = Math.abs(A.x - B.x); p = toWorld(u, { x: x0 + w * f, y: y1 - Math.abs(A.y - B.y) * g }); break; }
+    const b = yield* askPt(tr('Góc đối diện của khung chữ'), { ...(h.ucs.a || rot ? { preview: q => { const u = { o: a, a: h.ucs.a + rot * deg }, B = toUcs(u, q); return [poly([pt(0, 0), pt(B.x, 0), B, pt(0, B.y)].map(k => toWorld(u, k)), true)]; } } : { box: a }), opts: { H: tr('Chiều cao chữ'), J: tr('Căn lề'), R: tr('Góc xoay (độ)'), S: tr('Kiểu chữ'), W: tr('Bề rộng') } }); if (!b) return;
+    if (isPt(b)) { const i = J.indexOf(j), f = (i % 3) / 2, g = Math.floor(i / 3) / 2, u = { o: h.ucs.o, a: h.ucs.a + rot * deg }, A = toUcs(u, a), B = toUcs(u, b), x0 = Math.min(A.x, B.x), y1 = Math.max(A.y, B.y); w = Math.abs(A.x - B.x); p = toWorld(u, { x: x0 + w * f, y: y1 - Math.abs(A.y - B.y) * g }); break; }
     if (!('opt' in b)) continue;
     if (b.opt === 'H') z = h.mem.textH = (yield* askDist(h, tr('Chiều cao chữ'), z, v => v > 0))!; else if (b.opt === 'R') rot = (yield* askTurn(h, tr('Góc xoay (độ)'), a, 0)) ?? 0;
     else if (b.opt === 'J') j = yield* askOpt(tr('Căn theo'), Object.fromEntries(J.map(k => [k, k])), j); else if (b.opt === 'W') { w = (yield* askDist(h, tr('Bề rộng (0: không ngắt dòng)'), 0, v => v >= 0))!; break; }

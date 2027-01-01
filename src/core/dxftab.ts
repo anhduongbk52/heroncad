@@ -169,8 +169,8 @@ export class TabOut {
   /** Ghi một trường, trả handle; undefined nếu không còn mã nào dùng được. Đối tượng nguồn không còn thì tham chiếu rỗng, như AutoCAD, để các trường khác trong chữ vẫn sống. */
   field(fl: Fld, owner: string, react = false, mt = false, tab?: Tab): string | undefined {
     const { w, H, esc, f } = this.o;
-    const cs = pieces(fl.t).filter(p => p.code), gone = (s: string) => refsIn(s).some(i => i !== 0 && !this.o.refOf(i));
-    if (!cs.length || cs.every(p => gone(p.s))) return undefined; // chỉ còn nguồn đã mất: để chữ thường thì AutoCAD không đổi nó thành ####
+    const cs = pieces(fl.t).filter(p => p.code), gone = (s: string) => refsIn(s).some(i => i < 0 && !this.o.refOf(i));
+    if (!cs.length || cs.every(p => gone(p.s))) return undefined; // nguồn có trong file gốc mà không đọc được: số đang hiện có thể vẫn đúng, để chữ thường thì AutoCAD không đổi nó thành ####. Nguồn đã xóa thì vẫn ghi, tham chiếu rỗng
     const all = codesIn(fl.t), kept = fl.vals?.l.length === all.length ? fl.vals : undefined, env = this.env(tab), seen = seenOf(fl); let nth = 0;
     /** Phần giá trị của mã thứ k: của file nếu trường chưa đổi, không thì tính. AutoCAD tính chiều cao hàng của bảng theo giá trị này. */
     const tail = (code: string, k: number, shown?: string): (number | string)[] => {

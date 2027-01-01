@@ -2,6 +2,7 @@
 import { tr } from './lang';
 import { add, dist, dot, mid, mul, Pt, sub, unit } from './geom';
 import { DimS, Entity, Shape, bbox, prims, nearest } from './entities';
+import { flatOf } from './ucs';
 import { G, askOpt, askPt, isPt, select } from './ask';
 import { isPick, pickOne } from './commands2';
 import { expand } from './blocks';
@@ -33,7 +34,7 @@ function* cDimBreak(h: Runner): Cmd {
 function* cDimJogged(h: Runner): Cmd {
   const a = yield* pickOne(h, tr('Chọn cung hoặc đường tròn')); if (!isPick(a)) return;
   const ps = prims(a.e), k = ps[Math.min(ps.length - 1, Math.max(0, Math.floor(nearest(a.e, a.p)?.u ?? 0)))]; if (k?.k !== 'a') return err(tr('Đối tượng không phải đường tròn hay cung.'));
-  const o = k.c, r = k.r, base = (q: Pt): DimS => { const u = dist(q, o) > 1e-9 ? unit(sub(q, o)) : { x: 1, y: 0 }; return { type: 'dim', kind: 'radius', p1: o, p2: add(o, mul(u, r)), p3: q, rot: 0, ...h.doc.dimProps('radius') }; };
+  const o = k.c, r = k.r, base = (q: Pt): DimS => { const u = dist(q, o) > 1e-9 ? unit(sub(q, o)) : { x: 1, y: 0 }; return { type: 'dim', kind: 'radius', p1: o, p2: add(o, mul(u, r)), p3: q, rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps('radius') }; };
   const c = yield* askPt(tr('Tâm thay thế')); if (!isPt(c)) return;
   // Chữ và đoạn nhọn nằm giữa cung và chỗ gập
   const mk = (q: Pt, j: Pt): DimS => { const d: DimS = { ...base(q), x: { jog: { c, j } } }, g = jogPts(d, Math.PI / 4), u = unit(sub(d.p2, o)); if (!g) return d; const t = dot(sub(q, o), u), lo = dot(sub(g.q, o), u); return { ...d, p3: add(o, mul(u, t > r || (t > lo && t < r) ? t : (lo + r) / 2)) }; };

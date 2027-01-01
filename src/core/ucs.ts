@@ -1,5 +1,5 @@
 /** Hệ trục người dùng (UCS): gốc và góc quay trong mặt phẳng bản vẽ. Hình luôn lưu theo hệ trục gốc (World). */
-import { Pt, add, ang, cross, pt, sub } from './geom';
+import { Pt, add, ang, cross, norm, pt, sub } from './geom';
 import { turned } from './tiles';
 import { type Mat, compose, rotation, translate } from './ops';
 import type { Doc } from './doc';
@@ -11,6 +11,8 @@ export const isWorld = (u: Ucs) => !u.a && !u.o.x && !u.o.y;
 /** Tọa độ của điểm p trong hệ trục u, và ngược lại. */
 export const toUcs = (u: Ucs, p: Pt): Pt => (isWorld(u) ? p : turned(sub(p, u.o), -u.a));
 export const toWorld = (u: Ucs, p: Pt): Pt => (isWorld(u) ? p : add(u.o, turned(p, u.a)));
+/** Phương ngang của chữ kích thước vẽ trong hệ trục u. */
+export const flatOf = (u: Ucs): { hx?: number } => (u.a ? { hx: norm(u.a) } : {});
 /** Phép đưa hình từ hệ trục u về bản vẽ, và ngược lại. */
 export const outOf = (u: Ucs): Mat => compose(translate(u.o), rotation(pt(0, 0), u.a));
 export const into = (u: Ucs): Mat => compose(rotation(pt(0, 0), -u.a), translate(pt(-u.o.x, -u.o.y)));

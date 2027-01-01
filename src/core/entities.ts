@@ -56,7 +56,7 @@ export interface Cut { v: Pt[]; off?: true; inv?: true }
  * ordinate: p1 = điểm cần ghi, p2 = đầu đường dẫn, p4 = gốc tọa độ, rot = phương đo (0: tọa độ X).
  * radius: p1 = tâm, p2 = điểm trên cung. diameter: p1, p2 = hai điểm đối tâm. p3 = vị trí chữ.
  */
-export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm: ngắt, gập, khung kiểm tra. */ x?: DimX; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number; /** Chỗ bám của các điểm vào hình (DIMASSOC = 2). */ bond?: Pin[] }
+export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm: ngắt, gập, khung kiểm tra. */ x?: DimX; kind: 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate'; p1: Pt; p2: Pt; p3: Pt; /** Đỉnh góc, chỉ có ở kích thước góc; p3 cho biết cung nằm ở phía nào. */ p4?: Pt; /** Chỗ người dùng đặt chữ (tâm chữ), góc chữ, góc đường gióng: chỉ có khi khác mặc định, góc tính từ trục X. */ tp?: Pt; ta?: number; ob?: number; /** Phương ngang để xếp chữ cho dễ đọc: trục X của hệ trục lúc vẽ, không đổi khi xoay hay lật kích thước, như AutoCAD. */ hx?: number; /** Kích thước góc giữa hai đường: hai đầu của từng đường, để biết chỗ nào cần đường gióng. */ ln?: [Pt, Pt, Pt, Pt]; /** Kích thước góc nhưng ghi chiều dài cung: p1, p2 là hai đầu cung, p4 là tâm. */ arc?: boolean; rot: number; h: number; dec: number; text?: string; /** Mã MTEXT gốc của chữ gõ, còn đúng khi s bằng text. */ code?: { raw: string; s: string }; /** Trường trong chữ gõ, còn hiệu lực khi v bằng text. */ fld?: Fld; /** Kiểu kích thước và các giá trị đặt riêng; h, dec, st, lf là giá trị đang dùng, có thể khác kiểu. */ ds?: DimStyle; ov?: DimOver; /** Hệ số nhân giá trị đo (DIMLFAC), khi ghi kích thước trên giấy cho hình qua khung nhìn. */ lf?: number; /** Chỗ bám của các điểm vào hình (DIMASSOC = 2). */ bond?: Pin[] }
 export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }
@@ -196,6 +196,12 @@ export function dimValue(d: DimS): number {
 export function dimArc(d: DimS): ArcP {
   const c = d.p4!, a = ang(sub(d.p1, c)), b = ang(sub(d.p2, c)), q = ang(sub(d.p3, c)), first = norm(q - a) <= norm(b - a);
   return { k: 'a', c, r: dist(c, d.p3), a0: first ? a : b, sw: first ? norm(b - a) : norm(a - b) };
+}
+/** Hai đường tạo góc, nếu còn đúng với ba điểm của kích thước. */
+export function angLines(d: DimS): [Pt, Pt, Pt, Pt] | null {
+  const l = d.ln, c = d.p4; if (!l || !c || d.kind !== 'angular' || d.arc) return null;
+  const T = 1e-7 * Math.max(1, ...l.flatMap(p => [Math.abs(p.x), Math.abs(p.y)])), on = (p: Pt, a: Pt, b: Pt) => dist(a, b) > 1e-9 && Math.abs(cross(sub(p, a), unit(sub(b, a)))) <= T * Math.max(1, dist(p, a) / dist(a, b));
+  return on(d.p1, l[0], l[1]) && on(c, l[0], l[1]) && on(d.p2, l[2], l[3]) && on(c, l[2], l[3]) ? l : null;
 }
 /** Chọn trên hai đường (cắt nhau tại c) hai điểm thuộc hai tia ôm lấy q; null nếu song song. */
 export function rays(c: Pt, l1: Pt[], l2: Pt[], q: Pt): [Pt, Pt] | null {

@@ -1,6 +1,6 @@
 /** Hình song song đủ các trường hợp như AutoCAD: rãnh hẹp tự khép lại, chỗ thắt tách thành nhiều hình. */
 import { ArcP, Box, Prim, Pt, TAU, add, ang, cross, dist, intersect, mul, norm, overlap, perp, primAt, primNearest, primTangent, same, sub, unit } from './geom';
-import { PolyS, Shape, Vtx, isClosed, prims } from './entities';
+import { PolyS, Shape, Vtx, curveLen, isClosed, prims } from './entities';
 import { fitSpline } from './spline';
 import { tr } from './lang';
 import { OpError, meet, offset } from './ops';
@@ -36,12 +36,13 @@ const tooFar = () => new OpError(tr('Khoảng cách quá lớn so với hình.')
 
 /**
  * Cắt đường thô tại mọi chỗ nó tự gặp nó, bỏ các khúc không hợp lệ rồi nối lại.
- * bad: điểm q của đoạn thô id nằm quá gần hình gốc.
+ * bad: điểm q của đoạn thô id nằm quá gần hình gốc. rim: vòng tròn quanh hai đầu hở của hình gốc, đường thô ra khỏi đó mới hợp lệ.
  */
-function untangle(raw: Raw[], closed: boolean, tol: number, bad: (q: Pt, id: number) => boolean): { ids: Piece[]; closed: boolean }[] {
+function untangle(raw: Raw[], closed: boolean, tol: number, bad: (q: Pt, id: number) => boolean, rim: Seg[] = []): { ids: Piece[]; closed: boolean }[] {
   const ps = raw.map(r => r.p), cuts = ps.map(() => [0, 1]), L = ps.map(p => (p.k === 's' ? dist(p.a, p.b) : p.r * Math.abs(p.sw)));
   const mark = (i: number, q: Pt) => { const h = primNearest(ps[i], q); if (h.d <= tol) cuts[i].push(h.s); };
   pairs(ps, tol, (i, j) => { for (const q of [...intersect(ps[i], ps[j]), ...[ps[i], ps[j]].flatMap(p => [primAt(p, 0), primAt(p, 1)])]) { mark(i, q); mark(j, q); } });
+  ps.forEach((p, i) => { for (const c of rim) for (const q of intersect(p, c)) mark(i, q); });
   let l: (Piece & { m: Pt })[] = [];
   ps.forEach((p, id) => {
     const c = cuts[id].sort((a, b) => a - b); let t0 = 0;
@@ -82,7 +83,9 @@ function polyOffsets(e: PolyS, d: number): Shape[] {
   const src: Raw[] = (prims(e) as Seg[]).map((p, i) => ({ p, w: { w0: e.v[i].w0, w1: e.v[i].w1 } })).filter(({ p }) => p.k === 'a' || dist(p.a, p.b) > 1e-9), n = src.length, D = Math.abs(d);
   const far = Math.max(...e.v.map(v => Math.max(Math.abs(v.x), Math.abs(v.y)))), tol = Math.max(1e-9, D * 1e-7, far * 1e-11);
   let one: PolyS | null = null; try { one = offset(e, d) as PolyS; } catch (x) { if (!(x instanceof OpError)) throw x; }
-  if (one && (!crosses(one, tol) || crosses(e, tol, true))) return [one];
+  // Cung co quá tâm có khi không tự cắt nhưng lại chạy sát nét gốc: phải xét cả khoảng cách
+  const close = (l: PolyS) => prims(l).some(p => { for (let i = 1; i < 16; i++) { const q = primAt(p, i / 16); if (src.some(x => { const b = boxP(x.p); return q.x > b.x0 - D && q.x < b.x1 + D && q.y > b.y0 - D && q.y < b.y1 + D && primNearest(x.p, q).d < D * (1 - 1e-5) - 10 * tol; })) return true; } return false; });
+  if (one && (crosses(e, tol, true) || (!crosses(one, tol) && !close(one)))) return [one];
   // r âm: cung đã co qua tâm, giữ lại để đường thô liền mạch, phép lọc sau đó tự bỏ
   const off = src.map(({ p }) => { if (p.k === 's') { const v = mul(perp(unit(sub(p.b, p.a))), d); return { k: 's' as const, a: add(p.a, v), b: add(p.b, v) }; } const r = p.r - Math.sign(p.sw) * d; return r >= 0 ? { ...p, r } : { ...p, r: -r, a0: p.a0 + Math.PI }; });
   const dead = off.map((p, i) => p.k === 'a' && ((src[i].p as ArcP).r - Math.sign((src[i].p as ArcP).sw) * d) <= tol), head: Pt[] = off.map(p => primAt(p, 0)), tail = off.map(p => primAt(p, 1));
@@ -104,7 +107,8 @@ function polyOffsets(e: PolyS, d: number): Shape[] {
   });
   const base = src.map(x => ({ p: x.p, b: boxP(x.p) })), slack = Math.max(10 * tol, D * 1e-6);
   const bad = (q: Pt, id: number) => base.some(({ p, b }) => q.x > b.x0 - D && q.x < b.x1 + D && q.y > b.y0 - D && q.y < b.y1 + D && primNearest(p, q).d < D - slack) || spikes.some(({ i, j, v }) => raw[id].of !== i && raw[id].of !== j && inside(q, v, slack));
-  const runs = untangle(raw, e.closed, tol, bad); if (!runs.length || (e.closed && runs.some(r => !r.closed))) {
+  const rim = e.closed ? [] : [primAt(src[0].p, 0), primAt(src[n - 1].p, 1)].map((c): Seg => ({ k: 'a', c, r: D, a0: 0, sw: TAU }));
+  const runs = untangle(raw, e.closed, tol, bad, rim); if (!runs.length || (e.closed && runs.some(r => !r.closed))) {
     if (crosses(e, tol, true)) return [offset(e, d, true)];
     const t = trimCorners(e, tol); if (t) return polyOffsets(t, d); throw tooFar();
   }
@@ -129,6 +133,7 @@ function curveOffsets(e: Shape, d: number): Shape[] {
     let parts = [0, ...brk].map((s, i, a) => l.slice(s, a[i + 1] ?? l.length)); if (r.closed && !wrap && parts.length > 1) parts = [[...parts.pop()!, ...parts[0]], ...parts.slice(1)];
     for (const q of parts) { const v = [q[0].a, ...q.map(x => x.b)]; if (v.length < 4) continue; const k = Math.max(1, Math.floor(v.length / 60)), w = v.filter((_, i) => i === v.length - 1 || (i % k === 0 && v.length - 1 - i >= k)), s = fitSpline(w, false); if (s) { const { fit, ...g } = s; out.push(g); } }
   }
+  const size = out.map(s => curveLen(s) ?? 0), most = Math.max(...size); if (out.length > 1) return out.filter((_, i) => size[i] > most * 1e-3); // bỏ mẩu vụn ở chỗ hai nhánh cắt nhau
   if (!out.length) throw new OpError(tr('Khoảng cách lớn hơn bán kính cong của hình.'));
   return out;
 }

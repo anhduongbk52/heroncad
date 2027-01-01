@@ -1,5 +1,5 @@
 /** Các lệnh bổ sung theo AutoCAD: dấu tâm, chuỗi kích thước, chia đều, sao chép thuộc tính, layer, dọn dẹp... */
-import { WORLD, into, isWorld } from './ucs';
+import { WORLD, flatOf, into, isWorld } from './ucs';
 import { refPath } from './refs';
 import { tr } from './lang';
 import { ArcP, Prim, Pt, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, len, lerp, mid, mul, norm, perp, polar, primAt, primLen, primTangent, pt, same, sub, unit } from './geom';
@@ -51,7 +51,7 @@ export const round = (e: Entity, q: Pt): { c: Pt; r: number } | null => {
   return p.k === 'a' ? p : null;
 };
 const lastDim = (h: Runner) => h.doc.list().filter((e): e is Entity & DimS => e.type === 'dim' && (e.kind === 'linear' || e.kind === 'aligned')).at(-1);
-const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...h.doc.dimProps(d.kind), ...d });
+const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps(d.kind), ...d });
 
 // ---------- Dấu tâm và đường tâm ----------
 /** Theo biến DIMCEN: dương = dấu cộng, âm = thêm đường tâm vượt ra ngoài đường tròn, 0 = không vẽ. */
@@ -152,7 +152,7 @@ function* cDimAngular(h: Runner): Cmd {
   if (!isPick(b)) return;
   const m = b.v, c = intersect({ k: 's', ...ab(l) }, { k: 's', ...ab(m) }, true, true)[0];
   if (!c) throw new O.OpError(tr('Hai đường song song nên không có góc.'));
-  yield* place(c, q => { const r = rays(c, [l.a, l.b], [m.a, m.b], q); return r && mkDim(h, { kind: 'angular', p1: r[0], p2: r[1], p3: q, p4: c }); }, [a.p, b.p]);
+  yield* place(c, q => { const r = rays(c, [l.a, l.b], [m.a, m.b], q); return r && mkDim(h, { kind: 'angular', p1: r[0], p2: r[1], p3: q, p4: c, ln: [l.a, l.b, m.a, m.b] }); }, [a.p, b.p]);
 }
 const ab = (l: LineS) => ({ a: l.a, b: l.b });
 /** Nối tiếp hoặc chung gốc từ kích thước thẳng gần nhất. */
@@ -169,7 +169,7 @@ const chain = (baseline: boolean) => function* (h: Runner): Cmd {
   while (prev) {
     const d: DimS = prev, rot = d.kind === 'linear' ? d.rot : ang(sub(d.p2, d.p1)), n = polar(pt(0, 0), 1, rot + Math.PI / 2);
     const g = dot(sub(d.p3, d.p1), n) < 0 ? -1 : 1, p1 = baseline ? d.p1 : d.p2, p3 = baseline ? add(d.p3, mul(n, g * (() => { const { s, k } = styleOf(d); return s.dli * k; })())) : d.p3;
-    const mk = (q: Pt): DimS => ({ type: 'dim', kind: 'linear', p1, p2: q, p3, rot, h: d.h, dec: d.dec, ...(d.st && { st: d.st }), ...(d.ds && { ds: d.ds }), ...(d.ov && { ov: d.ov }) });
+    const mk = (q: Pt): DimS => ({ type: 'dim', kind: 'linear', p1, p2: q, p3, rot, ...flatOf(h.ucs), h: d.h, dec: d.dec, ...(d.st && { st: d.st }), ...(d.ds && { ds: d.ds }), ...(d.ov && { ov: d.ov }) });
     const a = yield* askPt(tr('Gốc đường gióng tiếp theo, Enter để kết thúc'), { opts: { S: tr('Chọn kích thước gốc', 'nút'), ...(marks.length && { U: tr('Lùi') }) }, preview: q => (dimValue(mk(q)) > 1e-9 ? [mk(q)] : []) });
     if (!a) return;
     if (!isPt(a)) { if ('opt' in a && a.opt === 'U') { const [n, p] = marks.pop()!; h.doc.back(n); prev = p; } else prev = yield* pick(); continue; }

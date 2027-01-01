@@ -1,5 +1,5 @@
 /** Gạch mặt cắt liên kết: tạo liên kết với đường bao, tính lại vùng gạch khi đường bao đổi, nối lại liên kết khi sao chép. */
-import { Pt, add, boxOf, dist, len, mul, sub } from './geom';
+import { Pt, TAU, add, boxOf, dist, len, mul, norm, sub } from './geom';
 import { Bond, Entity, HatchS, Shape, Vtx, bbox, edges, isClosed } from './entities';
 import { flatten, inside, sameForm } from './hatch';
 import { Loop, buildRegions, faceAt, trace } from './region';
@@ -7,6 +7,7 @@ import { bare } from './width';
 import { rebondDims } from './dimbond';
 import { localize } from './table';
 import * as O from './ops';
+import type { Ucs } from './ucs';
 
 /** Một vòng biên và các đối tượng tạo nên nó. */
 export interface Rim { v: Vtx[]; of: Entity[]; /** Dò từ điểm bấm. */ pick?: boolean }
@@ -164,3 +165,8 @@ export const rimsOf = (ls: readonly Loop[], es: readonly Entity[]): Rim[] => ls.
   while (rest.length) { const n = new Map<number, number>(); for (const s of rest) for (const o of s) n.set(o, (n.get(o) ?? 0) + 1); const [best] = [...n].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]; out.push(es[best]); rest = rest.filter(s => !s.includes(best)); }
   return { v: l.v, of: out };
 });
+/** Hình của khối sắp tạo: ghi theo trục của hệ trục đang dùng, gốc p giữ nguyên chỗ, như AutoCAD. */
+export function blockEnts(u: Ucs, es: readonly Entity[], p: Pt): Entity[] {
+  const a = u.a; if (!a) return inBlock(es);
+  const M = O.rotation(p, -a); return inBlock(es, es.map(e => { const n = { ...O.transform(e as Shape, M), id: e.id } as Entity; if (n.type !== 'dim') return n; const { hx, ...g } = n, k = norm((hx ?? 0) - a); return Math.min(k, TAU - k) < 1e-9 ? g : { ...g, hx: k }; }));
+}

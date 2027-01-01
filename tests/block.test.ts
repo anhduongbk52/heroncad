@@ -62,7 +62,7 @@ describe('khối', () => {
     const l = k[0] as unknown as LineS; expect(l.b.x).toBeCloseTo(100); expect(l.b.y).toBeCloseTo(120);
     expect(k[0].layer).toBe('A'); expect(k[1].layer).toBe('B'); expect(r.doc.colorOf(k[1])).toBe(1); expect((k[2] as unknown as TextS).s).toBe('Máy biến áp');
     expect(r.hit(pt(100, 110), 0.5)?.id).toBe(e.id);
-    const m = O.transform(e as Shape, O.mirroring(pt(0, 0), pt(0, 1))); expect(bbox(m).x1).toBeCloseTo(-bbox(e).x0, 0);
+    const m = O.transform(e as Shape, O.mirroring(pt(0, 0), pt(0, 1))); expect(bbox(m).x1).toBeCloseTo(-bbox(e).x0 - 0.27 * 6, 2); // nét dưới của chữ y, p nằm trong khung lật, như AutoCAD
   });
   it('định nghĩa lại cập nhật mọi chỗ chèn, giữ thuộc tính, hoàn tác được', () => {
     const r = setup(); r.go('I', 'Khung', '100,100', 'ABC', '');

@@ -37,7 +37,7 @@ const keeps = (p: SA, e: End, q?: Pt): boolean => {
 /** Mọi cung bán kính r tiếp xúc cả hai đường; r = 0: các chỗ hai đường gặp nhau. */
 function fits(p: SA, q: SA, r: number, qp?: Pt, qq?: Pt): Fit[] {
   if (r < 1e-9) return intersect(p, q, true, true).map(x => {
-    const side = (k: SA, w?: Pt) => { const s = along(k, x), L = span(k); return w && within(k, x) ? along(k, primAt(k, primNearest(k, w).s)) <= s : k.k === 's' ? s > 0.5 : s <= L || s - L < TAU - s; };
+    const side = (k: SA, w?: Pt) => { const s = along(k, x), L = span(k); return w && within(k, x) ? along(k, primAt(k, primNearest(k, w).s)) <= s : k.k === 's' ? s > 0.5 : s > L && w ? along(k, primAt(k, primNearest(k, w).s)) > L / 2 : s <= L || s - L < TAU - s; }; // ngoài cung thì kéo dài đầu gần chỗ bấm
     return { a: { t: x, fwd: side(p, qp) }, b: { t: x, fwd: side(q, qq) }, c: x, sw: 0 };
   });
   const out: Fit[] = [];
@@ -86,17 +86,21 @@ const shapeOf = (e: Shape, p: SA): Shape => {
 /** Bo hoặc vát hai đối tượng khác nhau. Có đa tuyến thì poly là hình đã nối liền, thay cho cả hai. */
 export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): { a: Shape; b: Shape; join: Shape | null; poly?: PolyS } {
   const A = primOf(a, qa), B = primOf(b, qb), fillet = 'r' in c, r = fillet ? c.r : 0;
-  // Đa tuyến nhiều cạnh phải giữ lại đầu nối với phần còn lại của nó
-  const lock = (x: typeof A, q: Pt) => (x.v && !x.one ? primAt(x.p, 0) : q), pa = lock(A, qa), pb = lock(B, qb); let p = A.p, q = B.p, join: Shape | null, bulge = 0;
+  // Phía được bấm là phía giữ lại; không phải phía nối với phần còn lại của đa tuyến thì bỏ phần còn lại, như AutoCAD
+  const cut = (x: typeof A, a: Pt) => { if (x.v && !x.one && !same(a, primAt(x.p, 0))) { x.v = x.v.slice(-2); x.one = true; } }; let p = A.p, q = B.p, join: Shape | null, bulge = 0;
   if (p.k === 's' && q.k === 's') {
-    const l1 = line(p.a, p.b), l2 = line(q.a, q.b), par = Math.abs(cross(unit(sub(p.b, p.a)), unit(sub(q.b, q.a)))) < 1e-9, R = fillet && par ? round(l1, A.v && !A.one ? p.b : qa, l2) : cornerLines(l1, pa, l2, pb, c);
-    if ((A.v && !A.one && !same(R.l1.a, p.a)) || (B.v && !B.one && !same(R.l2.a, q.a))) throw new OpError(tr('Hai đường không gặp nhau.')); // chỗ gặp nằm sau cạnh, phải bỏ phần còn lại của đa tuyến
+    const l1 = line(p.a, p.b), l2 = line(q.a, q.b), par = Math.abs(cross(unit(sub(p.b, p.a)), unit(sub(q.b, q.a)))) < 1e-9, R = fillet && par ? round(l1, A.v && !A.one ? p.b : qa, l2) : cornerLines(l1, qa, l2, qb, c);
+    if (!par) { cut(A, R.l1.a); cut(B, R.l2.a); } else if ((A.v && !A.one && !same(R.l1.a, p.a)) || (B.v && !B.one && !same(R.l2.a, q.a))) throw new OpError(tr('Hai đường không gặp nhau.'));
     p = { k: 's', a: R.l1.a, b: R.l1.b }; q = { k: 's', a: R.l2.a, b: R.l2.b }; join = R.join;
   } else {
     if (!fillet && ('a' in c || c.d1 || c.d2)) throw new OpError(tr('Chỉ vát được góc giữa hai cạnh thẳng.'));
-    const far = (f: Fit) => dist(f.a.t, qa) + dist(f.b.t, qb), ok = (x: typeof A, e: End) => !x.v || x.one || e.fwd;
-    const f = fits(p, q, r, pa, pb).filter(f => ok(A, f.a) && ok(B, f.b) && keeps(p, f.a, pa) && keeps(q, f.b, pb)).sort((x, y) => far(x) - far(y))[0]; if (!f) throw r ? small() : new OpError(tr('Hai đường không gặp nhau.'));
-    p = trimTo(p, f.a); q = trimTo(q, f.b); bulge = Math.tan(f.sw / 4); join = f.sw ? arcFromBulge(f.a.t, f.b.t, bulge) : null;
+    const far = (f: Fit) => dist(f.a.t, qa) + dist(f.b.t, qb), near = r < 1e-9;
+    // Như AutoCAD: tâm cung bo nằm cùng phía với chỗ bấm của nét kia, không lấy vòng ôm trọn hình tròn. Còn hai vòng thì đường thẳng chọn theo chỗ bấm của nó, hai cung chọn theo tổng khoảng cách
+    const side = (k: SA, x: Pt) => (k.k === 's' ? cross(sub(k.b, k.a), sub(x, k.a)) > 0 : dist(x, k.c) < k.r);
+    const fair = (k: SA, e: End, c: Pt, w: Pt) => side(k, c) === side(k, w) && (k.k === 's' || dot(sub(e.t, k.c), sub(c, k.c)) > 0);
+    const gap = (f: Fit) => ((p.k === 'a') === (q.k === 'a') ? far(f) : p.k === 's' ? dist(f.a.t, qa) : dist(f.b.t, qb));
+    const f = fits(p, q, r, qa, qb).filter(f => (near ? keeps(p, f.a, qa) && keeps(q, f.b, qb) : fair(p, f.a, f.c, qb) && fair(q, f.b, f.c, qa))).sort((x, y) => gap(x) - gap(y))[0]; if (!f) throw r ? small() : new OpError(tr('Hai đường không gặp nhau.'));
+    p = trimTo(p, f.a); q = trimTo(q, f.b); cut(A, primAt(p, 0)); cut(B, primAt(q, 0)); bulge = Math.tan(f.sw / 4); join = f.sw ? arcFromBulge(f.a.t, f.b.t, bulge) : null;
   }
   if (!A.v && !B.v) return { a: shapeOf(a, p), b: shapeOf(b, q), join };
   if (full(p) || full(q)) throw new OpError(tr('Không nối được đa tuyến với hình tròn.'));
@@ -119,10 +123,9 @@ export function bridge(es: Shape[]): Shape | null {
   }
   if (es.every((e): e is ArcS => e.type === 'arc')) {
     const e = es[0], T = Math.max(1e-6, e.r * 1e-9); if (es.some(x => dist(x.c, e.c) > T || Math.abs(x.r - e.r) > T)) return null;
-    // Bỏ khoảng hở lớn nhất, các khoảng còn lại được lấp
-    const l = es.map(x => ({ a: norm(x.a0), w: sweep(x.a0, x.a1) })).sort((a, b) => a.a - b.a); let best = { g: -Infinity, from: 0, to: 0 };
-    l.forEach((x, i) => { const reach = Math.max(...l.map((y, j) => y.a + y.w - (j > i ? TAU : 0))), nx = i + 1 < l.length ? l[i + 1].a : l[0].a + TAU, g = nx - reach; if (g > best.g) best = { g, from: nx, to: reach }; });
-    return best.g < 1e-9 ? { type: 'circle', c: e.c, r: e.r } : { ...e, a0: norm(best.from), a1: norm(best.to) };
+    // Nối ngược chiều kim đồng hồ từ cung được chọn đầu tiên tới đầu xa nhất, như AutoCAD
+    const far = Math.max(...es.map(x => { const a = norm(x.a0 - e.a0); return (a > TAU - 1e-9 ? 0 : a) + sweep(x.a0, x.a1); }));
+    return far > TAU - 1e-9 ? { type: 'circle', c: e.c, r: e.r } : { ...e, a1: norm(e.a0 + far) };
   }
   return null;
 }

@@ -2,7 +2,7 @@
 import { unflip } from './table';
 import { mlLines, mlStyle } from './mline';
 import { tr } from './lang';
-import { G, askNum, askOpt, askPt, askFree, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap, askAng, askDist, back } from './ask';
+import { G, applied, askNum, askOpt, askPt, askFree, askText, circle, clone, deg, erased, isPt, moved, num, select, strip, swap, askAng, askDist, back } from './ask';
 import { Pt, add, ang, cross, dist, dot, mid, mul, perp, polar, primAt, primTangent, pt, same, sub, unit, norm } from './geom';
 import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly, prims, readable, textBox, textCorners, uTol } from './entities';
 import { Picked, isPick, pickAs, pickOne } from './commands2';
@@ -159,7 +159,7 @@ function* cOops(h: Runner): Cmd { const es = erased.get(h.doc), back = es ? h.do
 function* cMocoro(h: Runner): Cmd {
   const es = yield* select(h); if (!es.length) return;
   const b = O.boundsOf(es as Shape[])!, first = yield* askPt(tr('Điểm gốc')); let o = isPt(first) ? first : mid(pt(b.x0, b.y0), pt(b.x1, b.y1));
-  const now = () => es.flatMap(e => h.doc.get(e.id) ?? []), go = (m: O.Mat) => now().forEach(e => h.doc.replace(e.id, O.transform(e as Shape, m)));
+  const now = () => es.flatMap(e => h.doc.get(e.id) ?? []), go = (m: O.Mat) => now().forEach(e => h.doc.replace(e.id, applied(e, m)));
   for (;;) {
     const k = yield* askOpt(tr('Việc cần làm với phần chọn'), { M: tr('Di chuyển'), C: tr('Sao chép'), R: tr('Xoay'), S: tr('Tỷ lệ'), B: tr('Điểm gốc'), X: tr('Xong') }, 'X');
     if (k === 'X') return;
