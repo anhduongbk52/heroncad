@@ -7,7 +7,7 @@ import {
 } from './geom';
 import { SplineS, bezOf } from './spline';
 import { HatchLine, inHatch, flatLoops } from './hatch';
-import { type Rich, layout } from './mtext';
+import { type Rich, frameOut, layout } from './mtext';
 import { FONTS, faceOf, type Face, type Styled, type TextStyle } from './style';
 import { type Ink, setText } from './glyphs';
 import type { DimX } from './dimx';
@@ -37,7 +37,9 @@ export interface PolyS { type: 'poly'; v: Vtx[]; closed: boolean }
 export interface XlineS { type: 'xline'; p: Pt; u: Pt; ray: boolean }
 export interface PointS { type: 'point'; p: Pt }
 /** ha: 0 trái, 1 giữa, 2 phải. va: 0 đường chân, 1 đáy, 2 giữa, 3 đỉnh. */
-export interface TextS extends Styled { /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Mã gốc của chữ một dòng có mã %%; chỉ còn dùng khi chữ chưa bị sửa. */ pc?: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean }
+/** Nền và khung của MTEXT, như mã 90 của AutoCAD. on: 1 nền màu c, 2 nền theo màu cửa sổ, 16 có khung; k: hệ số lề theo cỡ chữ; tra: độ trong suốt (mã 441), chỉ giữ để ghi lại. */
+export interface TextBg { on: number; k: number; c?: Color; tra?: number }
+export interface TextS extends Styled { bg?: TextBg; /** Chữ của kích thước, ô bảng, dung sai: căn như MTEXT. */ mt?: true; /** Định dạng theo từng đoạn của MTEXT gốc. */ rich?: Rich; type: 'text'; p: Pt; h: number; rot: number; s: string; /** Mã gốc của chữ một dòng có mã %%; chỉ còn dùng khi chữ chưa bị sửa. */ pc?: string; /** Trường tự cập nhật. */ fld?: Fld; ha: 0 | 1 | 2; va: 0 | 1 | 2 | 3; /** Có tag: đây là định nghĩa thuộc tính, s là giá trị mặc định. */ tag?: string; prompt?: string; hid?: boolean; /** Chế độ khác của thuộc tính, theo mã 70: 2 hằng, 4 hỏi lại, 8 đặt sẵn. */ md?: number }
 export type AttS = TextS & Props & { tag: string };
 /** Dữ liệu chuyển màu của HATCH (mã 450 đến 470). ang: hướng, radian; shift: độ lệch; tint: độ nhạt khi chỉ có một màu; cols: vị trí 0..1, màu ACI, màu RGB. */
 export interface Grad { name: string; ang: number; shift: number; one?: true; tint: number; cols: { v: number; aci?: number; rgb?: number }[] }
@@ -170,6 +172,13 @@ export function textBox(t: TextS): Box {
 export function textCorners(t: TextS): Pt[] {
   const b = textBox(t), c = Math.cos(t.rot), s = Math.sin(t.rot);
   return [pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x1, b.y1), pt(b.x0, b.y1)].map(p => pt(t.p.x + p.x * c - p.y * s, t.p.y + p.x * s + p.y * c));
+}
+
+/** Vùng nền hoặc khung của chữ: rộng bằng khung MTEXT nếu có, cao theo chữ, lề (k - 1) lần cỡ chữ. */
+export function textBack(t: TextS): Pt[] | null {
+  if (!t.bg) return null;
+  const b = textBox(t), w = Math.max(frameOut(t).w, b.x1 - b.x0), x = frameOut(t).w > b.x1 - b.x0 ? (-w * t.ha) / 2 : b.x0, m = (t.bg.k - 1) * t.h, c = Math.cos(t.rot), s = Math.sin(t.rot);
+  return [pt(x - m, b.y0 - m), pt(x + w + m, b.y0 - m), pt(x + w + m, b.y1 + m), pt(x - m, b.y1 + m)].map(p => pt(t.p.x + p.x * c - p.y * s, t.p.y + p.x * s + p.y * c));
 }
 
 /** Góc chữ luôn đọc được từ dưới lên hoặc từ phải sang. */

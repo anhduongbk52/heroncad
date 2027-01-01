@@ -6,7 +6,7 @@ import { baseOf } from '../core/refs';
 import { picture } from './images';
 import { bands, evenWidth, isWide, maxWidth, thin } from '../core/width';
 import { Box, Prim, Pt, add, clipSeg, primAt, overlap, pt, ang, len, boxOf } from '../core/geom';
-import { InsertS, PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBox } from '../core/entities';
+import { InsertS, PolyS, DimGeo, Entity, Shape, TextS, bbox, dimGeo, metrics, ownLw, prims, textBack, textBox } from '../core/entities';
 import { expand } from '../core/blocks';
 import { fldMarks, tabShown } from '../core/fldmark';
 import { type Fld, fldOf } from '../core/field';
@@ -242,6 +242,12 @@ export class View {
     }
     c.restore();
   }
+  /** Nền và khung của MTEXT. */
+  private mask(c: CanvasRenderingContext2D, t: TextS, tone: (x: Color) => string) {
+    const { on, c: col } = t.bg!, own = c.fillStyle; c.beginPath(); this.path(c, { type: 'wipe', v: textBack(t)! }); c.closePath();
+    if (on & 3) { c.fillStyle = on & 2 ? this.theme.bg : tone(col ?? 7); c.fill(); c.fillStyle = own; }
+    if (on & 16) c.stroke();
+  }
   /** Nền xám dưới phần chữ do trường f sinh ra. */
   private back(c: CanvasRenderingContext2D, t: TextS, f: Fld | undefined) {
     if (!f || t.h * this.scale < 1.5) return;
@@ -383,7 +389,7 @@ export class View {
       const near = s.rest.filter(e => seen(e) && overlap(bbox(e), vb, 5 / this.scale)), kr = Math.hypot(c.getTransform().a, c.getTransform().b);
       const flats = this.flats(doc, k0);
       for (const e of near) if (flats.has(e)) { this.image(c, e as ImageS); n0++; }
-      masks = near.filter(e => (e.type === 'wipe' || (e.type === 'image' && !flats.has(e))) && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
+      masks = near.filter(e => (e.type === 'wipe' || (e.type === 'image' && !flats.has(e)) || (e.type === 'text' && !e.tag && (e.bg?.on ?? 0) & 3)) && Math.max(bbox(e).x1 - bbox(e).x0, bbox(e).y1 - bbox(e).y0) * this.scale >= 1);
       for (const e of near) if (e.type === 'hatch') { const b = bbox(e), size = Math.max(b.x1 - b.x0, b.y1 - b.y0); if (size * this.scale < 1) take(e, size); else if (e.pattern === 'SOLID' || spacing(e) * this.scale < 2.5 || !hatchSegs(e)) { c.fillStyle = tone(e); this.hatch(c, e, x => faded(e, cssColor(x))); } }
       this.strokes(g, c, s, l => {
         if (!seen(l) || (l.wipe && !(l.wipe === 'image' ? doc.imageFrame : doc.wipeFrame)) || (l.gap && l.gap * this.scale < 2.5)) return undefined;
@@ -401,7 +407,7 @@ export class View {
         c.strokeStyle = c.fillStyle = tone(e);
         c.lineWidth = lw; c.setLineDash(this.dash(doc.ltypes[lt], dk * (e.lts ?? 1)));
       }
-      if (e.type === 'text') { flush(); if (this.shade && !e.tag) this.back(c, e, fldOf(e)); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
+      if (e.type === 'text') { flush(); if (e.bg && !e.tag) { c.setLineDash([]); key = ''; this.mask(c, e, x => tone({ ...e, color: x })); } if (this.shade && !e.tag) this.back(c, e, fldOf(e)); this.text(c, e.tag ? { ...e, s: e.tag } : e, x => tone({ ...e, color: x })); }
       else if (e.type === 'hatch') { flush(); c.setLineDash([]); this.hatch(c, e, x => faded(e, cssColor(x))); key = ''; }
       else if (e.type === 'wipe') { flush(); c.beginPath(); this.path(c, e); c.closePath(); const s = c.fillStyle; c.fillStyle = this.theme.bg; c.fill(); c.fillStyle = s; if (doc.wipeFrame) c.stroke(); }
       else if (e.type === 'image') { flush(); const s = c.fillStyle; this.image(c, e); c.fillStyle = s; if (doc.imageFrame) { c.beginPath(); this.path(c, e); c.closePath(); c.stroke(); } }
@@ -418,7 +424,7 @@ export class View {
       const b = bbox(w); items = [];
       doc.scan(b, 0, take, k0, on);
       const i = items.indexOf(w); if (i < 0) continue;
-      c.save(); c.setLineDash([]); c.beginPath(); this.path(c, w); c.closePath(); c.clip(); key = ''; paint(items.slice(i)); c.restore(); key = ''; n += items.length - i;
+      c.save(); c.setLineDash([]); c.beginPath(); this.path(c, w.type === 'text' ? { type: 'wipe', v: textBack(w)! } : w); c.closePath(); c.clip(); key = ''; paint(items.slice(i)); c.restore(); key = ''; n += items.length - i;
     }
     return n;
   }

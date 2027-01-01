@@ -1,6 +1,6 @@
 /** Dàn trang in: chuyển bản vẽ thành SVG theo milimét trên giấy. */
 import { Box, Pt, Prim, add, ang, len, clipSeg, overlap, primAt, pt } from './geom';
-import { PolyS, Entity, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBox } from './entities';
+import { PolyS, Entity, Shape, metrics, TextS, bbox, dimGeo, flat, prims, textBack, textBox } from './entities';
 import { bands, evenWidth, isWide, thin } from './width';
 import { Doc, printable } from './doc';
 import { faceIn, partOn, topOn } from './blocks';
@@ -73,7 +73,8 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
     const pat = penDash(at.pen, lw) ?? (doc.ltypes[doc.ltypeOf(e)] ?? []).map(v => (v === 0 ? lw : Math.abs(v) * dk * (e.lts ?? 1) * (table ? ink.lts ?? 1 : 1)));
     const dash = pat.reduce((x, y) => x + y, 0) >= 0.8 ? ` stroke-dasharray="${pat.map(n).join(' ')}"` : '';
     const path = (d: string, extra = '') => `<path d="${d}" stroke="${col}" stroke-width="${n(lw)}"${ends()}${extra}/>`;
-    if (e.type === 'text') return text(e.tag ? { ...e, s: e.tag } : e, col, ` stroke-width="${n(wide())}"${ends()}`);
+    const back = e.type === 'text' && !e.tag ? textBack(e) : null, edge = back && `M${back.map(P).join('L')}Z`, on = e.type === 'text' ? e.bg?.on ?? 0 : 0;
+    if (e.type === 'text') return (edge && on & 3 ? `<path d="${edge}" fill="${on & 2 ? bg : inkOf(ink, e.bg!.c ?? 7, light).col}"/>` : '') + (edge && on & 16 ? path(edge) : '') + text(e.tag ? { ...e, s: e.tag } : e, col, ` stroke-width="${n(wide())}"${ends()}`);
     if (e.type === 'hatch') {
       const segs = e.pattern === 'SOLID' ? null : hatchSegs(e);
       if (segs) return path(segs.map(([x, y]) => `M${P(x)}L${P(y)}`).join(''));

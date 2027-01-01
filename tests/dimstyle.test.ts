@@ -26,7 +26,7 @@ it('viết số theo đơn vị, làm tròn, bỏ số 0', () => {
 it('tiền tố, đơn vị phụ, dung sai', () => {
   const t = (o: DimOver, k: DimS['kind'] = 'linear', own?: string) => dimText(S(o), k, 25, 2, own);
   expect(t({}).s).toBe('25'); expect(t({ post: '<> mm' }).s).toBe('25 mm'); expect(t({ post: ' mm' }).s).toBe('25 mm'); expect(t({}, 'radius').s).toBe('R25'); expect(t({ post: '4x<>' }, 'diameter').s).toBe('4x25'); expect(t({ alt: 1, altd: 2, altz: 8 }).s).toBe('25 [0.98]'); expect(t({}, 'linear', '<> H7').s).toBe('25 H7'); expect(t({ tol: 1 }, 'linear', 'tay').s).toBe('tay');
-  expect(t({ tol: 1, tp: 0.1, tm: 0.1 }).s).toBe('25±0.1'); expect(t({ tol: 1, tp: 0.2, tm: 0.1 })).toEqual({ s: '25', up: '+0.2', low: '-0.1' }); expect(t({ tol: 1, tp: 0.2, tm: -0.1 })).toMatchObject({ up: '+0.2', low: '+0.1' }); expect(t({ lim: 1, tp: 0.2, tm: 0.1 })).toEqual({ s: '25.2\n24.9', limits: true });
+  expect(t({ tol: 1, tp: 0.1, tm: 0.1 }).s).toBe('25±0.1'); expect(t({ tol: 1, tp: 0.2, tm: 0.1 })).toEqual({ s: '25', stacks: [{ up: '+0.2', low: '-0.1', next: '' }] }); expect(t({ tol: 1, tp: 0.2, tm: -0.1 })).toMatchObject({ stacks: [{ up: '+0.2', low: '+0.1' }] }); expect(t({ lim: 1, tp: 0.2, tm: 0.1 })).toEqual({ s: '25.2\n24.9', limits: true });
 });
 it('xếp chữ và mũi tên như AutoCAD', () => {
   const g = (l: number, o: DimOver = {}) => dimGeo(hor(l, o)), xs = (d: ReturnType<typeof g>) => d.segs.slice(d.ne).flatMap(([a, b]) => [a.x, b.x]).map(v => +v.toFixed(3));

@@ -33,6 +33,11 @@ function inherit(c: Props, by: Props): Props {
 }
 const dress = (s: Shape, p: Props, id: number): Entity => { const { layer, color, ltype, lw, cl, tl, wl, lts, tra, inv, under, tie, ...g } = s as Shape & Partial<Props>; return { ...g, ...p, id } as Entity; };
 
+const isConst = (t: TextS) => !!((t.md ?? 0) & 2);
+/** Thuộc tính hằng vẽ thẳng từ định nghĩa; file cũ có thể đã ghi giá trị ở lần chèn thì dùng giá trị đó. */
+const shownTag = (ins: InsertS, t: TextS) => isConst(t) && !t.hid && !ins.att?.some(a => a.tag === t.tag);
+const plainTag = ({ tag, prompt, md, ...t }: TextS): TextS => t;
+
 /** Khối của xref không có hình: thiếu file thì hiện đường dẫn tại điểm chèn, như AutoCAD. */
 export const blank = (name: string, base: Pt, x: Xref): BlockDef => ({ name, base, xref: x, ents: x.state === 'ok' || x.state === 'unloaded' ? [] : [{ type: 'text', p: base, h: 2.5, rot: 0, s: x.path || name, ha: 0, va: 0, layer: '0', id: 1 }] });
 /** Các xref lồng bên trong một định nghĩa, theo tên viết thường. */
@@ -51,8 +56,9 @@ export function expand(e: InsertS & Partial<Props>): Entity[] {
   const walk = (ins: InsertS, m: Mat, by: Props, depth: number, up: readonly string[]) => {
     for (const c of ins.def.ents) {
       if (out!.length >= LIMIT || depth > 20) return;
-      if (c.inv || (c.type === 'text' && c.tag)) continue; // định nghĩa thuộc tính: hiển thị qua giá trị ở dưới
+      if (c.inv) continue;
       const p = inherit(c, by);
+      if (c.type === 'text' && c.tag) { if (shownTag(ins, c)) out!.push(dress(transform(plainTag(c), m), held(p, up), 0)); continue; } // định nghĩa thuộc tính: hiển thị qua giá trị ở dưới
       if (c.type === 'insert') { const n = out!.length; walk(c, compose(m, insertMat(c)), p, depth + 1, up.includes(p.layer) ? up : [...up, p.layer]); atts(c, m, by, up); trim(c, m, n); } else out!.push(dress(transform(c as Shape, m), held(p, up), e.def.ents.length));
     }
   };
@@ -93,19 +99,21 @@ export function faceIn(e: Entity, v: Vis): Entity {
 export function explodeInsert(e: InsertS & Partial<Props>, own = false, src?: (Entity | undefined)[]): Entity[] {
   const m = insertMat(e), by: Props = { layer: e.layer ?? '0', color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra }, out: Entity[] = [];
   for (const c of e.def.ents) {
-    if ((c.type === 'text' && c.tag) || (c.inv && (e.def.of ?? e.def).dyn)) continue; // nét của trạng thái đang ẩn thì bỏ, như AutoCAD
+    if ((c.type === 'text' && c.tag && !shownTag(e, c)) || (c.inv && (e.def.of ?? e.def).dyn)) continue; // nét của trạng thái đang ẩn thì bỏ, như AutoCAD
     const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }), ...(c.inv && { inv: c.inv }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
     if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined, cut: undefined }).map(({ under, ...x }) => x as Entity));
-    else { if (src) src[out.length] = c; out.push(dress(transform(c as Shape, m), p, 0)); }
+    else { if (src) src[out.length] = c; out.push(dress(transform(c.type === 'text' && c.tag ? plainTag(c) : (c as Shape), m), p, 0)); }
   }
   for (const a of e.att ?? []) if (!a.hid && !a.inv) { const { tag, ...t } = a; out.push(dress(t as TextS, inherit(a, by), 0)); }
   return out;
 }
 export const tagsOf = (d: BlockDef) => d.ents.filter((e): e is Entity & TextS & { tag: string } => e.type === 'text' && !!e.tag);
+/** Các thuộc tính phải điền khi chèn: thuộc tính hằng thì không hỏi, cũng không có ở lần chèn. */
+export const askedTags = (d: BlockDef) => tagsOf(d).filter(t => !isConst(t));
 /** Thuộc tính của một lần chèn theo định nghĩa, lấy giá trị theo tag. */
 export function makeAtts(e: InsertS, val: (tag: string, def: string) => string | Coded): AttS[] | undefined {
-  const m = insertMat(e), out = tagsOf(e.def).map(t => {
+  const m = insertMat(e), out = askedTags(e.def).map(t => {
     const { id, prompt, pc, inv, ...a } = transform(t as TextS, m) as Entity & AttS & { prompt?: string }, v = val(t.tag, t.s), old = e.att?.find(x => x.tag === t.tag);
     // Giá trị không đổi thì giữ mã %% của nó, lấy từ lần chèn cũ hoặc từ định nghĩa
     const c: Coded = typeof v !== 'string' ? v : [old, t].find(x => x?.s === v) ?? { s: v };

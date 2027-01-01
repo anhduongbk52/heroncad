@@ -9,7 +9,7 @@ import { type Pt, same } from './geom';
 import { mkHatch } from './hatch';
 import { updateFields, wrap } from './table';
 import { STD, sameKey } from './dwgprops';
-import { badName, makeAtts, tagsOf } from './blocks';
+import { askedTags, badName, makeAtts } from './blocks';
 import { type Coded, editOf, retyped, symbols } from './mtext';
 import { generated } from './clip';
 import { G, askNum, askOpt, askPt, askText, deg, isPt, select, askAng, askDist, askTurn } from './ask';
@@ -64,7 +64,7 @@ function* cInsert(h: Runner): Cmd {
   if (k === null) { sx = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), 1, v => v !== 0))!; sy ??= (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), sx, v => v !== 0))!; }
   rot ??= ((yield* askTurn(h, tr('Góc xoay (độ)'), p, 0)) ?? 0) * deg + h.ucs.a;
   const e: InsertS = { type: 'insert', def, p, sx, sy: sy ?? sx, rot }, vals = new Map<string, Coded>();
-  for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
+  for (const t of askedTags(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
   h.doc.add({ ...e, att: makeAtts(e, (t, v) => vals.get(t) ?? v) });
 }
 function* cBlock(h: Runner): Cmd {

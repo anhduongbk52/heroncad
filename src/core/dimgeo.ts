@@ -52,7 +52,10 @@ function plainGeo(d: DimS): DimGeo {
   const exts: [Pt, Pt][] = [], lines: [Pt, Pt][] = [], deco: [Pt, Pt][] = [], tris: [Pt, Pt, Pt][] = [];
   // ----- Khối chữ
   const signed = d.arc && s.arcsym !== 2, raw = dimCode(d), T = dimText(s, d.arc ? 'linear' : d.kind, dimValue(d), d.dec, signed ? (raw ?? d.text ?? '').replace(ARC_SIGN, '') || undefined : raw ?? d.text), look = styled(d.st), lim = T.limits && raw === undefined ? T.s.split('\n') : undefined, hT = T.limits ? h * s.tfac : h, bare: TextS = { type: 'text', mt: true, p: pt(0, 0), h: hT, rot: 0, s: lim ? '' : symbols(T.s), ha: 1, va: 2, ...look }, base: TextS = { ...bare, ...(raw !== undefined && readRich(T.s, hT, d.st, { exact: true })) }, rows = layout(base);
-  const box = textBox(base), W0 = lim ? 0 : box.x1 - box.x0, ht = h * s.tfac, tail = (lim ?? (T.up !== undefined ? [T.up, T.low!] : [])).map((t): TextS => ({ ...bare, h: ht, s: t, ha: 0, va: 0 })), sep = lim ? 0 : h * 0.2, W1 = tail.length ? Math.max(...tail.map(t => { const b = textBox(t); return b.x1 - b.x0; })) + sep : 0;
+  const box = textBox(base), W0 = lim ? 0 : box.x1 - box.x0, ht = h * s.tfac, span = (t: TextS) => { const b = textBox(t); return t.s ? b.x1 - b.x0 : 0; }, tail = (lim ?? (T.stacks ?? []).flatMap(t => [t.up, t.low])).map((t): TextS => ({ ...bare, h: ht, s: t, ha: 0, va: 0 })), sep = lim ? 0 : h * 0.2;
+  // Mỗi dung sai hai tầng, rồi phần chữ sau nó: x là chỗ bắt đầu tính từ mép trái của khối
+  const next = (T.stacks ?? []).map((t): TextS => ({ ...bare, s: symbols(t.next), ha: 0, va: 0 })), xs: { x: number; n: number }[] = []; let W1 = lim ? Math.max(...tail.map(span)) : 0;
+  if (!lim) next.forEach((t, i) => { const x = W0 + W1 + sep, n = x + Math.max(span(tail[2 * i]), span(tail[2 * i + 1])); xs.push({ x, n }); W1 = n + span(t) - W0; });
   const W = W0 + W1, H0 = lim ? 0 : box.y1 - box.y0, sag = Math.max(0, ...tail.map(t => layout(t)[0].low)), pitch = (ht * 4) / 3 + sag, HT = tail.length ? ht + pitch + sag : 0, H = Math.max(H0, HT);
   const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {
     const r = readable(a), x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
@@ -62,7 +65,7 @@ function plainGeo(d: DimS): DimGeo {
     // Theo AutoCAD: căn đáy thì chân hàng dưới ngang chân số chính, căn đỉnh thì hai đỉnh ngang nhau
     const mid = s.tolj === 0 ? (H0 - H) / 2 : s.tolj === 2 ? (H - H0) / 2 : 0, low = lim || s.tolj === 0 ? -H / 2 : s.tolj === 2 ? H / 2 - ht - pitch : sag - pitch;
     if (lim) { const [up, dn] = tail.map((t, i) => ({ ...t, p: at(-W / 2, low + (i ? 0 : pitch)), rot: r })); return { at: c, text: dn, more: [up] }; }
-    return { at: c, text: { ...base, p: at(-W1 / 2, mid), rot: r }, more: tail.map((t, i) => ({ ...t, p: at(-W / 2 + W0 + sep, low + (i ? 0 : pitch)), rot: r })) };
+    return { at: c, text: { ...base, p: at(-W1 / 2, mid), rot: r }, more: [...tail.map((t, i) => ({ ...t, p: at(-W / 2 + xs[i >> 1].x, low + (i % 2 ? 0 : pitch)), rot: r })), ...next.map((t, i) => ({ ...t, p: at(-W / 2 + xs[i].n, mid + box.y1 - rows[0].y), rot: r })).filter(t => t.s)] };
   };
   /** Nửa chiều dài mà khối chữ chiếm trên đường nghiêng góc a so với chữ. */
   const half = (a: number) => { const c = Math.abs(Math.cos(a)), v = Math.abs(Math.sin(a)); return Math.min(c > 1e-9 ? (W / 2 + gap) / c : Infinity, v > 1e-9 ? (H / 2 + gap) / v : Infinity); };

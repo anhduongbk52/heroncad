@@ -94,15 +94,15 @@ function fraction(v: number, dec: number) {
   while (n && n % 2 === 0) { n /= 2; d /= 2; }
   return { w, f: n ? `${n}/${d}` : '' };
 }
-function feet(v: number, z: number, inch: (x: number) => string, whole: (x: number) => number) {
+function feet(v: number, z: number, inch: (x: number, zero: boolean) => string, whole: (x: number) => number) {
   const neg = v < 0 ? '-' : '', t = whole(Math.abs(v)), ft = Math.floor(t / 12 + 1e-9), rest = Math.max(0, t - ft * 12), k = z & 3, noFt = !ft && (k === 0 || k === 3), noIn = rest < 1e-9 && (k === 0 || k === 2) && !noFt;
-  return neg + (noFt ? '' : `${ft}'`) + (noIn ? '' : `${noFt ? '' : '-'}${inch(rest)}"`);
+  return neg + (noFt ? '' : `${ft}'`) + (noIn ? '' : `${noFt ? '' : '-'}${inch(rest, !noFt)}"`);
 }
 export function length(v: number, unit: number, dec: number, zin: number, sep = '.', rnd = 0): string {
   if (rnd > 0) v = snapTo(v, rnd);
   if (unit === 1) { const [m, e] = (v * (1 + nudge(1, 10 ** -dec))).toExponential(dec).split('e'), n = Math.abs(+e); return `${m.replace('.', sep)}E${+e < 0 ? '-' : '+'}${n < 10 ? '0' : ''}${n}`; }
   if (unit === 3) return feet(v, zin, x => decimal(x, dec, zin & 8, sep), x => +fixed(x, dec));
-  const fr = (x: number) => { const { w, f } = fraction(x, dec); return f ? (w ? `${w} ${f}` : f) : String(w); };
+  const fr = (x: number, zero = false) => { const { w, f } = fraction(x, dec); return f ? (w || zero ? `${w} ${f}` : f) : String(w); };
   if (unit === 4) return feet(v, zin, fr, x => snapTo(x, 1 / 2 ** dec));
   if (unit === 5) return (v < 0 ? '-' : '') + fr(Math.abs(v));
   return decimal(v, dec, zin, sep);
@@ -120,18 +120,22 @@ export function angle(v: number, s: Pick<DimStyle, 'aunit' | 'azin' | 'dsep'>, d
 }
 const wrap = (post: string, v: string, mark: string) => (!post ? v : post.includes(mark) ? post.replace(mark, v) : v + post);
 /** Chữ của kích thước. low: dòng sai lệch dưới khi dung sai xếp hai tầng. */
-export interface DimText { s: string; up?: string; low?: string; /** Hai kích thước giới hạn xếp chồng thành một khối. */ limits?: boolean }
+export interface DimText { s: string; /** Dung sai hai tầng, theo thứ tự; next: phần chữ nằm sau nó. */ stacks?: { up: string; low: string; next: string }[]; /** Hai kích thước giới hạn xếp chồng thành một khối. */ limits?: boolean }
 export function dimText(s: DimStyle, kind: DimKind, v: number, dec: number, own?: string): DimText {
   const sep = String.fromCharCode(s.dsep), ang = kind === 'angular', main = (x: number, d = dec, z = s.zin, r = s.rnd) => (ang ? angle(x, s, d) : length(x, s.lunit, d, z, sep, r));
   const head = kind === 'radius' ? 'R' : kind === 'diameter' ? 'Ø' : '', swap = !ang && /^[^<]+<>/.test(s.post), dress = (t: string) => (ang ? t : (swap ? '' : head) + wrap(s.post, t, '<>'));
-  const tol = (x: number) => main(x, s.tdec, s.tzin, 0), alt = (x: number) => (s.alt && !ang ? ` [${wrap(s.apost, length(x * s.altf, s.altu === 6 ? 4 : s.altu === 7 ? 5 : s.altu === 8 ? 2 : s.altu, s.altd, s.altz, sep, s.altrnd), '[]')}]` : '');
+  const tol = (x: number) => main(x, s.tdec, s.tzin, 0), unit = s.altu === 6 ? 4 : s.altu === 7 ? 5 : s.altu === 8 ? 2 : s.altu;
+  const alt = (x: number, more = '') => (s.alt && !ang ? ` [${wrap(s.apost, length(x * s.altf, unit, s.altd, s.altz, sep, s.altrnd) + more, '[]')}]` : ''), altTol = (x: number) => length(x * s.altf, unit, s.alttd, s.alttz, sep);
   const put = (t: string) => (own ? own.replace('<>', t) : t);
   if (own && !own.includes('<>')) return { s: own };
   if (s.lim) return { s: put(dress(main(v + s.tp)) + alt(v + s.tp)) + '\n' + put(dress(main(v - s.tm)) + alt(v - s.tm)), limits: true };
   if (s.tol) {
-    if (Math.abs(s.tp - s.tm) < 1e-12) return { s: put(`${dress(main(v))}±${tol(s.tp)}${alt(v)}`) };
-    const sign = (x: number) => (Math.abs(x) < 1e-12 ? tol(0) : (x > 0 ? '+' : '-') + tol(Math.abs(x)));
-    return { s: put(dress(main(v)) + alt(v)), up: sign(s.tp), low: sign(-s.tm) };
+    if (Math.abs(s.tp - s.tm) < 1e-12) return { s: put(dress(`${main(v)}±${tol(s.tp)}`) + alt(v, `±${altTol(s.tp)}`)) };
+    const sign = (x: number, t: (x: number) => string) => (Math.abs(x) < 1e-12 ? t(0) : (x > 0 ? '+' : '-') + t(Math.abs(x))), two = (t: (x: number) => string) => ({ up: sign(s.tp, t), low: sign(-s.tm, t) }), a = two(tol), b = two(altTol);
+    // Chữ gõ có mã định dạng hoặc nhiều dòng thì không cắt ra được: dung sai chính đứng sau cả khối, dung sai phụ viết liền
+    if (own && /[\\{}\n]/.test(own)) return { s: put(dress(main(v)) + alt(v, ` ${b.up}/${b.low}`)), stacks: [{ ...a, next: '' }] };
+    const [head, ...rest] = put(dress(main(v) + '\0') + alt(v, '\0')).split('\0');
+    return { s: head, stacks: rest.map((next, i) => ({ ...(i ? b : a), next })) };
   }
   return { s: put(dress(main(v)) + alt(v)) };
 }

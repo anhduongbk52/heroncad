@@ -37,7 +37,7 @@ import { type Coded, coded, editOf, retyped, symbols } from './mtext';
 import { PATTERNS, hatchSegs, mkHatch } from './hatch';
 import { Regions, buildRegions, loopsAt, regionAt } from './region';
 import { Rim, inBlock, mkBond, rimsOf } from './bond';
-import { type BlockDef, badName, makeAtts, tagsOf } from './blocks';
+import { type BlockDef, askedTags, badName, makeAtts, tagsOf } from './blocks';
 import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
 import { dimGeo } from './dimgeo';
 import { evalTpl, fldOf, type Fld } from './field';
@@ -892,7 +892,7 @@ export function* insertCmd(h: Runner, name?: string, o?: InsertFrom): Cmd {
     if (isPt(a)) {
       if (fresh) { def = o!.use(); fresh = false; h.mem.block = def.name; }
       const vals = new Map<string, Coded>();
-      for (const t of tagsOf(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
+      for (const t of askedTags(def)) { const r = yield { kind: 'text', free: true, msg: t.prompt || t.tag, def: editOf(t) }; vals.set(t.tag, r && 'text' in r ? retyped(t, r.text) : t); }
       h.doc.add({ ...mk(a), att: makeAtts(mk(a), (t, v) => vals.get(t) ?? v) });
       if (o?.at) return;
     } else if ('opt' in a) { if (a.opt === 'S') k = ky = (yield* askNum(tr('Tỷ lệ'), Math.abs(k), v => v > 0))!; else if (a.opt === 'X') k = (yield* askNum(tr('Tỷ lệ theo X (âm để lật)'), k, v => v !== 0))!; else if (a.opt === 'Y') ky = (yield* askNum(tr('Tỷ lệ theo Y (âm để lật)'), ky, v => v !== 0))!; else rot = (yield* askAng(h, tr('Góc xoay (độ)'), (rot - u) / deg))! * deg + u; }
