@@ -97,10 +97,23 @@ export function twins(loops: Vtx[][]): number[] {
   return out;
 }
 const sizeOf = (v: Vtx[]) => Math.abs(flatten(v).reduce((s, p, i, l) => { const q = l[(i + 1) % l.length]; return s + p.x * q.y - q.x * p.y; }, 0));
-/** Hatch dò từ điểm bấm: vòng lấy hai lần (vừa là đảo, vừa là vòng ngoài của điểm khác) thì bản sau không mang cờ. */
-export function picked(loops: Vtx[][], of?: readonly (readonly Entity[])[]): number[] {
-  const t = twins(loops), all = t.every(k => k < 0), keep = (_: unknown, i: number) => t[i] < 0, one = nested(all ? loops : loops.filter(keep), true, all ? of : of?.filter(keep)); let k = 0;
-  return t.map(x => (x < 0 ? one[k++] : 0));
+const flagOf = (d: number) => (!d ? 1 : d === 0.5 ? 17 : d < 2 ? 16 : 0);
+/**
+ * Hatch dò từ điểm bấm. Vòng lấy hai lần (vừa là đảo, vừa là vòng ngoài của điểm khác): bản sau nằm trong bản trước một bậc, hoặc nửa bậc khi từ điểm đầu
+ * của nó tia ngang sang phải đi ra ngoài ngay: elip có đầu trục ở bên phải, đa giác dò từ đỉnh thấp nhất (low, xem lowStart).
+ */
+export const picked = (loops: Vtx[][], of?: readonly (readonly Entity[])[], low?: readonly boolean[]): number[] => levels(loops, true, of, low).map(flagOf);
+/** Từ điểm đầu của bản chép thứ i, tia ngang sang phải ra ngoài ngay. */
+const halfIn = (i: number, of?: readonly (readonly Entity[])[], low?: readonly boolean[]) => { const o = of?.[i].length === 1 ? of[i][0] : undefined; if (o?.type === 'circle') return false; if (o?.type !== 'ellipse') return !!low?.[i]; const e = 1e-12 * Math.hypot(o.mj.x, o.mj.y); return o.mj.x > e || (o.mj.x >= -e && o.mj.y < 0); };
+/** Đảo v dò từ điểm bấm q: AutoCAD đi theo chiều kim đồng hồ từ cuối cạnh gần q nhất, gần một đỉnh nhất thì từ đỉnh ấy. Đỉnh đó có phải chỗ thấp nhất của vòng không. */
+export function lowStart(v: Vtx[], q: Pt): boolean {
+  const f = flatten(v), y0 = boxOf(f).y0, n = v.length; let best = Infinity, s: Pt = v[0]; const cw = f.reduce((a, p, i) => { const r = f[(i + 1) % f.length]; return a + p.x * r.y - r.x * p.y; }, 0) < 0;
+  for (let i = 0; i < n; i++) {
+    const a = v[i], b = v[(i + 1) % n], end = cw ? b : a, take = (p: Pt, at: Pt) => { const d = dist(p, q); if (d < best * (at === p ? 1 : 1 - 1e-3)) { best = d; s = at; } }; take(a, a);
+    if (a.b) { const g = bulgePrim(a, b, a.b), c = g.k === 'a' ? polar(g.c, g.r, Math.atan2(q.y - g.c.y, q.x - g.c.x)) : a; if (onPrim(g, c) !== null) take(c, end); continue; }
+    const u = { x: b.x - a.x, y: b.y - a.y }, l = dot(u, u), t = l ? ((q.x - a.x) * u.x + (q.y - a.y) * u.y) / l : 0; if (t > 0 && t < 1) take({ x: a.x + u.x * t, y: a.y + u.y * t }, end);
+  }
+  return s.y - y0 <= 1e-9 * (1 + Math.abs(y0));
 }
 /** Hai vòng: 2 là cắt qua nhau, 1 là chỉ chạm, 0 là rời nhau hoặc nằm trọn trong nhau. */
 function meet(f: Pt[], bf: Box, g: Pt[], bg: Box): 0 | 1 | 2 {
@@ -140,28 +153,29 @@ function onEdge(p: Pt, v: Vtx[], f: Pt[], eps: number): boolean {
  * bằng điểm đầu của vòng trong, theo tia ngang sang phải: tia đi đúng qua điểm đầu của đường tròn hay elip bao ngoài (như các đường tròn đồng tâm), hoặc điểm
  * đầu nằm ngay trên vòng ngoài cùng, thì chỉ tính nửa bậc, nên có 17 và dãy 1, 17, 16, 16, 0. pick: hatch dò từ điểm bấm.
  */
-export function nested(loops: Vtx[][], pick = false, of?: readonly (readonly Entity[])[]): number[] {
-  const memo = of ? (pick ? ownedPick : owned) : pick ? plains : nests; let r = memo.get(loops); if (r) return r;
+export const nested = (loops: Vtx[][], pick = false, of?: readonly (readonly Entity[])[]): number[] => levels(loops, pick, of).map(flagOf);
+function levels(loops: Vtx[][], pick: boolean, of?: readonly (readonly Entity[])[], low?: readonly boolean[]): number[] {
+  const memo = of ? (pick ? ownedPick : owned) : pick ? plains : nests; const r = memo.get(loops); if (r && !low) return r;
   const f = loops.map(flatten), b = f.map(boxOf), n = f.length, size = f.map(l => Math.abs(l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p.x * q.y - q.x * p.y; }, 0))), depth = new Array<number>(n).fill(0);
   const B = new Float64Array(4 * n); b.forEach((x, i) => B.set([x.x0, x.y0, -x.x1, -x.y1], 4 * i)); const in1 = (i: number, j: number) => { i *= 4; j *= 4; return B[i] >= B[j] - 1e-9 && B[i + 2] >= B[j + 2] - 1e-9 && B[i + 1] >= B[j + 1] - 1e-9 && B[i + 3] >= B[j + 3] - 1e-9; };
   const within = (i: number, j: number) => { const m = meet(f[i], b[i], f[j], b[j]); return m === 2 ? false : m === 0 ? most(f[i], q => inside([f[j]], q)) : f[i].filter((p, k) => { const q = f[i][(k + 1) % f[i].length]; return inside([f[j]], { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }) || inside([f[j]], p); }).length * 2 > f[i].length; };
   const start = loops.map((v, i) => startOf(v, f[i], pick, of?.[i])), round = (j: number) => { const o = of?.[j]; return o?.length === 1 && (o[0].type === 'circle' || o[0].type === 'ellipse'); };
   const aligned = (i: number, j: number) => { const p = start[i], q = start[j]; return round(j) && q.x > p.x && Math.abs(q.y - p.y) <= 1e-13 * Math.max(1, Math.abs(p.y)); };
   const touch = (i: number, j: number) => onEdge(start[i], loops[j], f[j], 1e-9 * Math.max(b[j].x1 - b[j].x0, b[j].y1 - b[j].y0, Math.abs(start[i].x) * 1e-6, Math.abs(start[i].y) * 1e-6));
+  const dup = pick ? twins(loops) : []; dup.forEach((k, i) => { if (k >= 0) size[i] = size[k]; });
   const order = f.map((_, i) => i).sort((i, j) => size[j] - size[i] || i - j), twin = new Set<number>();
   order.forEach((i, at) => {
     for (let k = at - 1; k >= 0 && depth[i] < 2; k--) {
-      const j = order[k]; if (!in1(i, j)) continue;
+      const j = order[k]; if (dup[i] === j) { depth[i] = depth[j] ? Math.max(depth[i], depth[j] + (halfIn(i, of, low) ? 0.5 : 1)) : 2; continue; } if (!in1(i, j)) continue; // vòng lấy hai lần: bản sau nằm trong bản trước
       if (size[j] - size[i] <= 1e-9 * size[j]) { // trùng khít: hai vòng ngoài cùng đều là 17, ở trong thì bản sau sâu thêm nửa bậc
         if (!pick && in1(j, i) && meet(f[i], b[i], f[j], b[j]) === 1) { if (twin.has(j)) depth[i] = 2; else if (!depth[j]) depth[i] = depth[j] = 0.5; else depth[i] = Math.max(depth[i], depth[j] + 0.5); twin.add(i).add(j); }
         continue;
       }
       if (depth[j] + 1 <= depth[i]) continue;
-      if (within(i, j)) depth[i] = Math.max(depth[i], twin.has(j) ? 2 : depth[j] + (aligned(i, j) || (!pick && !depth[j] && touch(i, j)) ? 0.5 : 1));
+      if (within(i, j)) depth[i] = Math.max(depth[i], twin.has(j) ? 2 : depth[j] + ((aligned(i, j) && !(dup[j] >= 0)) || (!pick && !depth[j] && touch(i, j)) ? 0.5 : 1));
     }
   });
-  r = depth.map(d => (!d ? 1 : d === 0.5 ? 17 : d < 2 ? 16 : 0));
-  memo.set(loops, r); return r;
+  if (!low) memo.set(loops, depth); return depth;
 }
 /** Các vòng quyết định phần được tô theo luật chẵn lẻ. Như AutoCAD: chỉ vành ngoài thì lấy vòng có cờ 1 hoặc 16, tô kín thì lấy vòng có cờ 1. */
 export function filled(e: HatchS): Vtx[][] {

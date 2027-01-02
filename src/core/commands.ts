@@ -37,9 +37,9 @@ import { flatOf } from './ucs';
 import { bridge, cornerPair } from './corners';
 import { InsertS, HatchS, edges } from './entities';
 import { type Coded, coded, editOf, retyped, symbols } from './mtext';
-import { PATTERNS, hatchSegs, mkHatch, nested as nestedLoops, picked } from './hatch';
+import { PATTERNS, hatchSegs, mkHatch } from './hatch';
 import { Regions, buildRegions, islandsAt, regionAt } from './region';
-import { Rim, blockEnts, mkBond, rimsOf } from './bond';
+import { Rim, blockEnts, mkBond, rimFlags, rimsOf } from './bond';
 import { squashed, type BlockDef, askedTags, badName, makeAtts, tagsOf } from './blocks';
 import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
 import { dimGeo } from './dimgeo';
@@ -832,7 +832,7 @@ function network(h: Runner) {
 }
 /** Các vòng của vùng sẽ được tô khi bấm tại q. */
 const shown = (h: Runner, q: Pt): Vtx[][] => { const { r, es } = network(h), k = h.mem.hIsl; return (k === 0 ? islandsAt(r, q, o => edges(es[o] as Shape))?.map(l => l.v) : regionAt(r, q)?.slice(0, k === 2 ? 1 : undefined)) ?? []; };
-const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = islandsAt(n.r, q, o => edges(n.es[o] as Shape)); return l && rimsOf(l, n.es).map((r, i) => ({ ...r, pick: true, top: !i })); };
+const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = islandsAt(n.r, q, o => edges(n.es[o] as Shape)); return l && rimsOf(l, n.es).map((r, i) => ({ ...r, pick: true, at: q, top: !i })); };
 /** Bấm thêm điểm: như AutoCAD, vòng đã có với cùng vai trò (ngoài hay đảo) thì không lấy lại. */
 const fresh = (r: Rim[], had: Rim[]) => r.filter(x => !had.some(y => y.pick && y.top === x.top && y.v.length === x.v.length && y.of.length === x.of.length && y.of.every(e => x.of.includes(e)) && y.v.every(p => x.v.some(q => same(p, q)))));
 /** Các biên kín do những đối tượng đã chọn tạo thành. */
@@ -845,9 +845,9 @@ function loopsIn(es: Entity[]): Rim[] {
 }
 function addHatch(h: Runner, rims: Rim[]) {
   const m = h.mem, e: HatchS = mkHatch(rims.map(r => r.v), m.hatch, m.hScale, m.hAngle * deg + h.ucs.a); if (m.hIsl) e.isl = m.hIsl as 1 | 2;
-  if (rims.length > 1) e.fl = rims.some(r => r.pick) ? picked(e.loops, rims.map(r => r.of)) : nestedLoops(e.loops, false, rims.map(r => r.of));
+  if (rims.length > 1) e.fl = rimFlags(e.loops, rims);
   const id = h.addUnder(e); // nằm sau đường biên, như AutoCAD
-  if (m.hAssoc) h.doc.replace(id, { ...e, bond: mkBond(e.loops, rims) });
+  if (m.hAssoc) h.doc.replace(id, { ...e, bond: mkBond(e.loops, rims, e.fl) });
   if (e.pattern !== 'SOLID' && !hatchSegs(e)) h.log(tr('Mẫu quá dày so với vùng này nên hiện dạng tô mờ. Hãy tăng tỷ lệ mẫu.'), !h.scripted);
 }
 /** -HATCH: hỏi đúng thứ tự của AutoCAD. Mọi vùng đã chỉ gộp thành một hatch khi Enter. */

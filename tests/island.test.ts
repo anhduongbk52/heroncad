@@ -83,6 +83,21 @@ describe('dò đảo như AutoCAD (đo bằng AutoCAD 2027)', () => {
     expect(fl(1, [E(0), O(0, 0, 8)], [[28, 1]])).toEqual([1, 17]); expect(fl(1, [E(0), O(0, 0, 14), O(0, 0, 5)], [[28, 1]])).toEqual([1, 17, 16]); expect(fl(1, [E(0), O(0, 3, 8)], [[28, 1]])).toEqual([1, 16]); expect(fl(1, [E(Math.PI), O(0, 0, 8)], [[28, 1]])).toEqual([1, 16]);
     const k = bench(2, null, [E(0), O(3, 0, 8)]), a = k.area(); k.h.sel = new Set(k.ids); k.h.start('SCALE'); k.h.submit('0,0'); k.h.submit('1.3'); expect(k.area() / a).toBeCloseTo(1.69, 6);
   });
+  it('bấm hai vùng lồng nhau: bản sau của vòng lấy hai lần giữ cờ theo điểm đầu của nó (AutoCAD)', () => {
+    const el = (r: number, a: number, k = 0.7): Shape => ({ type: 'ellipse', c: pt(0, 0), mj: pt(r * Math.cos(a), r * Math.sin(a)), ratio: k, a0: 0, a1: 2 * Math.PI }), fl = (q: number[][], es: Shape[]) => [...loopFlags(bench(1, q, es).one())], ring = [37.3, 0.37], mid = [2.1, 1.37];
+    expect(fl([ring, mid], [O(0, 0, 60), O(0, 0, 26)])).toEqual([1, 16, 0]);
+    for (const [a, f] of [[0, 16], [30, 16], [45, 16], [80, 16], [90, 0], [140, 0], [180, 0], [270, 16], [320, 16]]) expect(fl([ring, mid], [O(0, 0, 60), el(26, (a * Math.PI) / 180)])).toEqual([1, 16, f]);
+    const k = bench(1, [[-6.47, -16.46], [-9.91, 6.13]], [el(22.303, 0, 0.6), el(12.606, 0, 0.6), el(32, 0, 0.6)]); expect([...loopFlags(k.one())].sort((a, b) => a - b)).toEqual([0, 1, 16, 17]); expect(k.area()).toBeCloseTo(Math.PI * 32 * 32 * 0.6, 0);
+    // Đa giác: đảo dò từ đỉnh gần chỗ bấm; đỉnh thấp nhất thì bản sau là 16
+    const box = P(R(-26, -18.2, 26, 18.2)), dia = P([[0, -26], [26, 0], [0, 26], [-26, 0]].map(([x, y]) => ({ x, y, b: 0 })));
+    for (const [q, f] of [[[42.9, 2.3], 16], [[28.9, 32], 0], [[-2.3, 42.9], 0], [[-42.9, -2.3], 0], [[2.3, -42.9], 16], [[32, -28.9], 16]] as [number[], number][]) expect(fl([mid, q], [O(0, 0, 60), box])).toEqual([16, 1, f]);
+    for (const [q, f] of [[[42.9, 2.3], 0], [[-2.3, 42.9], 0], [[2.3, -42.9], 16], [[32, -28.9], 16]] as [number[], number][]) expect(fl([mid, q], [O(0, 0, 60), dia])).toEqual([16, 1, f]);
+    expect(fl([ring, mid], [O(0, 0, 60), box])).toEqual([1, 16, 0]);
+  });
+  it('dời hatch cùng cả đường bao thì vùng tô giữ nguyên; xoay thì tính lại', () => {
+    const go = (...c: string[]) => { const b = bench(1, null, [O(12, 0, 8), O(12, 0, 20), P(R(-32, -25.6, 32, 25.6))]), e = b.one(); expect(loopFlags(e)).toEqual([16, 17, 1]); b.d.replace(e.id, { ...e, fl: [16, 0, 1] }); b.h.sel = new Set(b.d.list().map(x => x.id)); b.h.start(c[0]); c.slice(1).forEach(s => b.h.submit(s)); expect(b.one().bond).toBeDefined(); return b.one().fl; };
+    expect(go('MOVE', '0,0', '13.7,5.3')).toEqual([16, 0, 1]); expect(go('ROTATE', '0,0', '33')).toBeUndefined();
+  });
   it('hình nằm giữa nhóm đảo cắt nhau là đảo riêng', () => {
     const F = P(R(0, 0, 100, 100)), AB = [O(40, 50, 25), O(65, 50, 25)], u = 3159.26;
     for (const [s, n, a] of [[[O(40, 50, 6)], 3, 113.1], [[O(40, 46, 6), O(40, 54, 6)], 3, 201.4], [[O(40, 42, 4), O(40, 58, 4)], 4, 100.5], [[O(40, 50, 8), O(40, 50, 3)], 4, 201.06 - 28.27], [[P(R(30, 40, 75, 60))], 3, 900]] as [Shape[], number, number][]) {
