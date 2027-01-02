@@ -1,4 +1,5 @@
 /** Trường (FIELD) và biểu thức: mã viết như AutoCAD, %<\AcVar Date \f "d/M/yyyy">%. Tham chiếu đối tượng dùng id trong bản vẽ: %<\_ObjId 12>%. */
+import { netArea } from './bool';
 import { nameOf } from './blocks';
 import { locale } from './lang';
 import { type DwgProps, propVar } from './dwgprops';
@@ -92,7 +93,7 @@ export function propOf(e: Shape & { layer?: string; ltype?: string; lts?: number
     case 'layer': return { s: e.layer ?? '0' };
     case 'linetype': return { s: e.ltype ?? 'ByLayer' };
     case 'linetypescale': return N(e.lts ?? 1);
-    case 'area': return N(area(e));
+    case 'area': return N(netArea(e));
     case 'length': case 'arclength': case 'perimeter': case 'circumference': return len();
     case 'radius': return e.type === 'circle' || e.type === 'arc' ? N(e.r) : null;
     case 'diameter': return e.type === 'circle' ? N(2 * e.r) : null;

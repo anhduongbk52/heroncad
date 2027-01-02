@@ -123,9 +123,8 @@ export const curveLen = (e: Shape): number => (e.type === 'xline' ? 0 : prims(e)
 /** Diện tích hình kín (đa tuyến hở được khép bằng đoạn thẳng); null nếu không có nghĩa. */
 export function area(e: Shape): number | null {
   if (e.type === 'circle') return Math.PI * e.r * e.r;
-  if (e.type === 'ellipse' && isClosed(e)) return Math.PI * dot(e.mj, e.mj) * e.ratio;
+  if (e.type === 'ellipse') { const w = isClosed(e) ? TAU : sweep(e.a0, e.a1); return (dot(e.mj, e.mj) * e.ratio * (w - Math.sin(w))) / 2; } // cung elip, spline hở: khép bằng dây cung, như AutoCAD
   if (e.type === 'spline') { // tích phân Green, Gauss 3 điểm trên 16 khoảng
-    if (!e.closed) return null;
     let s = 0;
     for (const p of bezOf(e)) for (let i = 0; i < 16; i++) for (const [x, w] of [[-0.7745966692414834, 5], [0, 8], [0.7745966692414834, 5]]) { const t = (i + 0.5 + x / 2) / 16; s += w * cross(sub(primAt(p, t), e.c[0]), bezDeriv(p, t)); }
     return Math.abs(s) / 576;
@@ -285,9 +284,19 @@ export function hitDist(e: Shape, q: Pt): number {
   return isWide(e) ? bands(e).reduce((d, b) => (inRing(b, q) ? 0 : Math.min(d, nearest(ringPoly(b), q)!.d)), c) : c;
 }
 
+/** Chân đường gióng của điểm đo p trên đường kích thước (ngang, đứng, song song). */
+export function dimFoot(e: DimS, p: Pt): Pt {
+  const u = e.kind === 'aligned' ? unit(sub(e.p2, e.p1)) : polar(pt(0, 0), 1, e.rot), n = e.ob === undefined ? perp(u) : polar(pt(0, 0), 1, e.ob), d = cross(n, u);
+  return Math.abs(d) < 1e-9 ? p : add(p, mul(n, cross(sub(e.p3, p), u) / d));
+}
+/** Các điểm đo của kích thước. AutoCAD vẽ chúng thành điểm ẩn trong khối kích thước, nên khung chọn chạm vào một điểm là chọn được kích thước. */
+export function dimPts(e: DimS): Pt[] {
+  const o = e.p4 ? [e.p4] : []; if (e.kind === 'radius' || e.kind === 'diameter') return [e.p1, e.p2]; if (e.kind === 'ordinate') return [e.p1, e.p2, ...o];
+  return e.kind === 'angular' ? [...(angLines(e) ?? [e.p1, e.p2, ...o]), e.p3] : [e.p1, e.p2, dimFoot(e, e.p2)];
+}
 /** Đối tượng so với đa giác hoặc đường gấp khúc v: in là nằm gọn bên trong, touch là nằm trong hoặc chạm, cut là chỉ tính chạm vào nét (chọn kiểu hàng rào). */
 export function inPoly(e: Shape, v: Pt[], how: 'in' | 'touch' | 'cut'): boolean {
-  const eb = bbox(e), vb = boxOf(v); if (!overlap(eb, vb)) return false; if (how === 'in' && !(eb.x0 >= vb.x0 && eb.x1 <= vb.x1 && eb.y0 >= vb.y0 && eb.y1 <= vb.y1)) return false;
+  const eb = bbox(e), vb = boxOf(v); if (e.type === 'dim' && how !== 'cut') { const on = (p: Pt) => inRing(v, p), ps = dimPts(e); if (how === 'in' ? !ps.every(on) : ps.some(on)) return how === 'touch'; } if (!overlap(eb, vb)) return false; if (how === 'in' && !(eb.x0 >= vb.x0 && eb.x1 <= vb.x1 && eb.y0 >= vb.y0 && eb.y1 <= vb.y1)) return false;
   const all = (es: Shape[]) => (how === 'in' ? es.length > 0 && es.every(c => inPoly(c, v, how)) : es.some(c => inPoly(c, v, how))), ring = (ps: Pt[]) => all([ringPoly(ps)]), has = (p: Pt) => how !== 'cut' && inRing(v, p);
   if (e.type === 'point') return how === 'cut' ? v.some((p, i) => i > 0 && nearest(line(v[i - 1], p), e.p)!.d < 1e-9) : has(e.p);
   if (e.type === 'dim') { const g = dimGeo(e); return all([...segShapes(g), ...(g.text.s ? [g.text as Shape] : [])]); }
@@ -300,7 +309,7 @@ export function inPoly(e: Shape, v: Pt[], how: 'in' | 'touch' | 'cut'): boolean 
 }
 /** Đối tượng nằm trong (window) hoặc chạm (crossing) khung chọn. */
 export function inWindow(e: Shape, b: Box, crossing: boolean): boolean {
-  const eb = bbox(e);
+  const eb = bbox(e); if (e.type === 'dim') { const ps = dimPts(e); if (crossing ? ps.some(p => inBox(b, p)) : !ps.every(p => inBox(b, p))) return crossing; }
   if (eb.x0 >= b.x0 && eb.x1 <= b.x1 && eb.y0 >= b.y0 && eb.y1 <= b.y1) return true;
   if (!crossing || !overlap(eb, b)) return false;
   if (e.type === 'dim') { const g = dimGeo(e); return segShapes(g).some(s => inWindow(s, b, true)) || inWindow(g.text, b, true); }

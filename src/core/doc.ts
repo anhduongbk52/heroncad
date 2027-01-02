@@ -3,7 +3,7 @@ import type { Held } from './viewkeep';
 import { ImgDef, imgKey } from './image';
 import { tr } from './lang';
 import { type DwgProps, NO_PROPS } from './dwgprops';
-import { DimS, Entity, InsertS, Props, Shape, Color, bbox, ownLw, styled } from './entities';
+import { DimS, dimPts, Entity, InsertS, Props, Shape, Color, bbox, ownLw, styled } from './entities';
 import type { Box, Pt } from './geom';
 import { STANDARD, TextStyle } from './style';
 import { DimKind, DimOver, DimStyle, CHILD, freshDim, textH } from './dimstyle';
@@ -15,7 +15,7 @@ import type { Cam, Tile, TileSet } from './tiles';
 import type { NamedUcs, NamedView } from './views';
 import { regrow, stampAll, tiedDown } from './dyneval';
 import { Layout, ViewportS, mkLayout, vpBox } from './vport';
-import { inBox, pt } from './geom';
+import { boxOf, inBox, pt } from './geom';
 import { TabStyle, reRef, stdStyle } from './table';
 import { FldEnv, HOST, isLocal, local } from './field';
 import type { MlStyle } from './mline';
@@ -298,7 +298,7 @@ export class Doc {
     const m = this.shown(k);
     return this.list(k).filter(e => topOn(e, m) && !this.hidden.has(e.id));
   }
-  private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const x = bbox(e); b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
+  private box({ b }: Index, i: number, e: Entity | undefined) { if (e) { const s = bbox(e), x = e.type === 'dim' ? boxOf([pt(s.x0, s.y0), pt(s.x1, s.y1), ...dimPts(e)]) : s; b[4 * i] = x.x0; b[4 * i + 1] = x.y0; b[4 * i + 2] = x.x1; b[4 * i + 3] = x.y1; } else b.fill(NaN, 4 * i, 4 * i + 4); }
   private index(k: number): Index {
     const s = this.sp(k), k0 = k;
     if (!s.ix) { const es = this.list(k0), ix: Index = (s.ix = { es: [...es], at: new Map(es.map((e, i) => [e.id, i])), b: new Float64Array(4 * es.length + 4096), last: es.at(-1)?.id ?? -Infinity }); es.forEach((e, i) => this.box(ix, i, e)); }

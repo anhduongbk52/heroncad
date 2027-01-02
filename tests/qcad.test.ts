@@ -8,7 +8,7 @@ import { Runner } from '../src/core/runner';
 import { BoolOp, MORE4, addVertex, chainOf, clipTo, combine, delVertex } from '../src/core/commands4';
 
 const R = (x0: number, y0: number, x1: number, y1: number) => rect(pt(x0, y0), pt(x1, y1)).v, C = (x: number, y: number, r: number): Vtx[] => [{ x: x + r, y, b: 1 }, { x: x - r, y, b: 1 }];
-const total = (ls: Vtx[][]) => ls.reduce((s, v) => { const g = v.reduce((t, p, i) => { const q = v[(i + 1) % v.length]; return t + p.x * q.y - q.x * p.y; }, 0) || v.find(p => p.b)!.b; return s + Math.sign(g) * area({ type: 'poly', closed: true, v } as PolyS)!; }, 0);
+const total = (ls: Vtx[][]) => ls.reduce((s, v) => { const g = v.reduce((t, p, i) => { const q = v[(i + 1) % v.length]; const w = 4 * Math.atan(p.b), c = (q.x - p.x) ** 2 + (q.y - p.y) ** 2, r2 = p.b ? (c * (1 + p.b * p.b) ** 2) / (16 * p.b * p.b) : 0; return t + p.x * q.y - q.x * p.y + r2 * (w - Math.sin(w)); }, 0); return s + Math.sign(g) * area({ type: 'poly', closed: true, v } as PolyS)!; }, 0);
 const op = (a: Vtx[], b: Vtx[], o: BoolOp) => combine([[a]], [[b]], o);
 const run = (...es: Shape[]) => { const h = new Runner(new Doc()), out: string[] = [], errs: string[] = []; h.register(MORE4); h.log = (s, e) => { (e ? errs : out).push(s); }; es.forEach(e => h.doc.add(e)); const go = (...s: string[]) => s.forEach(x => { const m = /^p:(\d+):(.+),(.+)$/.exec(x); if (m) h.pick(+m[1], pt(+m[2], +m[3])); else if (x.startsWith('sel:')) { x.slice(4).split(',').forEach(i => h.sel.add(+i)); h.submit(''); } else h.submit(x); }); return Object.assign(h, { go, out, errs }); };
 

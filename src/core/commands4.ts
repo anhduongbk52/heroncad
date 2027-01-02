@@ -13,14 +13,14 @@ import { flatten, inside } from './hatch';
 import { buildRegions, regionAt } from './region';
 import type { Cmd, Command, Runner } from './runner';
 
-import { type BoolOp, closedPoly, combine } from './bool';
+import { type BoolOp, arced, closedPoly, combine } from './bool';
 export { type BoolOp, combine } from './bool';
 
 /** Các vòng kín của một đối tượng, null nếu đối tượng không kín. */
 function loopsOf(e: Shape): Vtx[][] | null {
   if (e.type === 'poly') return e.closed || same(e.v[0], e.v[e.v.length - 1], 1e-5) ? [e.v] : null;
   if (!isClosed(e)) return null;
-  const r = buildRegions(edges(e)).find(l => l.area > 0);
+  e = arced(e); if (e.type === 'poly') return [e.v]; const r = buildRegions(edges(e)).find(l => l.area > 0);
   return r ? [r.v] : null;
 }
 const boolCmd = (op: BoolOp) => function* (h: Runner): Cmd {

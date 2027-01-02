@@ -1,8 +1,9 @@
 /** Ghép vùng kín: hợp, giao, trừ. */
-import { Pt, add, ang, bulgePrim, cross, dist, dot, mul, norm, perp, primTangent, pt, same, sub } from './geom';
-import { PolyS, Vtx, prims } from './entities';
+import { Pt, add, ang, bulgePrim, cross, dist, dot, mul, norm, perp, primAt, primTangent, pt, same, sub } from './geom';
+import { PolyS, Shape, Vtx, area, isClosed, prims } from './entities';
+import { crosses } from './offset';
 import { flatten, inside } from './hatch';
-import { buildRegions, regionAt } from './region';
+import { buildRegions, loopsAt, regionAt } from './region';
 
 export const closedPoly = (v: Vtx[]): PolyS => ({ type: 'poly', closed: true, v });
 export type BoolOp = 'or' | 'and' | 'not' | 'xor';
@@ -15,6 +16,27 @@ function innerPoint(rs: ReturnType<typeof buildRegions>, f: { v: Vtx[]; flat: Pt
     if (regionAt(rs, q)?.[0] === f.v) return q;
   }
   return null;
+}
+/** Elip, spline thành đa tuyến gồm nhiều cung nhỏ nối nhau, mỗi cung đi qua ba điểm của đường gốc. Hình khác trả nguyên. */
+export function arced(e: Shape): Shape {
+  if (e.type !== 'ellipse' && e.type !== 'spline') return e; const ps = prims(e), closed = isClosed(e), v: Vtx[] = [], n = Math.max(8, Math.ceil(96 / ps.length)); let end = primAt(ps[0], 0);
+  for (const p of ps) for (let i = 0; i < n; i++) { const a = primAt(p, i / n), m = primAt(p, (i + 0.5) / n), b = primAt(p, (i + 1) / n), u = sub(m, a), w = sub(b, m); end = b; if (dist(a, b) < 1e-9) continue; v.push({ x: a.x, y: a.y, b: Math.tan(Math.atan2(cross(u, w), dot(u, w)) / 2) }); }
+  if (!closed) v.push({ x: end.x, y: end.y, b: 0 }); return { type: 'poly', closed, v };
+}
+const turns = (v: Pt[], q: Pt) => v.reduce((n, a, i) => { const b = v[(i + 1) % v.length]; return a.y > q.y === b.y > q.y || q.x >= ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x ? n : n + (b.y > a.y ? 1 : -1); }, 0);
+const nets = new WeakMap<Shape, number | null>();
+/** Diện tích như lệnh AREA của AutoCAD: đa tuyến tự cắt thì cộng các phần mà nó đi vòng quanh, phần chồng lên nhau tính một lần. */
+export function netArea(e: Shape): number | null {
+  let r = nets.get(e); if (r !== undefined) return r; r = area(e);
+  if (r !== null && e.type === 'poly' && (e.v.length > 3 || e.v.some(p => p.b)) && e.v.length <= 5000) {
+    const v = e.v.map((p, i) => (!e.closed && i === e.v.length - 1 ? { ...p, b: 0 } : p)), b = v.reduce((m, p) => Math.max(m, dist(p, v[0])), 1);
+    if (crosses(closedPoly(v), 1e-9 * b)) {
+      const rs = buildRegions(prims(closedPoly(v))), flat = flatten(v); let s = 0;
+      for (const f of rs) if (f.area > 0) { const q = innerPoint(rs, f); if (q && turns(flat, q)) loopsAt(rs, q)!.forEach((l, i) => { s += i ? -Math.abs(l.area) : Math.abs(l.area); }); }
+      r = s;
+    }
+  }
+  nets.set(e, r); return r;
 }
 /** Ghép hai nhóm vòng kín (mỗi nhóm tính chẵn lẻ, nên vòng nằm trong là lỗ). Trả về vòng ngoài đi ngược chiều kim đồng hồ, lỗ đi xuôi chiều. */
 export function combine(A: Vtx[][][], B: Vtx[][][], op: BoolOp): Vtx[][] {
@@ -64,7 +86,7 @@ function tidy(v: Vtx[]): Vtx[] {
   for (let i = 0; i < v.length && v.length > 2;) {
     const n = v.length, a = v[(i - 1 + n) % n], b = v[i], c = v[(i + 1) % n], p = bulgePrim(a, b, a.b), q = bulgePrim(b, c, b.b);
     if (p.k === 's' && q.k === 's') { const u = sub(b, a), w = sub(c, b); if (Math.abs(cross(u, w)) <= 1e-9 * dist(a, b) * dist(b, c) + 1e-12 && dot(u, w) > 0) { v.splice(i, 1); i = Math.max(0, i - 1); continue; } }
-    else if (p.k === 'a' && q.k === 'a' && same(p.c, q.c, 1e-5) && Math.abs(p.r - q.r) < 1e-5 && p.sw * q.sw > 0 && Math.abs(p.sw + q.sw) < 3.3) { a.b = Math.tan((p.sw + q.sw) / 4); v.splice(i, 1); i = Math.max(0, i - 1); continue; }
+    else if (p.k === 'a' && q.k === 'a' && same(p.c, q.c, 1e-5) && Math.abs(p.r - q.r) < 1e-5 && p.sw * q.sw > 0 && Math.abs(p.sw + q.sw) < 6.2) { a.b = Math.tan((p.sw + q.sw) / 4); v.splice(i, 1); i = Math.max(0, i - 1); continue; }
     i++;
   }
   return v;

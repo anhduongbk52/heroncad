@@ -20,7 +20,7 @@ function pairs(ps: Seg[], tol: number, f: (i: number, j: number) => boolean | vo
   return false;
 }
 /** Đa tuyến có tự cắt hay tự chồng lên mình ở chỗ không phải đỉnh chung không. apart: chỉ xét các cạnh không kề nhau. */
-function crosses(e: PolyS, tol: number, apart = false): boolean {
+export function crosses(e: PolyS, tol: number, apart = false): boolean {
   const ps = (prims(e) as Seg[]).filter(p => p.k === 'a' || dist(p.a, p.b) > tol), n = ps.length;
   return pairs(ps, tol, (i, j) => {
     const ends = [primAt(ps[i], 0), primAt(ps[i], 1)], ends2 = [primAt(ps[j], 0), primAt(ps[j], 1)], near = j === i + 1 || (e.closed && !i && j === n - 1); if (near && apart) return false;

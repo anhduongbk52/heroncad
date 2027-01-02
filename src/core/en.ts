@@ -2945,6 +2945,8 @@ export const EN: Record<string, string> = {
   "Hãy chọn hai đối tượng khác nhau, hoặc hai cạnh kề của cùng một đa tuyến.": "Select two different objects, or two adjacent segments of the same polyline.",
   "Chỉ bo được đoạn thẳng, cung, hình tròn và đa tuyến.": "Only lines, arcs, circles and polylines can be filleted.",
   "Đã nối {0} đối tượng thành một.": "{0} objects joined into one.",
+  "Đã nối {0} đối tượng thành spline 3D.": "Joined {0} objects into a 3D spline.",
+  "Đã nối {0} đối tượng thành đa tuyến 3D{1}.": "Joined {0} objects into a{1} 3D polyline.",
   "Cung sẽ dài hơn cả đường elip.": "The arc would be longer than the whole ellipse.",
   "Chỉ đổi được chiều dài đoạn thẳng, cung tròn, cung elip và đa tuyến hở.": "Only lines, arcs, elliptical arcs and open polylines can be lengthened.",
   "Kéo tự do chỉ dùng cho đoạn thẳng và cung tròn.": "Dynamic dragging works on lines and arcs only.",

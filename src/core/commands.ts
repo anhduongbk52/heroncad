@@ -7,6 +7,7 @@ import { DIMCMDS } from './dimcmd';
 import { offsets } from './offset';
 import { G, askDir, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back, applied } from './ask';
 import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius, tangentBulge } from './commands2';
+import { arced } from './bool';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
 import { MORE4 } from './commands4';
@@ -23,7 +24,7 @@ import { DIMEXTRA } from './dimextra';
 import { DIMASSOCS } from './dimassoc';
 import { addDim } from './dimbond';
 import { ARRAYS, ArrSpec, flatArray, mkArray } from './array';
-import { SPLINEDIT } from './splinedit';
+import { SPLINEDIT, join3 } from './splinedit';
 import { MLINES } from './mline';
 import { BLOCKATT } from './blockatt';
 import { retext, sizeLead } from './leader';
@@ -733,7 +734,12 @@ function* cBreak(h: Runner): Cmd {
 function* cJoin(h: Runner): Cmd {
   let es = yield* select(h, tr('Chọn các đoạn cần nối, Enter để tiếp tục'));
   if (!es.length) return;
-  const top = h.doc.get([...h.sel][0]) ?? es[0]; es = O.level(es, top);
+  const top = h.doc.get([...h.sel][0]) ?? es[0];
+  if (es.some(e => levelOf(e as Shape) === null)) {
+    const l = [top, ...es.filter(e => e.id !== top.id)], r = join3(l as Shape[]), had = r?.used.map(i => l[i]); // có hình dốc hay 3D: nối trong không gian
+    if (r && had!.some(e => levelOf(e as Shape) === null)) { h.doc.replace(top.id, r.s); h.doc.remove(had!.slice(1).map(e => e.id)); return h.log(r.s.type === 'spline' ? tr`Đã nối ${had!.length} đối tượng thành spline 3D.` : r.s.type === 'line' ? tr`Đã nối ${had!.length} đối tượng thành một.` : tr`Đã nối ${had!.length} đối tượng thành đa tuyến 3D${r.s.type === 'poly' && r.s.closed ? tr(' kín') : ''}.`); }
+  }
+  es = O.level(es, top);
   const at = [...h.sel], by = [...es].sort((a, b) => at.indexOf(a.id) - at.indexOf(b.id)), one = bridge(by); // cung nối từ cái được chọn trước
   if (one) { h.doc.replace(by[0].id, one); h.doc.remove(by.slice(1).map(e => e.id)); h.log(tr`Đã nối ${es.length} đối tượng thành một.`); return; }
   const r = O.join(es);
@@ -829,9 +835,9 @@ const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = l
 /** Các biên kín do những đối tượng đã chọn tạo thành. */
 function loopsIn(es: Entity[]): Rim[] {
   const loops: Rim[] = [];
-  let open = es.filter(e => ['line', 'arc', 'poly'].includes(e.type) && !(e.type === 'poly' && e.closed));
-  for (const e of es) if (e.type === 'poly' && e.closed) loops.push({ v: bare(e.v), of: [e] }); else if (e.type === 'circle' || (e.type === 'spline' && e.closed) || (e.type === 'ellipse' && !open.includes(e))) { const r = buildRegions(edges(e)); if (r.length) loops.push({ v: r.find(l => l.area > 0)!.v, of: [e] }); }
-  while (open.length > 1) { const j = O.join(open); if (!j.poly.closed) throw new O.OpError(tr('Các đường đã chọn không khép kín.')); loops.push({ v: j.poly.v, of: j.used.map(i => open[i]) }); open = open.filter((_, i) => !j.used.includes(i)); }
+  let open = es.filter(e => ['line', 'arc', 'poly'].includes(e.type) ? !(e.type === 'poly' && e.closed) : (e.type === 'ellipse' || e.type === 'spline') && !isClosed(e));
+  for (const e of es) if (e.type === 'poly' && e.closed) loops.push({ v: bare(e.v), of: [e] }); else if (e.type === 'circle' || (e.type === 'spline' && e.closed) || (e.type === 'ellipse' && isClosed(e))) { const c = arced(e as Shape); if (c.type === 'poly') { loops.push({ v: c.v, of: [e] }); continue; } const r = buildRegions(edges(e)); if (r.length) loops.push({ v: r.find(l => l.area > 0)!.v, of: [e] }); }
+  while (open.length > 1) { const j = O.join(open.map(e => arced(e as Shape))); if (!j.poly.closed) throw new O.OpError(tr('Các đường đã chọn không khép kín.')); loops.push({ v: j.poly.v, of: j.used.map(i => open[i]) }); open = open.filter((_, i) => !j.used.includes(i)); }
   return loops;
 }
 function addHatch(h: Runner, rims: Rim[]) {

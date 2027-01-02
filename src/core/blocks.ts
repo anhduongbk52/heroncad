@@ -11,7 +11,7 @@ import type { Keep } from './dynkeep';
 import { pt, mul } from './geom';
 import { clipAll } from './xclip';
 import { type Lift, axes, flatOf, solidDef, xf3 } from './lift';
-import { Mat, compose, rotation, scaling, transform, translate } from './ops';
+import { Mat, compose, explode, rotation, scaling, transform, translate } from './ops';
 
 /** Khối là một bản vẽ tham chiếu: hình lấy từ file khác, không ghi vào bản vẽ này. overlay: không đi theo khi bản vẽ này lại được tham chiếu. */
 export interface Xref extends Ref { overlay?: boolean; state: 'ok' | 'missing' | 'unloaded' | 'cycle' | 'bad'; why?: string }
@@ -114,6 +114,7 @@ export function explodeInsert(e: InsertS & Partial<Props>, own = false, src?: (E
     const p: Props = own ? { layer: c.layer, ...(c.color !== undefined && { color: c.color }), ...(c.ltype !== undefined && { ltype: c.ltype }), ...(c.lw !== undefined && { lw: c.lw }), ...(c.lts !== undefined && { lts: c.lts }), ...(c.tra !== undefined && { tra: c.tra }), ...(c.inv && { inv: c.inv }) } : inherit(c, by);
     // Khối con xoay trong khối co giãn không đều bị xiên, không biểu diễn được bằng một lần chèn
     if (c.type === 'insert' && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && Math.abs(Math.sin(2 * c.rot)) > 1e-9) out.push(...expand({ ...e, def: { ...e.def, ents: [c] }, att: undefined, cut: undefined }).map(({ under, ...x }) => x as Entity));
+    else if (own && c.type === 'poly' && !(c as Shape).lift && Math.abs(Math.abs(e.sx) - Math.abs(e.sy)) > 1e-9 && c.v.some((q, i) => q.b && (c.closed || i < c.v.length - 1))) for (const x of explode(c as Shape)!) { if (src) src[out.length] = c; out.push(dress(transform(x, m), p, 0)); } // cung thành cung elip đúng hình, như AutoCAD
     else { if (src) src[out.length] = c; out.push(dress(transform(c.type === 'text' && c.tag ? plainTag(c) : (c as Shape), m), p, 0)); }
   }
   for (const a of e.att ?? []) if (!a.hid && !a.inv) { const { tag, ...t } = a; out.push(dress(t as TextS, inherit(a, by), 0)); }

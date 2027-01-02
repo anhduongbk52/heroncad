@@ -5,7 +5,8 @@ import { Entity, Shape, SplineS, isClosed, nearest, poly, prims } from './entiti
 import { G, askNum, askOpt, askPt, isPt, select } from './ask';
 import { isPick, pickOne } from './commands2';
 import { reverse } from './commands8';
-import { bezOf, cvSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
+import { bezOf, cvSpline, fitSpline, joinBez, mkSpline, movePoint, zSide } from './spline';
+import { type V3, flatOf, levelOf, toWorld, withLift } from './lift';
 import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
 
@@ -31,6 +32,31 @@ export function joinSpline(e: SplineS, es: Shape[]): { s: SplineS; used: number[
   let bs = bezOf(e); const used: number[] = [], end = (l: BezP[], z: boolean) => { const b = l[z ? l.length - 1 : 0]; return b.c[z ? b.c.length - 1 : 0]; };
   for (let go = true; go;) { go = false; for (let i = 0; i < es.length; i++) { if (used.includes(i) || isClosed(es[i])) continue; let l = toBez(es[i]); if (!l?.length) continue; const T = 1e-6; if (same(end(l, true), end(bs, true), T) || same(end(l, false), end(bs, false), T)) l = l.map(flip).reverse(); if (same(end(l, false), end(bs, true), T)) bs = [...bs, ...l]; else if (same(end(l, true), end(bs, false), T)) bs = [...l, ...bs]; else continue; used.push(i); go = true; } }
   const d = Math.max(...bs.map(b => b.c.length - 1)); return used.length ? { s: joinBez(bs.map(b => raise(b, d))), used } : null;
+}
+/** Một đoạn Bezier trong không gian. */
+interface Bez3 { c: V3[]; w?: number[] }
+function toBez3(e: Shape): Bez3[] | null {
+  const l = e.lift, zip = (a: BezP[], z: (i: number, k: number) => number): Bez3[] => a.map((b, i) => ({ c: b.c.map((p, k): V3 => [p.x, p.y, z(i, k)]), ...(b.w && { w: b.w }) }));
+  if (l?.s && l.n) { const n = l.n, a = toBez(flatOf(e)); return a && a.map(b => ({ c: b.c.map(p => toWorld(n, p, l.z ?? 0)), ...(b.w && { w: b.w }) })); }
+  if (l?.zs && e.type === 'spline') { const b = bezOf(zSide(e, l.zs)); return zip(bezOf(e), (i, k) => b[i].c[k].y); }
+  if (e.type === 'line') return [{ c: [[e.a.x, e.a.y, l?.z ?? 0], [e.b.x, e.b.y, l?.z1 ?? 0]] }];
+  if (e.type === 'poly' && l?.d3) return e.v.slice(1).map((q, i) => ({ c: [[e.v[i].x, e.v[i].y, e.v[i].z ?? 0], [q.x, q.y, q.z ?? 0]] }));
+  const a = toBez(e), z = levelOf(e); return a && z !== null ? zip(a, () => z) : null;
+}
+/** Nối các đường chạm đầu nhau trong không gian với es[0], như AutoCAD: toàn đoạn thẳng thì thành đa tuyến 3D, có đường cong thì thành spline; hai đoạn cùng nằm trên một đường thẳng thì thành một đoạn. */
+export function join3(es: Shape[]): { s: Shape; used: number[] } | null {
+  const gap = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), T = 1e-5;
+  if (es.every(e => e.type === 'line' && !(e.lift?.n && e.lift.t))) {
+    const v = es.flatMap(e => toBez3(e)![0].c), o = v[0], d: V3 = [v[1][0] - o[0], v[1][1] - o[1], v[1][2] - o[2]], L = Math.hypot(...d); const t = v.map(p => ((p[0] - o[0]) * d[0] + (p[1] - o[1]) * d[1] + (p[2] - o[2]) * d[2]) / (L * L || 1));
+    if (L > 1e-9 && v.every((p, i) => gap(p, [o[0] + d[0] * t[i], o[1] + d[1] * t[i], o[2] + d[2] * t[i]]) < 1e-6)) { const at = (k: number) => v[t.indexOf(k)], a = at(Math.min(...t)), b = at(Math.max(...t)); return { s: withLift({ ...es[0], a: { x: a[0], y: a[1] }, b: { x: b[0], y: b[1] } } as Shape, { ...es[0].lift, z: a[2], z1: b[2] }), used: es.map((_, i) => i) }; }
+  }
+  const ps = es.map(e => (isClosed(e) ? null : toBez3(e))), used = [0]; let bs = ps[0]; if (!bs?.length) return null;
+  const a = (l: Bez3[]) => l[0].c[0], z = (l: Bez3[]) => l[l.length - 1].c[l[l.length - 1].c.length - 1], back = (l: Bez3[]): Bez3[] => l.map(b => ({ c: [...b.c].reverse(), ...(b.w && { w: [...b.w].reverse() }) })).reverse();
+  for (let go = true; go && gap(a(bs), z(bs)) > T;) { go = false; for (let i = 1; i < es.length && !go; i++) { let l = ps[i]; if (!l?.length || used.includes(i)) continue; if (gap(z(l), z(bs)) < T || gap(a(l), a(bs)) < T) l = back(l); if (gap(a(l), z(bs)) < T) bs = [...bs, ...l]; else if (gap(z(l), a(bs)) < T) bs = [...l, ...bs]; else continue; used.push(i); go = true; } }
+  if (used.length < 2) return null;
+  if (bs.every(b => b.c.length === 2 && !b.w) && !used.some(i => es[i].type === 'spline')) { const v = [a(bs), ...bs.map(b => b.c[1])], closed = gap(a(bs), z(bs)) < T; if (closed) v.pop(); return { s: withLift({ type: 'poly', closed, v: v.map(p => ({ x: p[0], y: p[1], z: p[2], b: 0 })) }, { d3: true }), used }; }
+  const d = Math.max(...bs.map(b => b.c.length - 1)), side = (k: 1 | 2) => joinBez(bs!.map(b => raise({ k: 'b', c: b.c.map(p => ({ x: p[0], y: p[k] })), ...(b.w && { w: b.w }) }, d)));
+  return { s: withLift(side(1), { zs: side(2).c.map(p => p.y) }), used };
 }
 /** Thêm một điểm điều khiển ở tham số t của nút; hình giữ nguyên. */
 export function insertKnot(e: SplineS, t: number): SplineS | null {

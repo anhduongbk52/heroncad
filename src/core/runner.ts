@@ -45,6 +45,8 @@ export interface Command { name: string; aliases: string[]; label: string; group
 export interface Active { cmd: Command; gen: Cmd; req: Req; /** Cách nhập một điểm qua nhiều bước: FROM, M2P, lọc .X .Y, khóa góc; pts là các điểm đã có. */ hold?: { k: 'FROM' | 'M2P' | '.X' | '.Y' | '<'; pts: Pt[]; a?: number } | null; under?: { act: Active; last: Pt; show: Runner['show']; snapOnce: Runner['snapOnce']; dropping: boolean } }
 export interface ViewApi { extents(): void; window(a: Pt, b: Pt): void; previous(): void; pan(d: Pt): void; box(): Box; /** Ghi chỗ đang nhìn vào bản vẽ (doc.eye hoặc ô đang làm việc) trước khi lệnh đọc nó. */ keep?(): void; /** Chỗ đang nhìn của tab Model kèm góc xoay; undefined khi đang ở trên giấy. */ cam?(): Cam | undefined; look?(c: Cam): void }
 
+/** Lệnh chỉ đổi chỗ nhìn: không đụng tới phần đang chọn. */
+const LOOK = new Set(['ZOOM', 'PAN', 'VIEW', '-VIEW', 'PLAN', 'SELECT']);
 const SNAP_WORDS: Record<string, SnapMode | 'none'> = { ...Object.fromEntries(SNAP_MODES.map(m => [m.word, m.id])), ENDP: 'end', CENTER: 'cen', NODE: 'node', QUAD: 'quad', PERP: 'per', NEAR: 'near', PAL: 'par', NON: 'none', NONE: 'none' };
 
 export { parseNum };
@@ -84,6 +86,8 @@ export class Runner {
   sel = new Set<number>();
   /** Vùng chọn mà lệnh đang chạy đã lấy làm đầu vào. */
   used: Set<number> | null = null;
+  /** Phần đang chọn lúc lệnh bắt đầu, và lệnh đã hỏi người dùng lần nào chưa. */
+  private held: { sel: Set<number>; ids: number[]; asked: boolean } | null = null;
   /** Nhóm đối tượng của lệnh trước, gọi lại bằng P khi được hỏi chọn. */
   prevSel = new Set<number>();
   active: Active | null = null;
@@ -154,7 +158,7 @@ export class Runner {
     if (this.sel.size) this.prevSel = new Set(this.sel);
     if (this.far.size && cmd.name !== 'REFSET') this.far = new Set();
     this.doc.begin();
-    this.used = null; this.active = { cmd, gen, req: null as unknown as Req };
+    this.used = null; this.held = LOOK.has(cmd.name) ? null : { sel: this.sel, ids: [...this.sel], asked: false }; this.active = { cmd, gen, req: null as unknown as Req };
     this.step(null, true);
   }
   /** Cách phần đang chọn được chọn: các khung cắt đã quét, và đối tượng do khung đó bắt; đối tượng khác là chọn nguyên cái. STRETCH cần biết. */
@@ -191,7 +195,7 @@ export class Runner {
     if (cur.req?.kind === 'select' && this.sel.size) this.prevSel = new Set(this.sel);
     try {
       const r = first ? cur.gen.next() : cur.gen.next(a);
-      if (r.done) this.finish(); else cur.req = r.value;
+      if (r.done) this.finish(); else { cur.req = r.value; if (this.held && !cur.under) this.held.asked = true; }
     } catch (e) {
       if (e instanceof OpError) this.log(e.message, true);
       else { this.log(tr('Lỗi nội bộ, đã hủy thay đổi của lệnh: ') + (e as Error).message, true); console.error(e); if (!cur.under) this.doc.rollback(); this.onError(e); }
@@ -206,6 +210,8 @@ export class Runner {
     const u = this.active?.under, v = this.yields; this.yields = null;
     if (u) { this.frame = null; this.active = u.act; this.last = u.last; this.show = u.show; this.snapOnce = u.snapOnce; this.dropping = u.dropping; if (v !== null) { this.snapOnce = null; this.feed(v); } return; } // giá trị đã tính xong, không bắt điểm lần nữa
     // Lệnh đã dùng vùng chọn thì bỏ chọn, như AutoCAD; lệnh tự đặt vùng chọn mới thì giữ. Lấy lại bằng P.
+    // Lệnh có hỏi mà không dùng vùng chọn (LINE, TRIM...) cũng vậy; lệnh xem hình và lệnh làm xong ngay (ZE, SAVE...) thì giữ.
+    const w = this.held; this.held = null; if (w?.asked && w.sel === this.sel && w.ids.length === this.sel.size && w.ids.every(i => this.sel.has(i))) this.used = this.sel;
     if (this.used === this.sel && this.sel.size) { this.prevSel = new Set(this.sel); this.sel.clear(); } this.used = null;
     this.frame = null; this.active = null; this.show = null; this.doc.commit(); this.told(); this.prune();
   }

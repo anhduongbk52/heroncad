@@ -50,6 +50,8 @@ export function joinBez(bs: BezP[]): SplineS {
   knots.push(...new Array(p + 1).fill(bs.length));
   return mkSpline(p, knots, c, rat ? w : undefined)!;
 }
+/** Spline 3D nhìn từ cạnh: y là cao độ. Cùng nút và trọng số nên cắt, nối, tính điểm đều song song với hình chiếu bằng. */
+export const zSide = (e: SplineS, zs: readonly number[]): SplineS => { const { fit, ...r } = e; return { ...r, c: e.c.map((p, i) => ({ x: p.x, y: zs[i] })) }; };
 /** Phần giữa hai tham số (chỉ số đoạn + vị trí trong đoạn), u1 có thể vượt số đoạn khi kín. */
 export function cutSpline(e: SplineS, u0: number, u1: number): SplineS {
   const bs = bezOf(e), n = bs.length, out: BezP[] = [];

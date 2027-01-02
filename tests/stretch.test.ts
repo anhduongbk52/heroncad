@@ -1,9 +1,9 @@
 /** Quét chọn nhiều khung, STRETCH, điểm nắm giữa cạnh và của hatch. */
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Doc } from '../src/core/doc';
 import { Runner } from '../src/core/runner';
 import { COMMANDS } from '../src/core/commands';
-import { ArcS, HatchS, LineS, PolyS, Shape, area, line, poly } from '../src/core/entities';
+import { ArcS, DimS, dimFoot, dimValue, HatchS, inWindow, LineS, PolyS, Shape, area, line, poly } from '../src/core/entities';
 import { mkHatch } from '../src/core/hatch';
 import { grips, moveGrip } from '../src/core/ops';
 import { pt } from '../src/core/geom';
@@ -50,4 +50,26 @@ it('follows only the first crossing window that caught an object', () => {
 it('keeps the height of a polyline arc when one end moves', () => {
   const v = [{ x: 0, y: 60, b: 0 }, { x: 100, y: 60, b: 0.5 }, { x: 100, y: 90, b: 0 }, { x: 0, y: 90, b: 0 }], go = (y0: string, y1: string) => (run({ type: 'poly', closed: false, v }).go('C', `120,${y0}`, `90,${y1}`, ...MOVE)[0] as unknown as PolyS).v[1].b;
   expect(go('50', '65')).toBeCloseTo(0.5571, 4); expect(go('85', '95')).toBeCloseTo(0.4121, 4); expect(go('50', '95')).toBe(0.5);
+});
+describe('dimensions, as measured in AutoCAD', () => {
+  const D = (o: object) => ({ type: 'dim', h: 2.5, rot: 0, ...o }) as unknown as DimS, ends = { p1: pt(0, 0), p2: pt(30, 5) }, L = D({ kind: 'linear', ...ends, p3: pt(30, 20) }), ang = { p1: pt(30, 0), p2: pt(0, 30), p4: pt(0, 0), p3: pt(18.371, 10.607) };
+  const one = (e: DimS, a: string, b: string, how = 'C') => run(e).go(how, a, b, '', '0,0', '2,3')[0] as unknown as DimS, near = (p: { x: number; y: number }, x: number, y: number) => { expect(p.x).toBeCloseTo(x, 1); expect(p.y).toBeCloseTo(y, 1); };
+  it('selects a dimension by a measured point, and by a window only with all of them', () => {
+    expect(dimValue(one(D({ kind: 'angular', ...ang }), '28,-2', '32,2'))).toBeCloseTo(84.644, 2); expect(dimValue(one(D({ kind: 'angular', ...ang, ln: [pt(30, 0), pt(0, 0), pt(0, 0), pt(0, 30)] }), '-2,28', '2,32'))).toBeCloseTo(86.532, 2);
+    const X = D({ kind: 'ordinate', p1: pt(10, 5), p2: pt(20, 25), p3: pt(20, 25), p4: pt(0, 0) }); expect(dimValue(one(X, '-2,-2', '2,2'))).toBeCloseTo(8); expect(inWindow(X, { x0: 5, y0: 0, x1: 30, y1: 40 }, false)).toBe(false); expect(inWindow(X, { x0: -2, y0: -2, x1: 30, y1: 40 }, false)).toBe(true); near(one(X, '16,25.5', '20,30').p2, 22, 28);
+  });
+  it('moves the dimension line with its foot or its text, not with the measured points', () => {
+    near(dimFoot(one(L, '-2,-2', '32,7'), pt(32, 8)), 32, 20); near(dimFoot(one(L, '28,18', '32,22'), pt(30, 5)), 30, 23); const t = one(L, '12,19', '18,24'); near(dimFoot(t, t.p2), 30, 23); expect(t.tp!.x).toBeCloseTo(17);
+    const q = one(D({ kind: 'aligned', ...ends, p3: pt(26.243, 27.541), tp: pt(5, 27) }), '-2,-2', '2,2'), n = { x: -2 / Math.hypot(28, 2), y: 28 / Math.hypot(28, 2) }; expect((q.tp!.x - q.p3.x) * n.x + (q.tp!.y - q.p3.y) * n.y).toBeCloseTo((-5 * (5 - 26.243) + 30 * (27 - 27.541)) / Math.hypot(30, 5)); near(q.tp!, 5, 27);
+  });
+  it('keeps radius and diameter through the centre', () => {
+    const R = D({ kind: 'radius', p1: pt(10, 10), p2: pt(15.692, 11.897), p3: pt(25, 15) }), d = D({ kind: 'diameter', p1: pt(4.308, 8.103), p2: pt(15.692, 11.897), p3: pt(25, 15) });
+    expect(one(R, '21,13', '30,18')).toMatchObject(R); near(one(R, '3,3', '17,14').p3, 27, 18); near(one(R, '13,10', '30,18').p1, 12, 13); near(one(R, '8,8', '12,12').p2, 17.93, 13.91); near(one(R, '14,11', '17,13').p2, 15.06, 13.22);
+    const q = one(d, '3,7', '6,9'); near(q.p1, 6.31, 11.1); near(q.p2, 13.69, 8.9); near(one(d, '14,11', '17,13').p1, 4.94, 6.78);
+  });
+});
+it('clears the selection after a command that asked for something, but not after looking around', () => {
+  const t = (cmd: string, ...keys: string[]) => { const h = new Runner(new Doc()); h.register(COMMANDS); h.view.box = () => ({ x0: 0, y0: 0, x1: 200, y1: 200 }); const i = h.doc.add(line(pt(0, 0), pt(100, 0))); h.sel.add(i); h.start(cmd); keys.forEach(k => h.submit(k)); return { h, i }; };
+  for (const c of [['LINE', '0,50', '9,50', ''], ['CIRCLE', '50,50', '5'], ['OFFSET', '5', '50,0', '50,9', ''], ['TRIM', '']]) { const { h, i } = t(c[0], ...c.slice(1)); expect(h.active, c[0]).toBeNull(); expect(h.sel.size, c[0]).toBe(0); expect(h.doc.get(i)).toBeTruthy(); h.start('ERASE'); expect(h.active, c[0]).not.toBeNull(); h.submit('P'); expect(h.sel.has(i), c[0]).toBe(true); }
+  const z = t('ZOOM', '0,0', '9,9'); expect(z.h.active).toBeNull(); expect(z.h.sel.size).toBe(1); const e = t('LINE', '0,50'); e.h.cancel(); expect(e.h.sel.size).toBe(0);
 });

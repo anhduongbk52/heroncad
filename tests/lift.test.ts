@@ -3,9 +3,12 @@ import { describe, expect, it } from 'vitest';
 import { COMMANDS } from '../src/core/commands';
 import { expand } from '../src/core/blocks';
 import { Doc } from '../src/core/doc';
-import { bbox } from '../src/core/entities';
+import { bbox, type CircleS, type LineS, type PolyS, type Shape } from '../src/core/entities';
+import { grips, moveGrip, subCurve } from '../src/core/ops';
+import { mkSpline, type SplineS } from '../src/core/spline';
+import { type Lift, axes, flatOf, withLift, xf3 } from '../src/core/lift';
 import { readDxf, writeDxf } from '../src/core/dxf';
-import type { Pt } from '../src/core/geom';
+import { type Pt, pt } from '../src/core/geom';
 import { Runner } from '../src/core/runner';
 import { Scr } from '../src/core/scr';
 import { openBlock, saveBlock } from '../src/core/clip';
@@ -72,6 +75,9 @@ describe('cao độ Z, đợt kiểm thứ hai', () => {
   it('INSERT thiếu mã 43: tỷ lệ Z là 1, không phải tỷ lệ X', () => { const k = 'INSERT|2|KB|10|0|20|0|30|10|41|0.5|42|'; has(cir(k + '0.5'), 'CIRCLE', '30=13'); has(cir(k + '1.5'), 'ELLIPSE', '30=13'); has(recs(load(k + '1.5').doc)[0], 'INSERT', '43=1'); });
   it('INSERT lật xuống, thiếu mã 43: hình bên trong nằm phía dưới', () => has(cir('INSERT|2|KB|10|0|20|0|30|10|210|0|220|0|230|-1'), 'CIRCLE', '30=-13'));
   it('mở khối ra sửa rồi lưu: hình giữ cao độ', () => { const d = load('INSERT|2|KB|10|0|20|0|30|10').doc, z = () => (expand(d.list()[0] as never) as any[]).map(e => e.lift?.z), was = z(), b = d.block('KB')!; expect(saveBlock(d, openBlock(d, b), 'KB')).toBeNull(); expect(z()).toEqual(was); });
+  it('MEASURE spline 3D khi bấm đúng đầu đường', () => {
+    const d = new Doc(); d.add(withLift(mkSpline(3, [0, 0, 0, 0, 1, 1, 1, 1], [pt(0, 0), pt(10, 10), pt(20, -5), pt(30, 0)])!, { zs: [0, 5, 10, 5] })); run(d, 'MEASURE|0,0|9'); const p = recs(d).filter(r => r.t === 'POINT'); expect(p.length).toBe(3); expect(p.every(r => r.g.some(([c, v]) => c === 30 && +v > 0))).toBe(true);
+  });
   it('DIVIDE, MEASURE theo chiều dài thật, điểm nằm trên đường', () => {
     const a = load(LN).doc; run(a, 'DIVIDE|5,0|4'); expect(zs(a, 'POINT')).toEqual([5.75, 6.5, 7.25]);
     const b = load(LN).doc; run(b, 'MEASURE|1,0|3'); const p = recs(b).filter(r => r.t === 'POINT'); [[2.873479, 5.862044], [5.746958, 6.724087], [8.620437, 7.58613]].forEach(([x, z], i) => has(p[i], 'POINT', `10=${x} 30=${z}`));
@@ -117,6 +123,25 @@ describe('cao độ Z, đợt kiểm thứ hai', () => {
     expect(z(G, '25,-5|35,5')).toEqual([0, 0, 9, 2, 2]); expect(z(G, '-5,25|5,35')).toEqual([0, 0, 2, 9, 2]); expect(z(G, '-5,-5|35,5')).toEqual([0, 0, 9, 2, 9]); expect(z(G, '-5,-5|40,40')).toEqual([9, 9, 9, 9, 9]);
     expect(z(O, '8,3|12,7')).toEqual([0, 0, 10, 0]); expect(z(O, '5,0|30,40')).toEqual([0, 0, 10, 0]); expect(z(O, '-5,-5|40,45')).toEqual([7, 10, 10, 7]); expect(z(R, '3,3|17,12')).toEqual([11, 11, 11]); expect(z(R, '20,12|35,20')).toEqual([4, 0, 4]);
     const d = load(O).doc; run(d, 'STRETCH|C|-5,-5|40,45||0,0|2,3'); has(recs(d)[0], 'DIMENSION', '10=2 20=3 13=12 23=8 14=22 24=28'); });
+  it('JOIN trong không gian: đoạn thẳng thành đa tuyến 3D, có cung thành spline, thẳng hàng thành một đoạn', () => {
+    const LN = (a: string, b: string) => { const [x, y, z] = a.split(','), [u, v, w] = b.split(','); return `LINE|10|${x}|20|${y}|30|${z}|11|${u}|21|${v}|31|${w}`; }, go = (...l: string[]) => { const d = load(...l).doc; run(d, 'JOIN|ALL|'); return { d, e: d.list(0) as unknown as (PolyS & SplineS & LineS & { lift: Lift })[] }; }, A = LN('0,0,0', '30,0,5'), arc = 'ARC|10|30|20|5|30|5|40|5|50|270|51|90';
+    const v = (e: PolyS) => e.v.map(q => [q.x, q.y, q.z]); let r = go(A, LN('30,0,5', '40,9,0')).e; expect(r).toHaveLength(1); expect(v(r[0])).toEqual([[0, 0, 0], [30, 0, 5], [40, 9, 0]]);
+    r = go(A, LN('30,0,5', '20,20,9'), LN('20,20,9', '0,0,0')).e; expect(r[0].closed).toBe(true); expect(r[0].v).toHaveLength(3); r = go(LN('0,0,0', '10,0,5'), LN('20,0,10', '30,0,15')).e; expect(r[0]).toMatchObject({ type: 'line', b: { x: 30, y: 0 }, lift: { z1: 15 } });
+    r = go(arc, A).e; expect(r).toHaveLength(1); expect(r[0].c.map((p, i) => [p.x, p.y, r[0].lift.zs![i]].map(x => +x.toFixed(4) + 0))).toEqual([[0, 0, 0], [15, 0, 2.5], [30, 0, 5], [35, 0, 5], [35, 5, 5], [35, 10, 5], [30, 10, 5]]);
+    const d = load(A, LN('30,0,0', '40,9,0')).doc; expect(() => run(d, 'JOIN|ALL|')).toThrow(); expect(d.list(0)).toHaveLength(2);
+  });
+  it('cắt và chia spline 3D đúng cao độ; kéo nút hình nghiêng và spline 3D không làm phẳng', () => {
+    const d = new Doc(), zs = [0, 5, 10, 5], id = d.add(withLift(mkSpline(3, [0, 0, 0, 0, 1, 1, 1, 1], [pt(0, 0), pt(10, 10), pt(20, -5), pt(30, 0)])!, { zs })), at = (t: number) => zs.reduce((s, z, i) => s + z * [1, 3, 3, 1][i] * t ** i * (1 - t) ** (3 - i), 0);
+    const e = d.get(id) as unknown as SplineS & { lift: Lift }, q = subCurve(e, 0.25, 0.75) as typeof e; expect(q.lift.zs![0]).toBeCloseTo(at(0.25)); expect(q.lift.zs![3]).toBeCloseTo(at(0.75)); expect(d.add(q)).toBeTruthy(); expect(d.flattened).toBe(0);
+    run(d, 'DIVIDE|0,0|3'); const ps = d.list(0).filter(x => x.type === 'point') as unknown as { p: Pt; lift: Lift }[]; expect(ps).toHaveLength(2);
+    const P = (t: number) => [[0, 10, 20, 30], [0, 10, -5, 0], zs].map(c => c.reduce((s, z, i) => s + z * [1, 3, 3, 1][i] * t ** i * (1 - t) ** (3 - i), 0)), len = (a: number, b: number) => { let L = 0, o = P(a); for (let i = 1; i <= 5000; i++) { const n = P(a + ((b - a) * i) / 5000); L += Math.hypot(n[0] - o[0], n[1] - o[1], n[2] - o[2]); o = n; } return L; };
+    const t = ps[0].p.x / 30; expect(ps[0].p.y).toBeCloseTo(P(t)[1], 3); expect(ps[0].lift.z).toBeCloseTo(P(t)[2], 3); expect(len(0, t)).toBeCloseTo(len(0, 1) / 3, 2);
+    const m = moveGrip(e, 1, pt(12, 14)) as typeof e; expect(m.c[1]).toMatchObject({ x: 12, y: 14 }); expect(m.lift.zs).toEqual(zs);
+    const c = xf3({ type: 'circle', c: pt(5, 6), r: 4 } as Shape, axes([0, 0.6, 0.8])) as Shape & { lift: Lift }, g = grips(c); expect(g).toHaveLength(5);
+    const mv = moveGrip(c, 0, pt(g[0].x + 3, g[0].y)) as typeof c; expect(mv.lift.s).toMatchObject({ type: 'circle', r: 4 }); expect(grips(mv)[0].x).toBeCloseTo(g[0].x + 3);
+    const o = flatOf(c) as CircleS, k = moveGrip(c, 1, pt(g[0].x + (g[1].x - g[0].x) * 2, g[0].y + (g[1].y - g[0].y) * 2)) as typeof c; expect(k.lift.s).toMatchObject({ type: 'circle' }); expect((k.lift.s as CircleS).r).toBeCloseTo(8); expect((k.lift.s as CircleS).c.x).toBeCloseTo(o.c.x); expect((k.lift.s as CircleS).c.y).toBeCloseTo(o.c.y);
+    const D = new Doc(), i = D.add(c); D.replace(i, k); expect(D.flattened).toBe(0);
+  });
   it('STRETCH hình nghiêng: trọn trong khung thì dời, một phần thì để yên', () => {
     const t = '|210|0.6|220|0|230|0.8', c = 'CIRCLE|10|5|20|-5|30|6|40|3' + t, p = 'LWPOLYLINE|90|4|70|1|38|4|10|0|20|0|10|10|20|0|10|10|20|-10|10|0|20|-10' + t; has(go([c], 'STRETCH|C|1,1|12,9||0,0|3,4')[0], 'CIRCLE', '10=9 20=-7.4 30=7.8 40=3 210=0.6');
     const d = load(p).doc, was = JSON.stringify(d.list()); try { run(d, 'STRETCH|C|9,-1|12,11||0,0|3,4'); } catch { /* câu báo làm dừng file lệnh */ } expect(JSON.stringify(d.list())).toBe(was); });

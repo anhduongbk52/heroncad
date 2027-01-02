@@ -1,10 +1,11 @@
 /** Các lệnh bổ sung theo AutoCAD: dấu tâm, chuỗi kích thước, chia đều, sao chép thuộc tính, layer, dọn dẹp... */
+import { netArea } from './bool';
 import { type Lift, axes, flatOf as flatOf3, levelOf, withLift, xf3 } from './lift';
 import { WORLD, flatOf, into, isWorld } from './ucs';
 import { refPath } from './refs';
 import { tr } from './lang';
 import { ArcP, Prim, Pt, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, len, lerp, mid, mul, norm, perp, polar, primAt, primLen, primTangent, pt, same, sub, unit } from './geom';
-import { cvSpline, fitSpline } from './spline';
+import { bezOf, cvSpline, fitSpline, zSide } from './spline';
 import { xline, ArcS, CircleS, DimS, EllipseS, Entity, InsertS, LineS, PolyS, Shape, TextS, TYPE_NAMES, Vtx, arcShape, area, bbox, curveLen, dimArc, dimValue, isClosed, line, nearest, poly, prims, rays, styled } from './entities';
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
@@ -372,6 +373,12 @@ function along3(e: Entity): { L: number; at: (s: number) => { p: Pt; t: Pt; put:
     const g = v.slice(1).map((b, i) => Math.hypot(b.p.x - v[i].p.x, b.p.y - v[i].p.y, b.z - v[i].z));
     return { L: g.reduce((a, b) => a + b, 0), at: s => { let i = 0; while (i < g.length - 1 && s > g[i]) s -= g[i++]; const k = g[i] ? s / g[i] : 0, a = v[i], b = v[i + 1], z = a.z + (b.z - a.z) * k; return { p: lerp(a.p, b.p, k), t: same(a.p, b.p) ? pt(1, 0) : unit(sub(b.p, a.p)), put: x => withLift(x, { z }) }; } };
   }
+  if (l?.zs && e.type === 'spline') {
+    // Chiều dài cộng từ các dây cung ngắn trong không gian
+    const a = bezOf(e), b = bezOf(zSide(e, l.zs)), N = Math.max(64, Math.ceil(4000 / a.length)), at = (i: number, k: number) => { const p = primAt(a[i], k); return { x: p.x, y: p.y, z: primAt(b[i], k).y }; }, sum: number[] = [0], ps = [at(0, 0)];
+    a.forEach((_, i) => { for (let j = 1; j <= N; j++) { const p = at(i, j / N), q = ps[ps.length - 1]; sum.push(sum[sum.length - 1] + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)); ps.push(p); } });
+    return { L: sum[sum.length - 1], at: s => { let lo = 0, hi = sum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (sum[m] <= s) lo = m; else hi = m; } const k = (lo + (sum[hi] > sum[lo] ? Math.min(1, Math.max(0, (s - sum[lo]) / (sum[hi] - sum[lo]))) : 0)) / N, i = Math.min(a.length - 1, Math.floor(k)), p = at(i, k - i); return { p: pt(p.x, p.y), t: primTangent(a[i], k - i), put: x => withLift(x, { z: p.z }) }; } };
+  }
   const z = levelOf(e); if (z === null) throw new O.OpError(tr('Chưa chia được đường cong 3D này.'));
   return { L: curveLen(e) ?? 0, at: s => ({ ...atLength(e, s), put: x => withLift(x, { z }) }) };
 }
@@ -398,7 +405,7 @@ const split = (equal: boolean) => function* (h: Runner): Cmd {
     h.mem.divide = n;
     for (let i = closed ? 0 : 1; i < n; i++) at.push((L * i) / n);
   } else {
-    const d = yield* size(tr('Khoảng cách'), h.mem.measure, v => v > 0), u = nearest(a.e, a.p)?.u ?? 0, back = a.e.type !== 'circle' && u > 0 && curveLen(O.subCurve(a.e, 0, u)) > curveLen(a.e) / 2; // như AutoCAD: bấm quá nửa chiều dài thì đo từ cuối, kể cả hình kín
+    const d = yield* size(tr('Khoảng cách'), h.mem.measure, v => v > 0), u = nearest(a.e, a.p)?.u ?? 0, back = a.e.type !== 'circle' && u > 1e-6 && curveLen(O.subCurve(a.e, 0, u)) > curveLen(a.e) / 2; // như AutoCAD: bấm quá nửa chiều dài thì đo từ cuối, kể cả hình kín
     if (L / d > 10000) throw new O.OpError(tr('Khoảng cách quá nhỏ (hơn 10.000 điểm).'));
     h.mem.measure = d;
     for (let s = d; s < L - 1e-9; s += d) at.push(back ? L - s : s);
@@ -610,7 +617,7 @@ const at = (p: Pt) => `(${num(p.x)}, ${num(p.y)})`;
 /** u: hệ trục để đọc tọa độ và góc. */
 export function describe(e: Entity, d: Doc, u = WORLD): string {
   if (!isWorld(u)) e = O.transform(e as Shape, into(u)) as Entity;
-  const L = curveLen(e), S = prims(e).length ? area(e) : null, more: string[] = [];
+  const L = curveLen(e), S = prims(e).length ? netArea(e) : null, more: string[] = [];
   const l = (e as Shape).lift, at3 = (p: Pt, z = 0) => (l ? `(${num(p.x)}, ${num(p.y)}, ${num(z)})` : at(p));
   if (e.type === 'line') more.push(tr`từ ${at3(e.a, l?.z)} đến ${at3(e.b, l?.z1)}`, tr`góc ${num(norm(ang(sub(e.b, e.a))) / deg)}°`);
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);

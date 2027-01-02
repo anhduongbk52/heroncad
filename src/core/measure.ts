@@ -1,4 +1,5 @@
 /** Lệnh đo (MEASUREGEOM): góc, bán kính, khoảng cách, diện tích. Kết quả hiện tạm trên bản vẽ, không thêm đối tượng. */
+import { netArea } from './bool';
 import { tr } from './lang';
 import { ArcP, Pt, add, ang, cross, dist, dot, mid, mul, norm, polar, primAt, pt, same, sub, unit } from './geom';
 import { DimS, Shape, area, curveLen, dimArc, line, poly, prims } from './entities';
@@ -78,7 +79,7 @@ function* region(h: Runner): G<void> {
   const a = yield* pickOne(h, tr('Chọn hình kín, Enter để chỉ từng điểm'), { opts: { P: tr('Theo điểm') } });
   const done = (s: Shape, v: number, len: number) => { h.show = () => [s]; h.log(tr`Diện tích = ${num(v)}, chu vi = ${num(len)}`); };
   if (isPick(a)) {
-    const v = area(a.e);
+    const v = netArea(a.e);
     if (v === null) h.log(tr('Đối tượng không tạo thành vùng. Dùng J để nối các đoạn trước, hoặc đo theo điểm.'), true); else done(a.e, v, curveLen(a.e));
     return;
   }
@@ -119,7 +120,7 @@ export function* areaCmd(h: Runner): Cmd {
     if (obj) {
       const s = yield* pickOne(h, tr`Chọn hình kín${sign ? tr(', Enter để chỉ điểm') : ''}${mode}`);
       if (!isPick(s)) { obj = false; if (sign) continue; return; }
-      const v = area(s.e);
+      const v = netArea(s.e);
       if (v === null) h.log(tr('Đối tượng không tạo thành vùng. Dùng J để nối các đoạn trước.'), true); else { got(s.e, v, curveLen(s.e)); if (!sign) return; }
       continue;
     }
