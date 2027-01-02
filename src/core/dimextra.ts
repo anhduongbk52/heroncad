@@ -1,13 +1,13 @@
 /** Lệnh thêm phần phụ cho kích thước: DIMBREAK, DIMJOGGED, DIMJOGLINE, DIMINSPECT. */
 import { tr } from './lang';
-import { add, dist, dot, mid, mul, Pt, sub, unit } from './geom';
-import { DimS, Entity, Shape, bbox, prims, nearest } from './entities';
+import { add, dist, dot, mid, mul, perp, pt, Pt, sub, unit } from './geom';
+import { DimS, Entity, Shape, bbox, prims, nearest, textBox } from './entities';
 import { flatOf } from './ucs';
 import { G, askOpt, askPt, isPt, select } from './ask';
 import { isPick, pickOne } from './commands2';
 import { expand } from './blocks';
-import { dimGeo } from './dimgeo';
-import { DimE, DimX, crossings, jogPts } from './dimx';
+import { dimGeo, styleOf } from './dimgeo';
+import { DimE, DimX, crossings } from './dimx';
 import { addDim } from './dimbond';
 import * as O from './ops';
 import type { Cmd, Command, Runner } from './runner';
@@ -36,10 +36,20 @@ function* cDimJogged(h: Runner): Cmd {
   const ps = prims(a.e), k = ps[Math.min(ps.length - 1, Math.max(0, Math.floor(nearest(a.e, a.p)?.u ?? 0)))]; if (k?.k !== 'a') return err(tr('Đối tượng không phải đường tròn hay cung.'));
   const o = k.c, r = k.r, base = (q: Pt): DimS => { const u = dist(q, o) > 1e-9 ? unit(sub(q, o)) : { x: 1, y: 0 }; return { type: 'dim', kind: 'radius', p1: o, p2: add(o, mul(u, r)), p3: q, rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps('radius') }; };
   const c = yield* askPt(tr('Tâm thay thế')); if (!isPt(c)) return;
-  // Chữ và đoạn nhọn nằm giữa cung và chỗ gập
-  const mk = (q: Pt, j: Pt): DimS => { const d: DimS = { ...base(q), x: { jog: { c, j } } }, g = jogPts(d, Math.PI / 4), u = unit(sub(d.p2, o)); if (!g) return d; const t = dot(sub(q, o), u), lo = dot(sub(g.q, o), u); return { ...d, p3: add(o, mul(u, t > r || (t > lo && t < r) ? t : (lo + r) / 2)) }; };
-  const auto = (q: Pt) => mid(c, base(q).p2), q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, preview: q => [mk(q, auto(q))] }); if (!isPt(q)) return;
-  const j = yield* askPt(tr('Vị trí chỗ gập'), { noSnap: true, preview: j => [mk(q, j)] }); addDim(h.doc, mk(q, isPt(j) ? j : auto(q)));
+  const turn = ((h.doc.dimProps('radius').ov?.jog ?? h.doc.dimProps('radius').ds?.jog ?? 45) * Math.PI) / 180;
+  /**
+   * Theo AutoCAD: q gần tâm thay thế hơn điểm trên cung cùng phương thì chữ ở đúng q, không thì phương và chỗ chữ là điểm chia 3:1 giữa điểm trên cung và tâm thay thế.
+   * Giữa đoạn gập m nằm trên đường cách đều hai đường kia, cách X một khoảng bằng từ X tới j. X và E là hai đầu của chỗ m được nằm; j xa một trong hai đầu hơn đoạn XE thì m về giữa.
+   */
+  const mk = (q: Pt, j?: Pt): DimS => {
+    const dir = (p: Pt) => (dist(p, o) > 1e-9 ? unit(sub(p, o)) : pt(1, 0)), tip = (w: Pt) => add(o, mul(w, r)); let u = dir(q); if (!(dist(q, c) < dist(tip(u), c))) { q = add(mul(tip(u), 0.75), mul(c, 0.25)); u = dir(q); }
+    const n = perp(u), v = sub(c, o), f = tip(u), g = r > dot(v, u) ? 1 : -1, p = dot(v, n) / 2, k = (g * Math.abs(p)) / Math.tan(turn), P = (a: number, b: number) => add(o, add(mul(u, a), mul(n, b))), x = dot(v, u) - k, X = P(x, p), E = P(r + k, p), l = dist(X, E);
+    const m = j && dist(j, X) < l && dist(j, E) < l ? P(x + g * dist(j, X), p) : mid(c, f), d: DimS = { ...base(q), p2: f, x: { jog: { c, j: m } } };
+    // Chữ nằm ngoài đoạn từ chỗ gập tới cung thì về giữa đoạn đó, trừ mũi tên
+    const t = dot(sub(q, o), u), s = dot(sub(m, o), u) - k, { s: st, k: z } = styleOf(d), b = textBox(dimGeo(d).text), w = (b.x1 - b.x0) / 2; return g * (s - t) > w || g * (t - r) > 0 ? { ...d, p3: P((s + r - g * st.asz * z) / 2, 0) } : d;
+  };
+  const q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, preview: q => [mk(q)] }); if (!isPt(q)) return;
+  const j = yield* askPt(tr('Vị trí chỗ gập'), { noSnap: true, preview: j => [mk(q, j)] }); addDim(h.doc, mk(q, isPt(j) ? j : undefined));
 }
 const straight = (e?: Entity): e is DimE => isDim(e) && (e.kind === 'linear' || e.kind === 'aligned');
 function* cJogLine(h: Runner): Cmd {

@@ -3,9 +3,11 @@ import { trueLen } from './true3';
 import { into, isWorld, outOf } from './ucs';
 import { cropOf, imgUv } from './image';
 import { sizeLead } from './leader';
+import { JUST, justify } from './commands8';
+import { isMtext } from './mtext';
 import { tr } from './lang';
 import { Prim, Pt, TAU, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, intersect, mul, norm, onPrim, perp, polar, primAt, primTangent, pt, same, sub, unit } from './geom';
-import { Entity, PolyS, Shape, Vtx, area, bbox, curveLen, edges, isClosed, line, nearest, poly, prims, uTol } from './entities';
+import { Entity, TextS, PolyS, Shape, Vtx, area, bbox, curveLen, edges, isClosed, line, nearest, poly, prims, uTol } from './entities';
 import { wid, widAt } from './width';
 import * as O from './ops';
 import { G, applied, askNum, askOpt, askPt, clone, deg, isPt, moved, num, rect, select, strip, swap, lenOr } from './ask';
@@ -126,12 +128,15 @@ function* cMoveRotate(h: Runner): Cmd {
 function* cScaleText(h: Runner): Cmd {
   const es = (yield* select(h, tr('Chọn các chữ, Enter để tiếp tục'))).filter(e => e.type === 'text' || (e.type === 'leader' && e.text));
   if (!es.length) throw new O.OpError(tr('Chưa chọn chữ nào.'));
+  const AT: typeof JUST = { ...JUST, M: JUST.MC }, base = yield* askOpt(tr('Phóng chữ quanh điểm căn'), { E: tr('Điểm căn hiện có'), ...Object.fromEntries(Object.keys(AT).map(k => [k, k])) }, 'E');
+  // Điểm căn đã chọn đứng yên khi chữ đổi cỡ; MTEXT không có đường chân nên L, C, R lấy theo đáy
+  const size = (e: Entity & TextS, z: number): TextS => { const n = { ...e, h: z }; if (base === 'E') return n; const [ha, va] = AT[base], at = (t: TextS) => justify(t, ha, isMtext(e) && !va ? 1 : va).p; return { ...n, p: add(n.p, sub(at(e), at(n))) }; };
   const a = yield* lenOr(h, tr`Chiều cao mới cho ${es.length} chữ`, h.mem.textH, { M: tr('Theo chữ mẫu'), S: tr('Theo hệ số') });
   let f = (_: number) => h.mem.textH;
   if (a && 'num' in a) { if (a.num <= 0) throw new O.OpError(tr('Chiều cao phải lớn hơn 0.')); const v = a.num; f = () => v; }
   else if (a && 'opt' in a && a.opt === 'S') { const k = yield* askNum(tr('Hệ số'), 1, v => v > 0); f = v => v * k!; }
   else if (a && 'opt' in a) { const m = yield* pickOne(h, tr('Chọn chữ mẫu')); if (!isPick(m)) return; if (m.e.type !== 'text') throw new O.OpError(tr('Đối tượng mẫu không phải chữ.')); const v = m.e.h; f = () => v; }
-  for (const e of es) if (e.type === 'text') h.doc.replace(e.id, { ...e, h: f(e.h) }); else if (e.type === 'leader') h.doc.replace(e.id, sizeLead(e, f(e.text!.h)));
+  for (const e of es) if (e.type === 'text') h.doc.replace(e.id, size(e, f(e.h))); else if (e.type === 'leader') h.doc.replace(e.id, sizeLead(e, f(e.text!.h)));
   h.log(tr`Đã đổi cỡ ${es.length} chữ.`);
 }
 const SIDES: Record<string, string> = { L: tr('Mép trái'), C: tr('Giữa theo ngang'), R: tr('Mép phải'), T: tr('Mép trên'), M: tr('Giữa theo dọc'), B: tr('Mép dưới'), H: tr('Dàn đều theo ngang'), V: tr('Dàn đều theo dọc') };

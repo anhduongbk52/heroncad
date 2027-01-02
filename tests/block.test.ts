@@ -51,7 +51,7 @@ describe('khối', () => {
   const setup = () => {
     const r = run(); r.doc.addLayer(mkLayer('A', 1)); r.doc.addLayer(mkLayer('B', 5));
     r.doc.add(line(pt(10, 10), pt(20, 10)), { layer: '0' }); r.doc.add(circ(10, 10, 2), { layer: 'B', color: 0 });
-    r.go('ATT', 'ten', 'Tên bản vẽ', 'Chưa đặt', '10,15', '3', 'B', 'Khung', 'ALL', '', '10,10');
+    r.go('ATT', '', 'ten', 'Tên bản vẽ', 'Chưa đặt', '10,15', '3', '0', 'B', 'Khung', 'ALL', '', '10,10');
     return r;
   };
   it('tạo, chèn, thuộc tính, kế thừa layer và màu', () => {

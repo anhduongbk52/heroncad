@@ -10,6 +10,7 @@ import { explodeInsert, insertMat } from './blocks';
 import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './leader';
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { mapX } from './dimx';
+import { placed, seat } from './dimgeo';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint, zSide } from './spline';
 import { dimArc, FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, angLines, rays, inWindow, dimFoot } from './entities';
 
@@ -121,7 +122,7 @@ export function flatXf(e: Shape, m: Mat): Shape {
     }
     case 'viewport': return mapVp(e, M(e.c), k, ang(applyV(m, pt(1, 0))), flip);
     case 'leader': return mapLead(e, M, u => applyV(m, u), k, e.text && transform(e.text, m));
-    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, ...(e.x && { x: mapX(e.x, M, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))) }), p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), ...(e.ln && { ln: e.ln.map(M) as DimS['ln'] }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: readable(turn(e.ta)) }), ...(e.ob !== undefined && { ob: turn(e.ob) }), ...(e.kind === 'ordinate' && ordFlat(turn(e.rot), e.hx ?? 0)) }; }
+    case 'dim': { const turn = (a: number) => norm(ang(applyV(m, polar(pt(0, 0), 1, a)))); return { ...e, ...(e.x && { x: mapX(e.x, M, Math.sqrt(Math.abs(m.a * m.d - m.b * m.c))) }), p1: M(e.p1), p2: M(e.p2), p3: M(e.p3), ...(e.p4 && { p4: M(e.p4) }), ...(e.ln && { ln: e.ln.map(M) as DimS['ln'] }), rot: turn(e.rot), ...(e.tp && { tp: M(e.tp) }), ...(e.ta !== undefined && { ta: m.a === 1 && !m.b && !m.c && m.d === 1 ? e.ta : flip ? readable(turn(e.ta)) : turn(e.ta) }), ...(e.ob !== undefined && { ob: turn(e.ob) }), ...(e.kind === 'ordinate' && ordFlat(turn(e.rot), e.hx ?? 0)) }; }
   }
 }
 
@@ -477,7 +478,7 @@ function stretchDim(e: DimS, has: (p: Pt) => boolean, d: Pt): DimS {
     if (!e.tp) return out; if (ps.every(has) || has(e.p3)) return { ...out, tp: add(e.tp, d) }; if (!ps.some(has)) return out; const { tp, ta, ...g } = out; return g; // góc đổi thì chữ dời tay về chỗ mặc định
   }
   const line = has(dimFoot(e, e.p1)) || has(dimFoot(e, e.p2)), out: DimS = { ...e, p1: mv(e.p1), p2: mv(e.p2) };
-  if (line) return { ...out, p3: add(e.p3, d), ...(e.tp && { tp: add(e.tp, d) }) }; if (t) return { ...moveDimText(e, add(e.tp ?? dimGeo(e).at, d)), p1: out.p1, p2: out.p2 };
+  if (line) return { ...out, p3: add(e.p3, d), ...(e.tp && { tp: add(e.tp, d) }) }; if (t) return { ...(e.tp && dist(seat(e), e.tp) < 1e-9 ? moveDimText(e, add(e.tp, d)) : placed(e, add(e.tp ? seat(e) : dimGeo(e).at, d))), p1: out.p1, p2: out.p2 }; // chữ ở chỗ mặc định: điểm giữ là tâm chữ, đường kích thước về đúng điểm đó
   // Chữ dời tay đứng yên: đường kích thước xoay theo điểm đo nhưng vẫn cách chữ như cũ
   return e.tp && e.kind === 'aligned' && (e.ov?.tmove ?? e.ds?.tmove ?? 0) < 1 && (a || b) && dist(out.p1, out.p2) > 1e-9 ? { ...out, p3: sub(e.tp, mul(dimPerp(out), dot(sub(e.tp, e.p3), dimPerp(e)))) } : out;
 }

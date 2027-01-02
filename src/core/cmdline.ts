@@ -5,16 +5,16 @@ import { tr } from './lang';
 import { Layer, mkLayer } from './doc';
 import { InsertS, TextS, styled } from './entities';
 import { blockEnts } from './bond';
-import { type Pt, pt, same } from './geom';
+import { type Pt, dist, norm, pt, same, sub } from './geom';
 import { mkHatch } from './hatch';
 import { updateFields, wrap } from './table';
 import { STD, sameKey } from './dwgprops';
 import { askedTags, badName, makeAtts } from './blocks';
-import { type Coded, editOf, retyped, symbols } from './mtext';
+import { type Coded, editOf, isMtext, retyped, symbols } from './mtext';
 import { generated } from './clip';
-import { G, askNum, askOpt, askPt, askText, deg, isPt, select, askAng, askDist, askTurn } from './ask';
+import { G, askNum, askOpt, askPt, askFree, askText, deg, isPt, select, askAng, askDist, askTurn } from './ask';
 import { askColor, askLtype, askLw, props } from './commands8';
-import { OpError } from './ops';
+import { OpError, compose, rotation, transform, translate } from './ops';
 import type { Cmd, Command, Runner } from './runner';
 
 const err = (s: string): never => { throw new OpError(s); };
@@ -97,11 +97,28 @@ function* cSolid(h: Runner): Cmd {
     a = c; b = isPt(d) ? d : c; // bỏ trống điểm 4 thì vẫn hỏi tiếp điểm 3, như AutoCAD
   }
 }
-/** CHANGE: chỉ làm phần thuộc tính (P). */
+/** CHANGE: P đổi thuộc tính; một điểm thì đưa đầu gần của các đường thẳng về đó. Chọn một đối tượng khác thì điểm là chỗ đường tròn đi qua, chỗ đặt chữ hay khối; chọn nhiều thì hỏi riêng từng cái, như AutoCAD. */
 function* cChange(h: Runner): Cmd {
-  const es = yield* select(h); if (!es.length) return;
-  const a = yield* askPt(tr('Gõ P để đổi thuộc tính'), { opts: { P: tr('Thuộc tính') } }); if (!a) return;
-  if (isPt(a)) err(tr('CHANGE của HeronCAD chỉ đổi thuộc tính (P), không đổi điểm.')); yield* props(h, es);
+  const es = yield* select(h); if (!es.length) return; if (h.byAll) es.reverse();
+  const a = yield* askPt(tr('Điểm thay đổi, hoặc P để đổi thuộc tính'), { opts: { P: tr('Thuộc tính') } }); if (a && !isPt(a)) { yield* props(h, es); return; }
+  const own = es.length === 1 ? a : null; let n = 0;
+  for (const e of [...es.filter(x => x.type === 'line'), ...es.filter(x => x.type !== 'line')]) { // đường thẳng đổi ngay, rồi mới hỏi từng đối tượng còn lại
+    if (e.type === 'line') { if (!a) continue; const near = dist(a, e.a) <= dist(a, e.b), o = near ? e.b : e.a; if (same(a, o)) continue; h.doc.replace(e.id, near ? { ...e, a } : { ...e, b: a }); n++; }
+    else if (e.type === 'circle') { const r = own ? dist(own, e.c) : yield* askDist(h, tr('Bán kính mới'), e.r, v => v > 0); if (r && r > 1e-9) { h.doc.replace(e.id, { ...e, r }); n++; } }
+    else if (e.type === 'insert') {
+      const p = own ?? (yield* askPt(tr('Điểm chèn mới, Enter để giữ nguyên'))), to = isPt(p) ? p : e.p, v = yield* askTurn(h, tr('Góc xoay (độ)'), to, norm(e.rot - h.ucs.a) / deg), t = v === null ? 0 : v * deg + h.ucs.a - e.rot;
+      h.doc.replace(e.id, transform(e, compose(translate(sub(to, e.p)), rotation(e.p, t)))); n++;
+    } else if (e.type === 'text' && !isMtext(e)) {
+      const p = own ?? (yield* askPt(tr('Điểm chèn mới, Enter để giữ nguyên'))), to = isPt(p) ? p : e.p; let t: typeof e = { ...e, p: to };
+      const name = yield* askText(tr('Tên kiểu chữ'), (e.st ?? h.doc.textStyle).name), st = h.doc.styles.find(s => s.name.toLowerCase() === name?.toLowerCase()); if (!st && name && name !== e.st?.name) h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true);
+      if (st && st.name !== e.st?.name) { const { wf, ob, ...g } = t; t = { ...g, ...styled(st) } as typeof e; }
+      const z = st?.h || (yield* askDist(h, tr('Chiều cao chữ'), e.h, v => v > 0)) || e.h, v = yield* askTurn(h, tr('Góc xoay (độ)'), to, norm(e.rot - h.ucs.a) / deg); t = { ...t, h: z, ...(v !== null && { rot: norm(v * deg + h.ucs.a) }) };
+      if (e.tag) { const k = (yield* askText(tr('Mã thuộc tính mới'), e.tag))?.toUpperCase(); if (k && !/\s/.test(k)) t = { ...t, tag: k }; if (!((e.md ?? 0) & 2)) { const q = yield* askFree(tr('Câu hỏi khi chèn khối'), e.prompt ?? ''); if (q) t = { ...t, prompt: q }; } }
+      const was = editOf(e), s = yield* askFree(e.tag ? tr('Giá trị mặc định') : tr('Nội dung mới'), was); if (s && s !== was) { const { fld, ...g } = t; t = retyped(g as typeof e, s); }
+      h.doc.replace(e.id, t); n++;
+    }
+  }
+  if (!n) h.log(tr('Không đối tượng nào đổi được theo cách này.'), true);
 }
 /** MTEXT hỏi ở dòng lệnh: hai góc khung (hoặc bề rộng), rồi từng dòng chữ tới khi gặp dòng trống. */
 function* cMtext(h: Runner): Cmd {

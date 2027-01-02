@@ -1,0 +1,116 @@
+/** Kích thước và tùy chọn lệnh, số đo lấy từ AutoCAD 2027: cùng lệnh, cùng điểm gõ thì phải ra cùng hình. */
+import { describe, expect, it } from 'vitest';
+import { Doc } from '../src/core/doc';
+import { Runner } from '../src/core/runner';
+import { COMMANDS } from '../src/core/commands';
+import { Scr } from '../src/core/scr';
+import { readDxf, writeDxf } from '../src/core/dxf';
+import { type CircleS, type DimS, type Entity, type InsertS, type LineS, type PolyS, type TextS, dimGeo, dimValue, textBox } from '../src/core/entities';
+import { jogPts } from '../src/core/dimx';
+import { seat } from '../src/core/dimgeo';
+import type { Pt } from '../src/core/geom';
+
+const play = (d: Doc, ...ls: string[]) => {
+  const h = new Runner(d); h.register(COMMANDS); h.view.box = () => ({ x0: -60, y0: -60, x1: 160, y1: 120 });
+  for (const l of ls) { const s = new Scr(h, l.replace('@L', 'L').split('|').join('\n') + '\n'); s.begin(); for (;;) { const r = s.step(); if (r.at === 'end') break; if (r.at === 'stop') throw new Error(`${l}: ${r.why}`); if (r.at === 'act') r.go(); } if (h.active) h.cancel(); }
+  return d;
+};
+const run = (...ls: string[]) => play(new Doc(), ...ls), last = <T>(d: Doc) => d.list().at(-1) as Entity & T, dim = (d: Doc) => last<DimS>(d);
+const again = (d: Doc) => { const r = readDxf(writeDxf(d)); expect(r.skipped).toEqual({}); return r.doc; };
+const near = (p: Pt, x: number, y: number, t = 0.01) => { expect(Math.abs(p.x - x), `${p.x},${p.y}`).toBeLessThan(t); expect(Math.abs(p.y - y), `${p.x},${p.y}`).toBeLessThan(t); };
+const rad = Math.PI / 180, L = 'DIMLINEAR|10,10|80,20|H|50,60', A = 'DIMALIGNED|10,10|80,40|50,60';
+/** Chọn đối tượng cuối rồi chạy lệnh với phần đang chọn. */
+const edit = (d: Doc, cmd: string, ...k: string[]) => { const h = new Runner(d); h.register(COMMANDS); h.sel.add(d.list().at(-1)!.id); h.start(cmd); k.forEach(x => h.submit(x)); if (h.active) h.cancel(); return d; };
+
+describe('kích thước', () => {
+  it('DIMARC đặt ngoài góc của cung thì ghi phần còn lại, qua DXF vẫn vậy', () => {
+    for (const [q, v] of [['50,85', 64.571], ['50,10', 243.342], ['95,60', 243.342], ['81,49', 243.342]] as const) { const d = run('ARC|20,50|45,60|80,50', `DIMARC|45,60|${q}`); expect(dimValue(dim(d))).toBeCloseTo(v, 3); expect(dimValue(dim(again(d)))).toBeCloseTo(v, 3); }
+    expect(dimValue(dim(run('ARC|20,50|50,90|80,50', 'DIMARC|50,90|P|30,80|60,85|50,10')))).toBeCloseTo(161.378, 3);
+  });
+  it('góc chữ từ 90 tới 270 độ giữ đúng như gõ, xoay và lật cũng không đổi', () => {
+    for (const a of [60, 120, 161, 250]) { const d = edit(run(L), 'DIMTEDIT', 'A', String(a)); expect(dimGeo(dim(d)).text.rot).toBeCloseTo(a * rad, 9); expect(dim(again(d)).ta).toBeCloseTo(a * rad, 9); }
+    for (const m of ['ROTATE|ALL||0,0|30', 'ROTATE|ALL||0,0|100', 'MIRROR|ALL||0,0|10,10|Y']) expect(dim(run(L, 'DIMEDIT|R|120|ALL|', m)).ta).toBeCloseTo(120 * rad, 9);
+  });
+  it('DIMTEDIT bằng điểm: đường kích thước đi qua điểm bấm, chữ nằm trên', () => {
+    const t = (c: string, q: string, tad = 1) => { const d = run(`SETVAR|DIMTAD|${tad}`, c); return edit(d, 'DIMTEDIT', q); };
+    const a = t(L, '40,70'); expect(dim(a).p3.y).toBeCloseTo(70); near(dimGeo(dim(a)).at, 40, 71.875); near(dimGeo(dim(t(L, '40,45', 4))).at, 40, 43.125); near(dimGeo(dim(t(L, '40,45', 0))).at, 40, 45);
+    near(dimGeo(dim(t(A, '40,45'))).at, 39.261, 46.723); near(dimGeo(dim(t('DIMANGULAR||10,10|80,10|60,60|60,30', '40,45'))).at, 41.22, 46.424); near(dimGeo(dim(t('DIMANGULAR||10,10|80,10|60,60|60,30', '-10,-5'))).at, -8.5, -3.875);
+    near(dimGeo(edit(a, 'DIMTEDIT', '55,48') && dim(a)).at, 55, 49.875);
+  });
+  it('kéo giãn chỉ phần chữ: điểm giữ là tâm chữ, chữ đã dời thì đi đúng đoạn kéo', () => {
+    const d = run(L, 'STRETCH|C|40,57|50,67||0,0|3,12'); expect(dim(d).p3.y).toBeCloseTo(73.875); near(dimGeo(dim(d)).at, 48, 75.75);
+    play(d, 'STRETCH|C|40,70|52,80||0,0|1,2'); near(dimGeo(dim(d)).at, 49, 77.75);
+  });
+  it('điểm chữ trong DXF nằm trên đường kích thước như AutoCAD ghi; file cũ ghi tâm chữ vẫn đúng chỗ', () => {
+    const d = edit(run(L), 'DIMTEDIT', '40,70'), s = writeDxf(d), k = s.lastIndexOf('\r\nDIMENSION\r\n'), at = /\r\n11\r\n([^\r]*)\r\n21\r\n([^\r]*)/.exec(s.slice(k))!; expect([Number(at[1]), Number(at[2])]).toEqual([40, 70]);
+    near(dimGeo(dim(readDxf(s).doc)).at, 40, 71.875); near(dimGeo(dim(readDxf(s.slice(0, k) + s.slice(k).replace(at[0], '\r\n11\r\n40.0\r\n21\r\n71.875')).doc)).at, 40, 71.875);
+  });
+  it('đường gióng nghiêng: khe hở và phần nhô ra đo vuông góc với đường kích thước', () => {
+    const g = dimGeo(dim(run(L, 'DIMEDIT|O|ALL||60'))); near(g.segs[0][0], 10.361, 10.625); near(g.segs[0][1], 39.589, 61.25); near(g.segs[1][0], 80.361, 20.625);
+    // Góc nghiêng (52) ghi ở phần AcDbDimension, tính từ đường kích thước; đặt sau điểm 14 thì AutoCAD bỏ cả bản vẽ. AutoCAD không ghi mã này, chỉ có điểm 10
+    for (const [c, a, rel] of [[L, 60, 60], [A, 75, 75 - 23.1985905], ['DIMLINEAR|10,10|80,20|V|90,60', 20, -70], ['DIMLINEAR|10,10|80,20|R|30|90,60', 100, 70]] as const) {
+      const d = run(c, `DIMEDIT|O|ALL||${a}`), s = writeDxf(d), k = s.lastIndexOf('\r\nDIMENSION\r\n'), m = /\r\n52\r\n([^\r]*)/.exec(s.slice(k))!; expect(Number(m[1])).toBeCloseTo(rel, 5); expect(m.index).toBeLessThan(s.slice(k).indexOf('AcDbAlignedDimension'));
+      const bare = s.slice(0, k) + s.slice(k).replace(m[0], ''), old = bare.slice(0, k) + bare.slice(k).replace(/\r\n34\r\n0\.0/, x => `${x}\r\n52\r\n${a}`); for (const t of [s, bare, old]) expect(dim(readDxf(t).doc).ob).toBeCloseTo(a * rad, 6);
+    }
+    expect(dim(again(run(L))).ob).toBeUndefined(); expect(dim(again(run('DIMLINEAR|10,10|80,20|H|50,20'))).ob).toBeUndefined();
+  });
+  it('DIMJOGGED: điểm trên cung, chữ và chỗ gập', () => {
+    for (const [c, q, j, f, m, t] of [
+      ['-10,20', '20,0', '-17.53,17.61', [30, 0], [-12, 10], [20, 0]], ['-10,20', '20,0', '-6.09,52.8', [30, 0], [10, 10], [20, 0]], ['-10,20', '1.5,2.598076', '0,10', [15, 25.981], [-3.018, 13.433], [1.5, 2.598]],
+      ['33,40', '30.1,0', '29.51,28.55', [30, 0], [28, 20], [30.1, 0]], ['48.61,-39.13', '26.65,46.97', '2.83,20.18', [27.663, 11.609], [38.136, -13.76], [23.256, 9.76]],
+    ] as [string, string, string, number[], number[], number[]][]) {
+      const e = dim(run('CIRCLE|0,0|30', `DIMJOGGED|${f[0]},${f[1]}|${c}|${q}|${j}`)); near(e.p2, f[0], f[1], 0.05); near(e.x!.jog!.j, m[0], m[1], 0.05); if (c !== '33,40') near(e.p3, t[0], t[1], 0.05);
+    }
+    const e = dim(run('CIRCLE|50,50|30', 'DIMJOGGED|80,50|88.86,40.06|42.21,42.99|61.86,47.69')), g = jogPts(e, Math.PI / 4)!; near(g.q, 67.237, 65.511); near(jogPts(dim(run('CIRCLE|50,50|30', 'DIMJOGGED|80,50|15.4,79.46|35.44,45.77|55.18,59.92')), Math.PI / 4)!.q, 3.113, 51.686);
+  });
+  it('MOVE giữ góc chữ', () => {
+    const d = edit(run(L), 'DIMTEDIT', 'A', '130.28'); play(d, 'MOVE|ALL||0,0|5,7'); expect(dim(d).ta).toBeCloseTo(130.28 * rad, 9);
+  });
+  it('chữ đã dời: phóng giữ khoảng cách tới đường kích thước, xoay và lật thì chữ vẫn nằm trên đường', () => {
+    const t = (b: string, q: string, m: string) => { const d = edit(run(b), 'DIMTEDIT', q); play(d, m); return seat(dim(again(d))); }, H = 'DIMLINEAR|20,10|80,25|H|50,60', G = 'DIMANGULAR||10,10|80,10|60,60|60,30';
+    for (const [b, q, m, x, y] of [[H, '40,70', 'SCALE|ALL||0,0|1.7', 68, 119], [H, '40,70', 'ROTATE|ALL||0,0|100', -75.882, 27.237], [H, '40,70', 'ROTATE|ALL||0,0|200', -13.646, -79.459], [H, '40,70', 'MIRROR|ALL||0,0|10,10|Y', 70, 40],
+      [A, '40,45', 'SCALE|ALL||0,0|1.7', 68, 76.5], [A, '40,45', 'ROTATE|ALL||0,0|100', -51.262, 31.578], [G, '40,45', 'SCALE|ALL||0,0|1.7', 68, 76.5], [G, '40,45', 'ROTATE|ALL||0,0|200', -22.197, -55.967], [G, '-10,-5', 'ROTATE|ALL||0,0|200', 7.687, 8.119]] as [string, string, string, number, number][]) near(t(b, q, m), x, y);
+  });
+  it('chữ kéo ra còn đè đầu đường kích thước thì bị đẩy hẳn ra ngoài mũi tên', () => {
+    const t = (q: string) => seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60'), 'DIMTEDIT', q))).x; for (const [q, x] of [[77, 77], [80.5, 84.918], [82, 84.918], [84, 84.918], [85.3, 85.3], [19.5, 15.082], [16, 15.082], [14.7, 14.7]]) expect(Math.abs(t(`${q},63`) - x)).toBeLessThan(0.06);
+    for (const q of [82, 99, 106, 51]) expect(seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60', 'DIMEDIT|O|ALL||60'), 'DIMTEDIT', `${q},60`))).x).toBeCloseTo(q); // đường gióng nghiêng: đầu đường ở chỗ khác, không đẩy theo chân gióng
+    expect(Math.abs(seat(dim(run('DIMLINEAR|20,10|80,25|H|50,60', 'STRETCH|C|44,57|56,67||0,0|31,0'))).x - 84.918)).toBeLessThan(0.06);
+  });
+  it('DIMJOGGED: góc gập đặt riêng trong DXF là radian, file HeronCAD cũ ghi độ; chữ mang cờ đã dời', () => {
+    const d = run('CIRCLE|50,50|30', 'DIMJOGGED|80,50|55,60|72,62|66,61'), e = dim(d); d.replace(e.id, { ...e, ov: { ...e.ov, jog: 30 } } as never); const s = writeDxf(d), k = s.lastIndexOf('LARGE_RADIAL_DIMENSION'), z = /\r\n1070\r\n50\r\n1040\r\n([^\r]*)/.exec(s.slice(k))!;
+    expect(Number(z[1])).toBeCloseTo(Math.PI / 6, 8); expect(/\r\n70\r\n(\d+)/.exec(s.slice(k))![1]).toBe('169');
+    for (const v of ['0.5235987756', '30.0']) expect(dim(readDxf(s.slice(0, k) + s.slice(k).replace(z[0], `\r\n1070\r\n50\r\n1040\r\n${v}`)).doc).ov!.jog).toBeCloseTo(30, 6);
+  });
+  it('DIMORDINATE xong một kích thước thì thôi', () => { const d = run('DIMORDINATE|20,30|X|20,60', 'LINE|0,0|10,10|'); expect(d.list().map(e => e.type)).toEqual(['dim', 'line']); });
+});
+
+describe('tùy chọn lệnh', () => {
+  it('-ARRAY tròn không xoay với ALL: điểm gốc theo hình vẽ đầu tiên', () => {
+    const d = run('LINE|20,20|40,25|', 'CIRCLE|60,30|5', '-ARRAY|ALL||P|0,0|3|120|N'), l = d.list().filter((e): e is Entity & LineS => e.type === 'line').map(e => e.a); expect(l.some(p => Math.hypot(p.x + 27.3205, p.y - 7.3205) < 0.001)).toBe(true);
+  });
+  it('RECTANG nhớ góc xoay cho hình sau', () => { const h = run(), r = new Runner(h); r.register(COMMANDS); for (const k of ['RECTANG', '0,0', 'R', '30', '40,40', 'RECTANG', '50,50', '80,90']) k === 'RECTANG' ? r.start(k) : r.submit(k); near(last<PolyS>(h).v[1], 89.821, 72.99); });
+  it('TEXT căn A và F vừa khít hai điểm', () => {
+    const a = last<TextS>(run('TEXT|J|A|10,10|60,30|ABCDE')), f = last<TextS>(run('TEXT|J|F|60,30|10,10|5|ABCDE')), l = Math.hypot(50, 20);
+    expect(a.rot).toBeCloseTo(0.3805, 4); expect(textBox(a).x1).toBeCloseTo(l); expect(a.wf ?? 1).toBe(1); near(a.p, 10, 10); expect(f.h).toBe(5); expect(textBox(f).x1).toBeCloseTo(l); near(f.p, 60, 30);
+  });
+  it('SCALETEXT giữ nguyên điểm căn đã chọn', () => {
+    for (const [k, x, y] of [['E', 60, 50], ['TR', 60, 50], ['R', 60, 54], ['MR', 60, 52]] as const) near(last<TextS>(run('TEXT|J|TR|60,50|4|0|XYZW', `SCALETEXT|ALL||${k}|8`)).p, x, y);
+    const t = last<TextS>(run('TEXT|10,10|3|30|ABC', 'SCALETEXT|ALL||TL|8')); near(t.p, 12.5, 5.67); expect(t.h).toBe(8);
+  });
+  it('CHANGE với một điểm', () => {
+    const l = run('LINE|0,0|45,83|', 'CHANGE|ALL||50,30'); near(last<LineS>(l).b, 50, 30); near(last<LineS>(l).a, 0, 0); near(last<LineS>(run('LINE|0,0|45.08,83.77|', 'CHANGE|0,0||-28.37,-30.08')).a, -28.37, -30.08);
+    expect(last<CircleS>(run('CIRCLE|50,50|20', 'CHANGE|ALL||84.23,94.41')).r).toBeCloseTo(56.071, 3); expect(last<CircleS>(run('CIRCLE|50,50|20', 'CHANGE|ALL|||7')).r).toBe(7);
+    expect(last<TextS>(run('TEXT|10,10|3|0|ABC', 'CHANGE|ALL||50,30||5|45|DEF'))).toMatchObject({ p: { x: 50, y: 30 }, h: 5, s: 'DEF' });
+    const i = last<InsertS>(run('LINE|0,0|10,0|', '-BLOCK|BB1|0,0|ALL|', '-INSERT|BB1|20,20|1|1|0', 'CHANGE|ALL||50,30|45')); near(i.p, 50, 30); expect(i.rot).toBeCloseTo(45 * rad);
+    // Nhiều đối tượng: điểm chỉ dùng cho đường thẳng, cái khác hỏi riêng
+    const q = run('LINE|0,0|20,20|', 'CIRCLE|10,40|3', 'CHANGE|ALL||50,30'); near((q.list()[0] as Entity & LineS).b, 50, 30); expect(last<CircleS>(q).r).toBe(3); // bỏ ngang ở câu hỏi của đường tròn: đường thẳng vẫn đổi
+    const m = run('CIRCLE|10,40|3', 'LINE|0,0|20,20|', 'CHANGE|ALL||50,30|7'); expect((m.list()[0] as Entity & CircleS).r).toBe(7); near(last<LineS>(m).b, 50, 30);
+  });
+  it('ATTDEF: chế độ, kiểu căn, góc; chế độ được nhớ trong phiên', () => {
+    const at = (...l: string[]) => last<TextS>(run(...l)); expect(at('ATTDEF||TAG1|Hoi|MD|3,3|2|0')).toMatchObject({ tag: 'TAG1', prompt: 'Hoi', s: 'MD', fix: true, h: 2 }); expect(at('ATTDEF|I||TAG1|Hoi|MD|3,3|2|0').hid).toBe(true);
+    const c = at('ATTDEF|C||TAG1|MD|3,3|2|0'); expect([c.md, c.prompt, c.s]).toEqual([2, undefined, 'MD']); const p = at('ATTDEF|P||TAG1|Hoi|MD|J|MC|3,3|2|30'); expect(p).toMatchObject({ md: 8, ha: 1, va: 2 }); expect(p.rot).toBeCloseTo(30 * rad);
+    const f = at('ATTDEF|L||TAG1|Hoi|MD|J|F|3,3|30,3|2'); expect(f.fix).toBeUndefined(); expect(textBox({ ...f, s: 'TAG1' }).x1).toBeCloseTo(27); // co theo mã thuộc tính
+    const d = new Doc(), h = new Runner(d); h.register(COMMANDS); const go = (...k: string[]) => { h.start('ATTDEF'); k.forEach(s => h.submit(s)); }; go('I', '', 'T1', 'H', 'V', '3,3', '2', '0'); go('', 'T2', 'H', 'V', '3,13', '2', '0'); go('I', '', 'T3', 'H', 'V', '3,23', '2', '0'); expect(d.list().map(e => !!(e as TextS).hid)).toEqual([true, true, false]);
+    const m = again(run('ATTDEF|M||TAG1|Hoi|mot\\Phai|3,3|2|0')); expect(last<TextS>(m)).toMatchObject({ s: 'mot\nhai', tag: 'TAG1' });
+  });
+});

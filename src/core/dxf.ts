@@ -29,7 +29,7 @@ import { narrow, seedsOf } from './bond';
 import { IMAGE_CLASSES, WIPE_CLASSES } from './dxftab';
 import { Doc, Layer, LayerState, mkLayer, nearLw, printable, LTYPES } from './doc';
 import { ACAD, CHILD, DimKind, DimOver, DimStyle, METRIC, VARS, decOf, parentName, textH, tipName, famOf } from './dimstyle';
-import { ARC_SIGN, arcSpan, dimCode, styleOf, tipShape } from './dimgeo';
+import { ARC_SIGN, arcSpan, dimCode, seat, seated, styleOf, tipShape } from './dimgeo';
 import * as O from './ops';
 import { type Lift, type V3, axes, flatOf, solidDef, toPlane, toWorld, withLift, xf3 } from './lift';
 import { nearestAci } from './color';
@@ -292,10 +292,11 @@ export function readDxf(text: string, soft = false): ImportResult {
   }
   /** Giá trị đặt riêng của một kích thước, nằm trong dữ liệu mở rộng DSTYLE: cặp 1070 mã biến, giá trị. */
   const dimOver = (r: Rec): DimOver => {
+    // Góc gập (50) ở đây là radian, trong bảng kiểu lại là độ; HeronCAD trước đây ghi độ, mà góc gập nhỏ nhất là 5 độ, lớn nhất là 90 độ
     const i = r.c.findIndex(p => p[0] === 1000 && p[1].trim() === 'DSTYLE'), o: Record<string, unknown> = {}; if (i < 0) return o;
     for (let j = i + 2; j + 1 < r.c.length && r.c[j][0] === 1070; j += 2) {
       const code = parseInt(r.c[j][1], 10), v = VARS.find(v => v.code === code), t = r.c[j + 1][1];
-      if (code === 50) o.jog = parseFloat(t); else if (code >= 345 && code <= 347) { const n = ltAt.get(t.trim().toUpperCase()); if (n) { const l = (o.lt ??= ['', '', '']) as string[]; l[code - 345] = n; } } else if (code === 69 || code === 70 || code === 294) ((o.keep ??= []) as [number, string][]).push([code, t.trim()]);
+      if (code === 50) { const a = parseFloat(t); o.jog = a > 1.6 ? a : a * R; } else if (code >= 345 && code <= 347) { const n = ltAt.get(t.trim().toUpperCase()); if (n) { const l = (o.lt ??= ['', '', '']) as string[]; l[code - 345] = n; } } else if (code === 69 || code === 70 || code === 294) ((o.keep ??= []) as [number, string][]).push([code, t.trim()]);
       if (!v) continue;
       if (v.t === 'y') { const st = byHandle.get(t.trim().toUpperCase()); if (st) o.st = st; } else o[v.k] = v.t === 't' ? tipAt(t) : v.t === 's' ? uni(t).trim() : parseFloat(t);
     }
@@ -819,31 +820,40 @@ export function readDxf(text: string, soft = false): ImportResult {
     // Chữ người dùng đã dời hoặc xoay; góc lấy theo hình vẽ sẵn nếu có
     if (kind === 'linear' || kind === 'aligned' || kind === 'angular') {
       if (N(r, 70) & 128 && has(r, 11)) Object.assign(base, { tp: P(r, 11) });
-      if (N(r, 53)) { const x = drawn && has(drawn, 11) && drawn.type === 'MTEXT' ? ang(P(drawn, 11)) : drawn && drawn.type === 'MTEXT' && has(drawn, 50) ? N(drawn, 50) / R : N(r, 53) / R + (base.hx ?? 0); Object.assign(base, { ta: readable(x) }); }
-      if (N(r, 52) && kind !== 'angular') Object.assign(base, { ob: norm(N(r, 52) / R) });
+      if (N(r, 53)) { const x = drawn && has(drawn, 11) && drawn.type === 'MTEXT' ? ang(P(drawn, 11)) : drawn && drawn.type === 'MTEXT' && has(drawn, 50) ? N(drawn, 50) / R : N(r, 53) / R + (base.hx ?? 0); Object.assign(base, { ta: norm(x) }); }
+      if (kind !== 'angular') {
+        // Phương đường gióng nghiêng là hướng từ chân gióng thứ hai tới điểm 10; AutoCAD không ghi mã 52, khi đó xem đường đã vẽ có đúng phương ấy không.
+        // Mã 52 tính từ đường kích thước, riêng bản HeronCAD cũ ghi góc tuyệt đối, đặt sau điểm 14
+        const p2 = P(r, 14), q = P(r, 10), along = kind === 'aligned' ? ang(sub(p2, P(r, 13))) : N(r, 50) / R, o = N(r, 52) / R, far = dist(p2, q) > 1e-6, a = far ? ang(sub(q, p2)) : 0;
+        const old = o && r.c.findIndex(x => x[0] === 52) > r.c.findIndex(x => x[0] === 14), leaning = far && Math.abs(Math.cos(a - along)) > 1e-6;
+        if (!far ? o : leaning && (o || blocks.get(S(r, 2).trim().toUpperCase())?.recs.some(x => x.type === 'LINE' && Math.abs(Math.sin(ang(sub(P(x, 11), P(x, 10))) - a)) < 1e-6))) Object.assign(base, { ob: norm(far ? a : old ? o : o + along) % Math.PI });
+      }
     }
+    // Điểm chữ của AutoCAD nằm trên đường kích thước, chữ vẽ phía trên nó; file ghi thẳng tâm chữ thì để nguyên
+    const sit = (e: DimS): DimS => { if (!e.tp) return e; const s = seated(e, e.tp), c = drawn && (drawn.type === 'MTEXT' ? N(drawn, 71) === 5 && P(drawn, 10) : N(drawn, 72) === 1 && N(drawn, 73) === 2 && P(drawn, 11)), q = c ? add(c, has(r, 12) ? P(r, 12) : pt(0, 0)) : s.tp!; return dist(q, s.tp!) < dist(q, e.tp) ? s : e; };
     // Bản vẽ gốc trong hệ trục lật thì dùng hình vẽ sẵn của kích thước
     if (N(r, 230, 1) > 0) {
       if (r.type === 'LARGE_RADIAL_DIMENSION') {
         const c = P(r, 10), b = P(r, 15), u = unit(sub(b, c)), w = has(r, 11) ? add(c, mul(u, dot(sub(P(r, 11), c), u))) : mid(c, b);
         if (has(r, 13) && has(r, 15) && dist(c, b) > 1e-9) return emit(r, { ...base, kind: 'radius', p1: c, p2: b, p3: w, x: { ...plus, jog: { c: P(r, 13), j: P(r, 14) } } }, ctx);
       }
-      if (t === 0 || t === 1) return emit(r, { ...base, kind: t ? 'aligned' : 'linear', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), rot: t ? 0 : norm(N(r, 50) / R) }, ctx);
+      if (t === 0 || t === 1) return emit(r, sit({ ...base, kind: t ? 'aligned' : 'linear', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), rot: t ? 0 : norm(N(r, 50) / R) }), ctx);
       if (t === 5) {
         const e: DimS = { ...base, kind: 'angular', p1: P(r, 13), p2: P(r, 14), p3: P(r, 10), p4: P(r, 15) };
         if (bow) { // chạy ngược chiều kim đồng hồ từ góc 40 tới góc 41
           const own = r.c.slice(r.c.findIndex(p => p[0] === 100 && p[1].trim() === 'AcDbArcDimension') + 1), v = (k: number) => parseFloat(own.find(p => p[0] === k)?.[1] ?? '0') || 0, from = v(40), x = { ...plus, ...(v(71) === 1 && { lead: true }), ...(v(70) === 1 && { part: true }) }, w = norm(v(41) - from), a: DimS = { ...e, arc: true, ...(Object.keys(x).length && { x }) };
-          const off = norm(dimArc(a).a0 - from); if (w > 1e-9 && Math.min(off, 2 * Math.PI - off) > 1e-4) a.p3 = polar(a.p4!, dist(a.p4!, a.p3), from + w / 2); return emit(r, a, ctx);
+          const g = dimArc(a), R1 = dist(a.p4!, a.p1), m = N(r, 42), far = m > 0 && Math.abs(m - R1 * (TAU - w)) < Math.abs(m - R1 * w); // số đo cho biết ghi phía cung hay phía còn lại của vòng tròn
+          if (w > 1e-9 && Math.abs(g.sw - (far ? TAU - w : w)) > 1e-4) a.p3 = polar(a.p4!, g.r, from + w / 2 + (far ? Math.PI : 0)); return emit(r, sit(a), ctx);
         }
         // Bản HeronCAD cũ ghi chiều dài cung thành góc 3 điểm: chữ đúng bằng dấu cung và chiều dài tính lại được
         if (e.text?.startsWith(ARC_SIGN)) { const { text, fld, code, ...g } = e, a: DimS = { ...g, arc: true, dec: eff.dec }; if (ARC_SIGN + dimGeo(a).text.s === text) return emit(r, a, ctx); }
-        return emit(r, e, ctx);
+        return emit(r, sit(e), ctx);
       }
       if (t === 6) return emit(r, { ...base, kind: 'ordinate', p1: P(r, 13), p2: P(r, 14), p3: P(r, 14), p4: P(r, 10), rot: norm(-N(r, 51) / R + (N(r, 70) & 64 ? 0 : Math.PI / 2)) }, ctx);
       if (t === 2) { // góc giữa hai đường: đổi về đỉnh và hai tia chứa cung
         const l = [[P(r, 13), P(r, 14)], [P(r, 15), P(r, 10)]], q = P(r, 16), c = intersect({ k: 's', a: l[0][0], b: l[0][1] }, { k: 's', a: l[1][0], b: l[1][1] }, true, true)[0];
         const e = c && rays(c, l[0], l[1], q);
-        if (e) return emit(r, { ...base, kind: 'angular', p1: e[0], p2: e[1], p3: q, p4: c, ln: [l[0][0], l[0][1], l[1][0], l[1][1]] }, ctx);
+        if (e) return emit(r, sit({ ...base, kind: 'angular', p1: e[0], p2: e[1], p3: q, p4: c, ln: [l[0][0], l[0][1], l[1][0], l[1][1]] }), ctx);
       }
       if (t === 3 || t === 4) {
         const a = P(r, 10), b = P(r, 15), c = t === 4 ? a : mid(a, b);
@@ -1350,7 +1360,7 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
     if (!e.ds) return;
     const { s, k } = styleOf(e), x: (string | number)[] = [], put = (code: number, t: (typeof VARS)[number]['t'], v: string | number) => { x.push(1070, code, t === 'r' ? 1040 : t === 's' ? 1000 : t === 't' || t === 'y' ? 1005 : 1070, t === 'r' ? f(v as number) : t === 's' ? esc(v as string) : v); };
     for (const v of VARS) { const o = e.ov?.[v.k]; if (o === undefined || v.t === 'y' || (v.late && !late)) continue; put(v.code, v.t, v.t === 't' ? tips.get(o as string) ?? '0' : (o as string | number)); }
-    if (e.ov?.jog !== undefined) put(50, 'r', e.ov.jog); e.ov?.lt?.forEach((n, i) => { if (n) put(345 + i, 'y', ltH.get(n.toUpperCase()) ?? byBlock); }); e.ov?.keep?.forEach(([c, v]) => put(c, 'i', v));
+    if (e.ov?.jog !== undefined) put(50, 'r', e.ov.jog / R); e.ov?.lt?.forEach((n, i) => { if (n) put(345 + i, 'y', ltH.get(n.toUpperCase()) ?? byBlock); }); e.ov?.keep?.forEach(([c, v]) => put(c, 'i', v));
     if (Math.abs(e.h - textH(s)) > 1e-9 * e.h) put(140, 'r', e.h / k);
     if (e.dec !== decOf(s, famOf(e))) put(famOf(e) === 'angular' && s.adec >= 0 ? 179 : 271, 'i', e.dec);
     if ((e.st ?? std).name !== (s.st ?? std).name) put(340, 'y', styleH(e.st));
@@ -1362,10 +1372,11 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         const id = hOf(p), big = e.x?.jog; w(0, big ? 'LARGE_RADIAL_DIMENSION' : e.arc ? 'ARC_DIMENSION' : 'DIMENSION'); const xd = xt.attach(dimTxt(e), id, true, undefined, undefined, pin && ['ACAD_DIMASSOC', pin.h]); if (pin) pin.dict = xd; common(p, owner, id, undefined, xd); w(100, 'AcDbDimension', 2, blk.get(e)!.name);
         // Chiều dài cung: AutoCAD đặt điểm 10 ở một phần ba; để ở giữa thì cung trên 180 độ bị đo sang phía kia khi cập nhật
         const third = () => { const a = dimArc(e), s = arcSpan(e).sw; return polar(a.c, a.r, a.a0 + a.sw / 2 - s / 6); };
-        xy(10, two ? two[3] : k === 'radius' ? e.p1 : e.arc ? third() : g.def); const ray = !big && (k === 'radius' || k === 'diameter'), c0 = k === 'diameter' ? mid(e.p1, e.p2) : e.p1, u0 = unit(sub(e.p2, c0)); xy(11, ray ? add(c0, mul(u0, dot(sub(e.p3, c0), u0))) : g.at); // chữ bán kính luôn do người dùng đặt: AutoCAD nhận điểm trên tia, thiếu cờ 128 thì nó đưa chữ về chỗ mặc định khi tính lại
+        xy(10, two ? two[3] : k === 'radius' ? e.p1 : e.arc ? third() : g.def); const on = k === 'radius' || k === 'diameter', ray = !big && on, c0 = k === 'diameter' ? mid(e.p1, e.p2) : e.p1, u0 = unit(sub(e.p2, c0)); xy(11, on ? add(c0, mul(u0, dot(sub(e.p3, c0), u0))) : e.tp ? seat(e) : g.at); // chữ bán kính luôn do người dùng đặt: AutoCAD nhận điểm trên tia, thiếu cờ 128 thì nó đưa chữ về chỗ mặc định khi tính lại
         const hx = e.hx ?? 0, side = norm(e.rot - hx) % Math.PI, isY = Math.abs(side - Math.PI / 2) < 1e-9, own = !isY && Math.min(side, Math.PI - side) > 1e-9, turn = k === 'ordinate' && own ? e.rot % Math.PI : hx; // kích thước tọa độ: X hoặc Y, phương lạ ghi bằng góc trục 51
-        w(70, (e.tp || ray ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: big ? 9 : 4, angular: two ? 2 : 5, ordinate: isY ? 6 : 70 }[k], 71, 5, 42, f(famOf(e) === 'angular' ? dimArc(e).sw : dimValue(e))); // số đo thật, đã nhân DIMLFAC; góc bằng radian
+        w(70, (e.tp || ray || big ? 160 : 32) + { linear: 0, aligned: 1, diameter: 3, radius: big ? 9 : 4, angular: two ? 2 : 5, ordinate: isY ? 6 : 70 }[k], 71, 5, 42, f(famOf(e) === 'angular' ? dimArc(e).sw : dimValue(e))); // số đo thật, đã nhân DIMLFAC; góc bằng radian
         { const t = e.arc && styleOf(e).s.arcsym !== 2 ? e.text?.replace(ARC_SIGN, '') : e.text; if (t) w(1, dimCode(e) !== undefined ? codeOut(dimCode(e)!).join('') : t.split('\n').map(esc).join('\\P')); } // dấu cung do kiểu kích thước vẽ, không nằm trong chữ
+        if (e.ob !== undefined && (k === 'linear' || k === 'aligned')) w(52, f((e.ob - (k === 'linear' ? e.rot : ang(sub(e.p2, e.p1)))) * R || 180)); // phải đứng trong phần chung: để sau điểm 14 thì AutoCAD bỏ cả bản vẽ
         if (e.ta !== undefined) w(53, f((e.ta - hx) * R || 360));
         if (turn) w(51, f(norm(-turn) * R));
         w(3, esc(e.ds ? (childDim(e) ? parentName(e.ds.name) : e.ds.name) : styleName(e)));
@@ -1376,7 +1387,6 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
         if (big) { w(100, 'AcDbRadialDimensionLarge'); xy(13, big.c); xy(14, big.j); xy(15, e.p2); w(40, f(((styleOf(e).s.jog ?? 45) * Math.PI) / 180)); return dimXd(e); }
         if (k === 'radius' || k === 'diameter') { w(100, k === 'radius' ? 'AcDbRadialDimension' : 'AcDbDiametricDimension'); xy(15, e.p2); w(40, '0.0'); return dimXd(e); }
         w(100, 'AcDbAlignedDimension'); xy(13, e.p1); xy(14, e.p2);
-        if (e.ob !== undefined) w(52, f(e.ob * R || 180));
         if (k === 'linear') w(50, f(e.rot * R), 100, 'AcDbRotatedDimension');
         dimXd(e);
   }

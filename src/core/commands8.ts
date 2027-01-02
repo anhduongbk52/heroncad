@@ -19,6 +19,7 @@ import { SNAP_NAMES } from './snap';
 import { LWEIGHTS, nearLw } from './doc';
 import type { Doc, Group } from './doc';
 import { addDim } from './dimbond';
+import { placed } from './dimgeo';
 import * as O from './ops';
 import type { Cmd, Command } from './runner';
 import { Runner, parseNum } from './runner';
@@ -232,7 +233,7 @@ function* cCopyToLayer(h: Runner): Cmd {
 function* cLayerP(h: Runner): Cmd { if (h.doc.layerBack()) h.log(tr('Đã trả thiết lập layer về trước lần đổi gần nhất.')); else h.log(tr('Không còn thay đổi layer nào để trả lại.'), true); }
 
 // ---------- Chữ ----------
-const JUST: Record<string, [TextS['ha'], TextS['va']]> = { L: [0, 0], C: [1, 0], R: [2, 0], TL: [0, 3], TC: [1, 3], TR: [2, 3], ML: [0, 2], MC: [1, 2], MR: [2, 2], BL: [0, 1], BC: [1, 1], BR: [2, 1] };
+export const JUST: Record<string, [TextS['ha'], TextS['va']]> = { L: [0, 0], C: [1, 0], R: [2, 0], TL: [0, 3], TC: [1, 3], TR: [2, 3], ML: [0, 2], MC: [1, 2], MR: [2, 2], BL: [0, 1], BC: [1, 1], BR: [2, 1] };
 const world = (t: TextS, x: number, y: number) => add(t.p, add(mul(polar(pt(0, 0), 1, t.rot), x), mul(polar(pt(0, 0), 1, t.rot + Math.PI / 2), y)));
 /** Đổi cách căn mà chữ không xê dịch. */
 export function justify<T extends TextS>(t: T, ha: TextS['ha'], va: TextS['va']): T { const b = textBox(t); return { ...t, ha, va, p: world(t, b.x0 + ((b.x1 - b.x0) * ha) / 2, va === 3 ? b.y1 : va === 2 ? (b.y0 + b.y1) / 2 : va === 1 ? b.y0 : b.y1 - t.h) }; }
@@ -272,8 +273,8 @@ function* cDimArc(h: Runner): Cmd {
   const a = yield* pickAs(h, tr('Chọn cung cần ghi chiều dài'), bend, tr('Hãy chọn một cung tròn hoặc đoạn cong của đa tuyến.')); if (!isPick(a)) return;
   const k = a.v;
   const full = Math.abs(k.sw), from = k.sw > 0 ? k.a0 : k.a0 + k.sw; let a0 = from, sw = full, part = false, lead = false; const { h: th, ds, ov, st, lf, dec } = h.doc.dimProps('aligned');
-  // Đường kích thước luôn nằm trên góc của cung, chuột chỉ quyết định bán kính
-  const at = (a: number) => polar(k.c, k.r, a), mk = (q: Pt): DimS => ({ type: 'dim', kind: 'angular', arc: true, ...((part || lead) && { x: { ...(lead && { lead }), ...(part && { part }) } }), p1: at(a0), p2: at(a0 + sw), p3: polar(k.c, Math.max(dist(k.c, q), 1e-6), a0 + sw / 2), p4: k.c, rot: 0, h: th, dec, ds, ...(ov && { ov }), ...(st && { st }), ...(lf !== undefined && { lf }) });
+  // Đặt ngoài góc của cung thì ghi phần còn lại của vòng tròn, như AutoCAD
+  const at = (a: number) => polar(k.c, k.r, a), mk = (q: Pt): DimS => ({ type: 'dim', kind: 'angular', arc: true, ...((part || lead) && { x: { ...(lead && { lead }), ...(part && { part }) } }), p1: at(a0), p2: at(a0 + sw), p3: polar(k.c, Math.max(dist(k.c, q), 1e-6), a0 + sw / 2 + (norm(ang(sub(q, k.c)) - a0) > sw + 1e-9 ? Math.PI : 0)), p4: k.c, rot: 0, h: th, dec, ds, ...(ov && { ov }), ...(st && { st }), ...(lf !== undefined && { lf }) });
   for (;;) {
     const q = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, opts: { P: tr('Một phần cung'), ...(full > Math.PI / 2 && { L: lead ? tr('Bỏ đường dẫn') : tr('Đường dẫn') }) }, preview: q => [mk(q)] });
     if (isPt(q)) { addDim(h.doc, mk(q)); return; } if (!q || !('opt' in q)) return;
@@ -299,18 +300,20 @@ const home = <T extends DimS>(e: T): T => { const { tp, ta, ...g } = e; return g
 function* cDimTedit(h: Runner): Cmd {
   const one = h.sel.size === 1 ? h.doc.get([...h.sel][0]) : undefined, a = one ? { e: one } : yield* pickOne(h, tr('Chọn kích thước')); if (!a || typeof a === 'string') return;
   const e = a.e; if (!isDim(e) || e.kind === 'ordinate') return err(tr('Hãy chọn một kích thước.'));
-  const q = yield* askPt(tr('Vị trí mới của chữ'), { noSnap: true, opts: { L: tr('Trái'), R: tr('Phải'), C: tr('Giữa'), H: tr('Về chỗ cũ'), A: tr('Góc') }, preview: q => [O.moveDimText(e, q)] }); if (!q) return;
-  if (isPt(q)) { h.doc.replace(e.id, O.moveDimText(e, q)); return; }
+  const put = (q: Pt) => (e.kind === 'radius' || e.kind === 'diameter' ? O.moveDimText(e, q) : placed(e, q));
+  const q = yield* askPt(tr('Vị trí mới của chữ'), { noSnap: true, opts: { L: tr('Trái'), R: tr('Phải'), C: tr('Giữa'), H: tr('Về chỗ cũ'), A: tr('Góc') }, preview: q => [put(q)] }); if (!q) return;
+  if (isPt(q)) { h.doc.replace(e.id, put(q)); return; }
   if (!('opt' in q)) return;
-  if (q.opt === 'A') { const v = yield* askAng(h, tr('Góc chữ (độ)'), 0); if (v !== null) h.doc.replace(e.id, { ...e, ta: readable(v * deg + h.ucs.a) }); return; }
+  if (q.opt === 'A') { const v = yield* askAng(h, tr('Góc chữ (độ)'), 0); if (v !== null) h.doc.replace(e.id, { ...e, ta: norm(v * deg + h.ucs.a) }); return; }
   h.doc.replace(e.id, q.opt === 'H' ? home(e) : { ...home(e), ov: { ...e.ov, just: q.opt === 'L' ? 1 : q.opt === 'R' ? 2 : 0 } });
 }
 function* cDimEdit(h: Runner): Cmd {
   const o = yield* askOpt(tr('Sửa kích thước'), { H: tr('Chữ về chỗ cũ'), N: tr('Chữ mới'), R: tr('Xoay chữ'), O: tr('Nghiêng đường gióng') }, 'H');
-  const s = o === 'N' ? yield* askFree(tr('Chữ kích thước (<> là giá trị đo)'), '<>') : null, v = o === 'R' ? yield* askAng(h, tr('Góc chữ (độ)'), 0) : o === 'O' ? yield* askAng(h, tr('Góc đường gióng so với trục X (độ), 0 để trở lại vuông góc'), 0) : null;
-  for (const e of yield* dims(h)) {
+  const s = o === 'N' ? yield* askFree(tr('Chữ kích thước (<> là giá trị đo)'), '<>') : null, v = o === 'R' ? yield* askAng(h, tr('Góc chữ (độ)'), 0) : null;
+  const es = yield* dims(h), w = o === 'O' ? (yield* askAng(h, tr('Góc đường gióng so với trục X (độ), 0 để trở lại vuông góc'), 0)) ?? 0 : 0;
+  for (const e of es) {
     if (o === 'H') h.doc.replace(e.id, home(e)); else if (o === 'N') { const { text, ...g } = e; h.doc.replace(e.id, s && s !== '<>' ? { ...g, text: s } : (g as DimS)); }
-    else if (o === 'R') h.doc.replace(e.id, { ...e, ta: readable(v! * deg + h.ucs.a) }); else if (straightDim(e)) { const { ob, ...g } = e; h.doc.replace(e.id, v ? { ...g, ob: v * deg + h.ucs.a } : (g as DimS)); }
+    else if (o === 'R') h.doc.replace(e.id, { ...e, ta: norm(v! * deg + h.ucs.a) }); else if (straightDim(e)) { const { ob, ...g } = e; h.doc.replace(e.id, w ? { ...g, ob: w * deg + h.ucs.a } : (g as DimS)); }
   }
 }
 /** Đặt riêng một biến cho một kích thước. */

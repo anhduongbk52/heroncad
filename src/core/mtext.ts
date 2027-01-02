@@ -40,7 +40,7 @@ export const coded = (raw: string): Coded => (raw.includes('%%') ? { s: said(raw
 const pcOf = (t: Coded) => (t.pc !== undefined && !t.s.includes('\n') && said(t.pc) === t.s ? t.pc : undefined);
 /** Chữ để ghi ra TEXT: mã gốc nếu chữ chưa sửa; dấu %% có thật trong chữ thì viết sao cho đọc lại vẫn ra nó. */
 export const codeOf = (t: Coded) => pcOf(t) ?? t.s.replace(/%{2,}/g, m => '%%%'.repeat(m.length));
-const isMtext = (t: TextS) => !!(t.rich || t.ff || t.mt || t.bg || t.s.includes('\n'));
+export const isMtext = (t: TextS) => !!(t.rich || t.ff || t.mt || t.bg || t.s.includes('\n'));
 /** Chữ đưa vào ô sửa: có gạch dưới, gạch trên, gạch ngang thì hiện cả mã để không mất khi sửa. */
 export const editOf = (t: TextS) => { if (isMtext(t)) return t.s; const p = pcOf(t); return p !== undefined && !bits(p).some(b => b.u || b.o || b.k) ? codeOf({ s: t.s }) : codeOf(t); };
 /** Chữ vừa gõ thay cho chữ của t (hoặc chữ mới, khi t.s rỗng). */

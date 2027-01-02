@@ -125,7 +125,7 @@ function* cOrdinate(h: Runner): Cmd {
     for (;;) {
       const q = yield* askPt(tr('Vị trí chữ'), { base: p, noSnap: true, opts: { X: tr('Tọa độ X'), Y: tr('Tọa độ Y') }, preview: q => (same(p, q) ? [] : [ordinate(h, p, q, rot(q))]) });
       if (!q) return;
-      if (isPt(q)) { if (!same(p, q)) addDim(h.doc, ordinate(h, p, q, rot(q))); break; }
+      if (isPt(q)) { if (same(p, q)) continue; addDim(h.doc, ordinate(h, p, q, rot(q))); return; }
       if ('opt' in q) force = q.opt === 'X' ? 0 : Math.PI / 2;
     }
   }

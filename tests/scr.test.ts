@@ -69,7 +69,7 @@ it('runs -ARRAY, -HATCH, SOLID, CHANGE and MTEXT with AutoCAD prompts', () => {
   expect(go('CIRCLE 0,0 1\n-ARRAY L  r 2 3 10 15\n').es.length).toBe(6); const p = go('CIRCLE 10,0 1\n-ARRAY L  p 0,0 6 360 y\n').es as (Entity & { c: { x: number } })[]; expect(p.map(e => at(e.c.x))).toEqual([10, 5, -5, -10, -5, 5]);
   const h = go('CIRCLE 0,0 5\nCIRCLE 20,0 5\n-HATCH p s 0,0 20,0 \n').es.filter(e => e.type === 'hatch'); expect([h.length, h[0].loops.length, h[0].pattern]).toEqual([1, 2, 'SOLID']); expect(go('CIRCLE 0,0 5\n-HATCH p ansi31 2 45 s L  \n').es.find(e => e.type === 'hatch')).toMatchObject({ pattern: 'ANSI31', scale: 2 }); expect(go('-HATCH p nosuch\n').why).toContain('NOSUCH');
   expect(go('SOLID 0,0 10,0 0,10 10,10 0,20 \n').es.map(e => e.type === 'hatch' && e.loops[0].map(v => [v.x, v.y]))).toEqual([[[0, 0], [10, 0], [10, 10], [0, 10]], [[0, 10], [10, 10], [0, 20]]]);
-  expect(go('LINE 0,0 10,0 \nCHANGE L  p c 1 \n').es[0].color).toBe(1); expect(go('LINE 0,0 10,0 \nCHANGE L  5,5\n').why).toContain('CHANGE');
+  expect(go('LINE 0,0 10,0 \nCHANGE L  p c 1 \n').es[0].color).toBe(1); expect(go('LINE 0,0 10,0 \nCHANGE L  9,5\n').es[0]).toMatchObject({ a: { x: 0, y: 0 }, b: { x: 9, y: 5 } });
   const m = go('MTEXT 0,0 h 2 j mc 40,-10 Dong mot\nDong hai\n\nCIRCLE 0,0 1\n'); expect([m.why, m.es.length]).toEqual(['', 2]); expect(m.es[0]).toMatchObject({ p: { x: 20, y: -5 }, h: 2, ha: 1, va: 2, s: 'Dong mot\nDong hai' });
 });
 it('asks SPLINE for both end directions in a script', () => {

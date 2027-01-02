@@ -45,7 +45,7 @@ describe('giữ dữ liệu khi lưu lại', () => {
   it('nền chữ, kiểu nét và góc gãy đặt riêng của kích thước', () => {
     const { r, b } = again(file({ tables: [0, 'TABLE', 2, 'DIMSTYLE', 0, 'DIMSTYLE', 105, '27', 2, 'Standard', 70, 0, 140, 2.5, 1001, 'AcadAnnotative', 1000, 'AnnotativeData', 1002, '{', 1070, 1, 1070, 1, 1002, '}', 0, 'ENDTAB'],
       ents: [0, 'DIMENSION', 8, '0', 100, 'AcDbDimension', 10, 40, 20, 20, 11, 20, 21, 20, 70, 32, 3, 'Standard', 100, 'AcDbAlignedDimension', 13, 0, 23, 0, 14, 40, 24, 0, 50, 0, 100, 'AcDbRotatedDimension', 1001, 'ACAD', 1000, 'DSTYLE', 1002, '{', 1070, 69, 1070, 2, 1070, 70, 1070, 3, 1070, 50, 1040, 0.5, 1002, '}'] }));
-    for (const d of [r.doc, b.doc]) { expect((d.list()[0] as DimS).ov).toMatchObject({ jog: 0.5, keep: [[69, '2'], [70, '3']] }); expect(d.dimStyles[0].anno).toBe(true); }
+    for (const d of [r.doc, b.doc]) { expect((d.list()[0] as DimS).ov).toMatchObject({ jog: expect.closeTo(28.6479, 3), keep: [[69, '2'], [70, '3']] }); expect(d.dimStyles[0].anno).toBe(true); }
   });
   it('$XCLIPFRAME của bản 2004, 2007 ghi lại bằng mã của bản mới, không thì AutoCAD từ chối file', () => { const out = writeDxf(readDxf(file({}).replace('AC1032', 'AC1021\n9\n$XCLIPFRAME\n290\n1')).doc); expect(out).toMatch(/\$XCLIPFRAME\r\n280\r\n1\r\n/); });
   it('chữ có dấu: bản 2007 trở lên ghi chữ thật, bản cũ ghi mã', () => {

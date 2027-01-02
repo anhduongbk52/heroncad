@@ -6,9 +6,9 @@ import type { DimGeo } from './dimgeo';
 /** jog: tâm thay thế c và chỗ gập j của bán kính lớn. line: dấu gập trên đường kích thước. brk: các chỗ ngắt, hình trong vòng tròn bị bỏ. insp: khung kiểm tra, dạng 0 không khung, 1 đầu tròn, 2 đầu nhọn. */
 export interface DimX { jog?: { c: Pt; j: Pt }; line?: Pt; brk?: { c: Pt; r: number }[]; insp?: { k: 0 | 1 | 2; label: string; rate: string }; /** Kích thước chiều dài cung: có đường dẫn từ chữ tới cung; chỉ đo một phần cung. */ lead?: boolean; part?: boolean }
 export const mapX = (x: DimX, M: (p: Pt) => Pt, k: number): DimX => ({ ...x, ...(x.jog && { jog: { c: M(x.jog.c), j: M(x.jog.j) } }), ...(x.line && { line: M(x.line) }), ...(x.brk && { brk: x.brk.map(b => ({ c: M(b.c), r: b.r * k })) }) });
-/** Bán kính gập: q trên đường qua p2, z trên đường qua tâm thay thế. Đường gập nghiêng góc a so với hai đường kia. */
+/** Bán kính gập: q trên đường qua p2, z trên đường qua tâm thay thế. Đường gập nghiêng góc a so với hai đường kia và quay ngược lại như chữ Z: đi từ tâm thay thế về phía cung, quá chỗ gập rồi lùi lại. */
 export function jogPts(d: DimS, a: number): { q: Pt; z: Pt } | null {
-  const g = d.x?.jog; if (!g) return null; const u = unit(sub(d.p2, d.p1)), side = Math.sign(cross(mul(u, -1), sub(g.c, d.p2))) || 1, t = polar(pt(0, 0), 1, ang(u) + Math.PI + side * a), at = (o: Pt) => { const w = cross(u, t); return Math.abs(w) < 1e-9 ? null : add(o, mul(u, cross(sub(g.j, o), t) / w)); }, q = at(d.p2), z = at(g.c);
+  const g = d.x?.jog; if (!g) return null; const u = unit(sub(d.p2, d.p1)), v = sub(g.c, d.p2), side = (Math.sign(cross(u, v)) || 1) * (dot(u, v) > 0 ? -1 : 1), t = polar(pt(0, 0), 1, ang(u) + side * a), at = (o: Pt) => { const w = cross(u, t); return Math.abs(w) < 1e-9 ? null : add(o, mul(u, cross(sub(g.j, o), t) / w)); }, q = at(d.p2), z = at(g.c);
   return q && z ? { q, z } : null;
 }
 const world = (o: Pt, x: Pt, y: Pt) => (a: number, b: number) => add(o, add(mul(x, a), mul(y, b)));

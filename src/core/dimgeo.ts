@@ -65,7 +65,7 @@ function plainGeo(d: DimS): DimGeo {
   if (!lim) next.forEach((t, i) => { const x = W0 + W1 + sep, n = x + Math.max(span(tail[2 * i]), span(tail[2 * i + 1])); xs.push({ x, n }); W1 = n + span(t) - W0; });
   const W = W0 + W1, H0 = lim ? 0 : box.y1 - box.y0, sag = Math.max(0, ...tail.map(t => layout(t)[0].low)), pitch = (ht * 4) / 3 + sag, HT = tail.length ? ht + pitch + sag : 0, H = Math.max(H0, HT);
   const label = (c: Pt, a: number): { text: TextS; more: TextS[]; at: Pt } => {
-    const r = readable(a), x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
+    const r = a, x = polar(pt(0, 0), 1, r), y = perp(x), at = (px: number, py: number) => add(c, add(mul(x, px), mul(y, py)));
     if (s.gap < 0) { const w = W / 2 + gap, v = H / 2 + gap, q = [at(-w, -v), at(w, -v), at(w, v), at(-w, v)]; q.forEach((p, i) => deco.push([p, q[(i + 1) % 4]])); }
     // Dấu cung là nét vẽ, đặt trước chữ hoặc trùm phía trên; chữ vẫn nằm đúng chỗ như khi không có dấu
     if (signed) { const top = s.arcsym === 1, R = h * (top ? 1.11 : 0.817), o = top ? pt(0, 0) : pt(-W / 2 - R - 0.15 * h, -R / 2), g = top ? 0.761 : Math.PI / 2, q = Array.from({ length: 13 }, (_, i) => { const t = Math.PI / 2 + g * (1 - i / 6); return at(o.x + R * Math.cos(t), o.y + R * Math.sin(t)); }); q.slice(1).forEach((p, i) => deco.push([q[i], p])); }
@@ -78,7 +78,8 @@ function plainGeo(d: DimS): DimGeo {
   const half = (a: number) => { const c = Math.abs(Math.cos(a)), v = Math.abs(Math.sin(a)); return Math.min(c > 1e-9 ? (W / 2 + gap) / c : Infinity, v > 1e-9 ? (H / 2 + gap) / v : Infinity); };
   const tip = (name: string, p: Pt, dir: Pt) => { if (asz <= 0) return; const t = tipShape(name, p, dir, asz); tris.push(...t.tris); deco.push(...t.deco); };
   const trimOf = (name: string) => tipShape(name, pt(0, 0), pt(1, 0), 1).trim * asz;
-  const ext = (p: Pt, q: Pt) => { const l = dist(p, q); if (l <= exo + 1e-9) return; const w = unit(sub(q, p)), from = s.fxlon ? Math.max(exo, l - s.fxl * k) : exo; exts.push([add(p, mul(w, from)), add(q, mul(w, exe))]); };
+  /** z: đường gióng nghiêng thì khe hở và phần nhô ra dài thêm z lần, để vẫn đúng khi đo vuông góc với đường kích thước. */
+  const ext = (p: Pt, q: Pt, z = 1) => { const l = dist(p, q); if (l <= exo * z + 1e-9) return; const w = unit(sub(q, p)), from = s.fxlon ? Math.max(exo * z, l - s.fxl * k) : exo * z; exts.push([add(p, mul(w, from)), add(q, mul(w, exe * z))]); };
   const done = (l: { text: TextS; more: TextS[]; at: Pt }, def: Pt, arcs: ArcP[] = []): DimGeo => ({ arcs, segs: [...exts, ...lines], ne: exts.length, deco, tris, ...l, def, clr: [s.clrd, s.clre, s.clrt] });
   /** Xếp chữ và mũi tên trên đường dài l; a: góc chữ so với đường khi nằm trong, nằm ngoài. */
   const fit = (l: number, inA: number, outA: number, pin?: { c: number; off: number }) => {
@@ -104,7 +105,7 @@ function plainGeo(d: DimS): DimGeo {
   };
   if (d.kind === 'linear' || d.kind === 'aligned') {
     const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)), o0 = d.ob === undefined ? perp(u) : polar(pt(0, 0), 1, d.ob), o = Math.abs(cross(u, o0)) < 1e-3 ? perp(u) : o0, onto = (p: Pt) => add(d.p3, mul(u, cross(sub(p, d.p3), o) / cross(u, o))), q1 = onto(d.p1), q2 = onto(d.p2);
-    if (!s.se1) ext(d.p1, q1); if (!s.se2) ext(d.p2, q2);
+    const lean = 1 / Math.abs(cross(u, o)); if (!s.se1) ext(d.p1, q1, lean); if (!s.se2) ext(d.p2, q2, lean);
     const l = dist(q1, q2), w = l > 1e-9 ? unit(sub(q2, q1)) : u, r = readable(ang(u)), up = polar(pt(0, 0), 1, r + Math.PI / 2), own = d.ta === undefined ? undefined : r - d.ta, f = fit(l, own ?? (s.tih ? r : 0), own ?? (s.toh ? r : 0), d.tp && { c: dot(sub(d.tp, q1), w), off: dot(sub(d.tp, q1), up) }), P = (t: number) => add(q1, mul(w, t));
     f.segs.forEach(([a, b]) => lines.push([P(a), P(b)]));
     if (f.a1) tip(t1, q1, mul(w, f.arrows ? 1 : -1)); if (f.a2) tip(t2, q2, mul(w, f.arrows ? -1 : 1));
@@ -150,6 +151,36 @@ function plainGeo(d: DimS): DimGeo {
   else { put(start, r - trim); tip(t2, P(r), mul(u, -1)); if (d.kind === 'diameter') tip(t1, P(-r), u); }
   if (bent) lines.push([bent.q, bent.z], [bent.z, d.x!.jog!.c]);
   return done(label(add(P(t), mul(polar(pt(0, 0), 1, turn + Math.PI / 2), off * (s.tad === 4 ? -1 : 1))), lie ? 0 : turn), d.kind === 'radius' ? c : P(-r));
+}
+
+/** Kích thước có chữ kéo theo đường kích thước (DIMTMOVE = 0). */
+const rides = (d: DimS) => (d.kind === 'linear' || d.kind === 'aligned' || d.kind === 'angular') && !((d.ov?.tmove ?? d.ds?.tmove ?? 0) > 0);
+const lineUp = (d: DimS) => perp(d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)));
+/** Từ điểm q trên đường kích thước tới tâm chữ: bằng 0 nếu chữ nằm giữa đường. */
+function rise(d: DimS, q: Pt): Pt {
+  const { tp, ...g } = d, at = dimGeo(g).at;
+  if (d.kind !== 'angular') { const n = lineUp(d); return mul(n, dot(sub(at, d.p3), n)); }
+  const c = d.p4!, k = Math.abs(dist(c, at) - dist(c, d.p3)), u = unit(sub(q, c)), tad = styleOf(d).s.tad, hx = d.hx ?? 0, r = d.ta ?? readable(ang(u) - Math.PI / 2 - hx) + hx, out = dot(u, polar(pt(0, 0), 1, r + Math.PI / 2)) < 0 ? -1 : 1;
+  return mul(u, k * (tad === 2 ? 1 : tad === 4 ? -out : out));
+}
+/** Đặt chữ sao cho đường kích thước đi qua q, chữ nằm trên đường nếu kiểu kích thước đặt như vậy: cách AutoCAD hiểu điểm chữ (mã 11). */
+export function seated(d: DimS, q: Pt): DimS {
+  if (!rides(d)) return { ...d, tp: q };
+  if (d.kind === 'angular') { const c = d.p4!, r = dist(c, q); if (r < 1e-9) return { ...d, tp: q }; return { ...d, p3: add(c, mul(unit(sub(d.p3, c)), r)), tp: add(q, rise(d, q)) }; }
+  const n = lineUp(d); return { ...d, p3: add(d.p3, mul(n, dot(sub(q, d.p3), n))), tp: add(q, rise(d, q)) };
+}
+/** Chữ người dùng vừa đặt tại q mà còn đè lên đầu đường kích thước thì AutoCAD đẩy hẳn ra ngoài mũi tên. Đường gióng nghiêng thì AutoCAD theo luật khác, chưa rõ: để chữ đúng chỗ đặt. */
+export function placed(d: DimS, q: Pt): DimS {
+  const e = seated(d, q); if (!rides(d) || d.kind === 'angular' || d.ob !== undefined) return e;
+  const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)), g = dimGeo(e).text; if (Math.abs(cross(polar(pt(0, 0), 1, g.rot), u)) > 1e-6) return e;
+  const { s, k } = styleOf(d), b = textBox(g), t = dot(q, u), [lo, hi] = [dot(d.p1, u), dot(d.p2, u)].sort((a, c) => a - c), w = (b.x1 - b.x0) / 2 + (Math.abs(s.gap) + s.asz) * k;
+  const to = t > hi && t < hi + w ? hi + w : t < lo && t > lo - w ? lo - w : t; return to === t ? e : seated(d, add(q, mul(u, to - t)));
+}
+/** Ngược lại với seated: điểm trên đường kích thước ứng với chữ dời tay; chữ nằm chỗ khác thì là chính tâm chữ. */
+export function seat(d: DimS): Pt {
+  const p = d.tp ?? dimGeo(d).at; if (!d.tp || !rides(d)) return p;
+  let q: Pt; if (d.kind === 'angular') { const c = d.p4!; if (dist(c, p) < 1e-9) return p; q = add(c, mul(unit(sub(p, c)), dist(c, d.p3))); } else { const n = lineUp(d); q = sub(p, mul(n, dot(sub(p, d.p3), n))); }
+  return dist(add(q, rise(d, q)), p) < 1e-4 * d.h ? q : p;
 }
 
 /** Chỗ mặc định của chữ bán kính, đường kính khi nằm ngoài vòng tròn, trên đường kích thước; null nếu chữ không nằm ngoài. */

@@ -59,7 +59,7 @@ describe('dimensions, as measured in AutoCAD', () => {
     const X = D({ kind: 'ordinate', p1: pt(10, 5), p2: pt(20, 25), p3: pt(20, 25), p4: pt(0, 0) }); expect(dimValue(one(X, '-2,-2', '2,2'))).toBeCloseTo(8); expect(inWindow(X, { x0: 5, y0: 0, x1: 30, y1: 40 }, false)).toBe(false); expect(inWindow(X, { x0: -2, y0: -2, x1: 30, y1: 40 }, false)).toBe(true); near(one(X, '16,25.5', '20,30').p2, 22, 28);
   });
   it('moves the dimension line with its foot or its text, not with the measured points', () => {
-    near(dimFoot(one(L, '-2,-2', '32,7'), pt(32, 8)), 32, 20); near(dimFoot(one(L, '28,18', '32,22'), pt(30, 5)), 30, 23); const t = one(L, '12,19', '18,24'); near(dimFoot(t, t.p2), 30, 23); expect(t.tp!.x).toBeCloseTo(17);
+    near(dimFoot(one(L, '-2,-2', '32,7'), pt(32, 8)), 32, 20); near(dimFoot(one(L, '28,18', '32,22'), pt(30, 5)), 30, 23); const t = one(L, '12,19', '18,24'); near(dimFoot(t, t.p2), 30, 24.875); expect(t.tp!.x).toBeCloseTo(17);
     const q = one(D({ kind: 'aligned', ...ends, p3: pt(26.243, 27.541), tp: pt(5, 27) }), '-2,-2', '2,2'), n = { x: -2 / Math.hypot(28, 2), y: 28 / Math.hypot(28, 2) }; expect((q.tp!.x - q.p3.x) * n.x + (q.tp!.y - q.p3.y) * n.y).toBeCloseTo((-5 * (5 - 26.243) + 30 * (27 - 27.541)) / Math.hypot(30, 5)); near(q.tp!, 5, 27);
   });
   it('keeps radius and diameter through the centre', () => {

@@ -30,7 +30,7 @@ import { BLOCKATT } from './blockatt';
 import { retext, sizeLead } from './leader';
 import { generated } from './clip';
 import { Pt, TAU, intersect, primAt, add, ang, bulgePrim, circle3, dist, len, mid, mul, norm, cross, dot, overlap, perp, polar, primTangent, pt, sub, unit, boxOf, same } from './geom';
-import { styled, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
+import { styled, textBox, TextS, CircleS, DimS, EllipseS, Entity, LineS, PolyS, Shape, Vtx, arcShape, isClosed, bbox, curveLen, prims, dimValue, inWindow, line, nearest, poly } from './entities';
 import { bare, wid } from './width';
 import * as O from './ops';
 import { flatOf } from './ucs';
@@ -289,7 +289,7 @@ function* cRect(h: Runner): Cmd {
   const rot = () => m.rot * deg + h.ucs.a, local = (q: Pt) => { const d = sub(q, a), c = Math.cos(rot()), s = Math.sin(rot()); return pt(d.x * c + d.y * s, d.y * c - d.x * s); };
   const make = (w: number, t: number) => rectShape(a, w, t, rot(), m);
   for (;;) {
-    const b = yield* askPt(tr('Góc đối diện'), { rect: a, rot: rot(), opts: { D: tr('Kích thước'), A: tr('Diện tích'), R: tr('Góc xoay') }, preview: q => { const d = local(q); return [make(d.x, d.y)]; } });
+    const b = yield* askPt(tr('Góc đối diện'), { rect: a, rot: rot(), opts: { D: tr('Kích thước'), A: tr('Diện tích'), R: m.rot ? tr`Góc xoay, đang là ${num(m.rot)}°` : tr('Góc xoay') }, preview: q => { const d = local(q); return [make(d.x, d.y)]; } });
     if (!b) return;
     if (isPt(b)) {
       const d = local(b);
@@ -383,6 +383,17 @@ const JUST: Record<string, [string, 0 | 1 | 2, 0 | 1 | 2 | 3]> = {
   L: [tr('trái'), 0, 0], C: [tr('giữa'), 1, 0], R: [tr('phải'), 2, 0], M: [tr('chính giữa'), 1, 2], TL: [tr('trên trái'), 0, 3], TC: [tr('trên giữa'), 1, 3], TR: [tr('trên phải'), 2, 3],
   ML: [tr('giữa trái'), 0, 2], MC: [tr('tâm'), 1, 2], MR: [tr('giữa phải'), 2, 2], BL: [tr('dưới trái'), 0, 1], BC: [tr('dưới giữa'), 1, 1], BR: [tr('dưới phải'), 2, 1],
 };
+/** Hai cách căn chữ nằm vừa giữa hai điểm. */
+const SPAN = { A: tr('vừa khít, đổi cỡ chữ'), F: tr('vừa khít, đổi bề rộng chữ') };
+/** Chữ bắt đầu ở t.p và kết thúc ở cách đó d: đổi bề rộng chữ (wide) hoặc cả cỡ chữ. */
+const spread = <T extends TextS>(t: T, d: number, wide: boolean): T => { const w = textBox(t).x1, k = w > 1e-9 && d > 1e-9 ? d / w : 1; return wide ? { ...t, wf: (t.wf ?? 1) * k } : { ...t, h: t.h * k }; };
+/** Hỏi hai đầu của dòng chữ vừa khít, và cỡ chữ nếu chỉ đổi bề rộng. */
+function* askSpan(h: Runner, wide: boolean): G<{ p: Pt; rot: number; h: number; fit: <T extends TextS>(t: T) => T } | null> {
+  const a = yield* askPt(tr('Điểm đầu của dòng chữ')); if (!isPt(a)) return null;
+  const b = yield* askPt(tr('Điểm cuối của dòng chữ'), { base: a, preview: q => [line(a, q)] }); if (!isPt(b) || same(a, b)) return null;
+  const fixed = h.doc.textStyle.h, z = wide ? fixed || (yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0)) : h.mem.textH; if (!z) return null;
+  if (wide && !fixed) h.mem.textH = z; return { p: a, rot: norm(ang(sub(b, a))), h: z, fit: t => spread(t, dist(a, b), wide) };
+}
 function* cText(h: Runner): Cmd {
   let p: Pt;
   for (;;) {
@@ -390,7 +401,10 @@ function* cText(h: Runner): Cmd {
     if (!a) return;
     if (isPt(a)) { p = a; break; }
     if (!('opt' in a)) continue;
-    if (a.opt === 'J') { h.mem.just = yield* askOpt(tr('Căn theo'), Object.fromEntries(Object.entries(JUST).map(([k, v]) => [k, v[0]])), h.mem.just); continue; }
+    if (a.opt === 'J') {
+      const j = yield* askOpt(tr('Căn theo'), { ...Object.fromEntries(Object.entries(JUST).map(([k, v]) => [k, v[0]])), ...SPAN }, h.mem.just); if (!(j in SPAN)) { h.mem.just = j; continue; }
+      const s = yield* askSpan(h, j === 'F'); if (s) yield* newText(h, { type: 'text', p: s.p, h: s.h, rot: s.rot, s: '', ha: 0, va: 0 }, undefined, s.fit); return;
+    }
     const n = yield { kind: 'text', msg: tr`Tên kiểu chữ (${h.doc.styles.map(s => s.name).join(', ')})`, def: h.doc.textStyle.name }, s = n && 'text' in n && h.doc.styles.find(s => s.name.toLowerCase() === n.text.trim().toLowerCase());
     if (s) h.doc.textStyle = s; else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true);
   }
@@ -412,9 +426,9 @@ function* askWords(h: Runner, msg: string, old: { s: string; fld?: Fld }, plain:
   if (z.miss.length) h.log(tr`Không có ${[...new Set(z.miss)].join(', ')} trong bản vẽ.`, true);
   const t = symbols(c); return { s, t, v: evalTpl(t, seenEnv(h.doc.env())()) ?? '----' };
 }
-function* newText(h: Runner, t: TextS, d?: Draft): Cmd {
-  const r = yield* askWords(h, tr('Nội dung (gõ \\P để xuống dòng)'), { s: '' }, undefined, { at: { ...t, ...styled(h.doc.textStyle) } }, d => newText(h, t, d), d);
-  if (r) h.doc.add(r.t ? { ...t, s: r.v, fld: { t: r.t, v: r.v } } : retyped(t, r.s));
+function* newText(h: Runner, t: TextS, d?: Draft, fit: <T extends TextS>(t: T) => T = t => t): Cmd {
+  const r = yield* askWords(h, tr('Nội dung (gõ \\P để xuống dòng)'), { s: '' }, undefined, { at: { ...t, ...styled(h.doc.textStyle) } }, d => newText(h, t, d, fit), d), look = styled(h.doc.textStyle);
+  if (r) h.doc.add(fit({ ...look, ...(r.t ? { ...t, s: r.v, fld: { t: r.t, v: r.v } } : retyped(t, r.s)) }));
 }
 /** Sửa chữ của một đối tượng chữ hoặc kích thước. */
 function* editWords(h: Runner, id: number, d?: Draft): Cmd {
@@ -803,7 +817,7 @@ function* cArray(h: Runner, want?: 'R' | 'PA' | 'PO', line = false): Cmd {
     const turn = (yield* askOpt(tr('Xoay theo đường?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y', at = (i: number) => atLength(a.e, back ? L - i * gap : i * gap), o = at(0);
     for (let i = 1; i < n; i++) { const q = at(i); ms.push(O.compose(O.translate(sub(q.p, o.p)), O.rotation(o.p, turn ? ang(q.t) - ang(o.t) : 0))); }
   } else {
-    let c = yield* askPt(tr('Tâm mảng'), line ? { opts: { B: tr('Điểm gốc') } } : {}), own = line ? refPt(h.doc.get([...h.sel].at(-1)!) ?? undefined) : null; // nhiều đối tượng: theo cái chọn sau cùng
+    let c = yield* askPt(tr('Tâm mảng'), line ? { opts: { B: tr('Điểm gốc') } } : {}), own = line ? refPt(h.doc.get([...h.sel].at(h.byAll ? 0 : -1)!) ?? undefined) : null; // nhiều đối tượng: theo cái chọn sau cùng; ALL thì đó là cái vẽ đầu tiên
     if (c && 'opt' in c) { const q = yield* askPt(tr('Điểm gốc')); if (!isPt(q)) return; own = q; c = yield* askPt(tr('Tâm mảng')); }
     if (!isPt(c)) return;
     const o = c;
@@ -941,16 +955,28 @@ export function* insertCmd(h: Runner, name?: string, o?: InsertFrom): Cmd {
 }
 function* cAttdef(h: Runner): Cmd {
   const text = function* (msg: string, def?: string): G<string> { const a = yield { kind: 'text', msg, def, free: def !== undefined }; return a && 'text' in a ? a.text.trim() : ''; };
+  const m = h.mem.att, MODES: Record<string, string> = { I: tr('Ẩn'), C: tr('Cố định'), V: tr('Kiểm lại'), P: tr('Đặt sẵn'), L: tr('Khóa vị trí'), M: tr('Nhiều dòng') }, bit: Record<string, number> = { C: 2, V: 4, P: 8 };
+  for (;;) {
+    const on = Object.keys(MODES).filter(k => (k === 'I' ? m.hid : k === 'L' ? m.fix : k === 'M' ? m.long : m.md & bit[k])).map(k => MODES[k]);
+    const k = yield* askOpt(tr`Chế độ đang bật: ${on.join(', ') || tr('không có')}. Chọn để bật hoặc tắt, Enter để tiếp tục`, MODES, ''); if (!k) break;
+    if (k === 'I') m.hid = !m.hid; else if (k === 'L') m.fix = !m.fix; else if (k === 'M') m.long = !m.long; else m.md ^= bit[k];
+  }
   const tag = (yield* text(tr('Mã thuộc tính, không dấu cách (ví dụ TEN_BAN_VE)'))).toUpperCase();
   if (!tag) return;
   if (/\s/.test(tag)) throw new O.OpError(tr('Mã thuộc tính không được có dấu cách.'));
-  const prompt = (yield* text(tr('Câu hỏi khi chèn khối'), tag)) || tag, s = yield* text(tr('Giá trị mặc định'), '');
-  const p = yield* askPt(tr('Vị trí chữ'));
-  if (!isPt(p)) return;
-  const height = yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0);
-  if (!height) return;
-  h.mem.textH = height;
-  h.doc.add({ type: 'text', p, h: height, rot: h.ucs.a, ...coded(s), ha: 0, va: 0, tag, prompt });
+  const fixedVal = !!(m.md & 2), prompt = fixedVal ? undefined : (yield* text(tr('Câu hỏi khi chèn khối'), tag)) || tag, s = yield* text(fixedVal ? tr('Giá trị cố định') : tr('Giá trị mặc định'), '');
+  let p: Pt | null = null, span: { p: Pt; rot: number; h: number; fit: <T extends TextS>(t: T) => T } | null = null, just = m.long ? 'TL' : 'L';
+  while (!p) {
+    const a = yield* askPt(tr`Vị trí chữ (căn ${JUST[just][0]}, kiểu ${h.doc.textStyle.name})`, { opts: { J: tr('Căn lề'), S: tr('Kiểu chữ') } }); if (!a) return; if (isPt(a)) { p = a; break; } if (!('opt' in a)) continue;
+    if (a.opt === 'S') { const n = yield* askText(tr('Tên kiểu chữ'), h.doc.textStyle.name), t = h.doc.styles.find(t => t.name.toLowerCase() === n?.toLowerCase()); if (t) h.doc.textStyle = t; else h.log(tr('Không có kiểu chữ này. Dùng ST để tạo.'), true); continue; }
+    const j = yield* askOpt(tr('Căn theo'), { ...Object.fromEntries(Object.entries(JUST).map(([k, v]) => [k, v[0]])), ...(!m.long && SPAN) }, just); if (!(j in SPAN)) { just = j; continue; }
+    span = yield* askSpan(h, j === 'F'); if (!span) return; p = span.p;
+  }
+  let height = span?.h, rot = span?.rot;
+  if (!height) { const fixed = h.doc.textStyle.h; height = fixed || (yield* askDist(h, tr('Chiều cao chữ'), h.mem.textH, v => v > 0)) || 0; if (!height) return; if (!fixed) h.mem.textH = height; }
+  rot ??= norm(((yield* askTurn(h, tr('Góc xoay (độ)'), p, h.mem.textRot)) ?? 0) * deg + h.ucs.a);
+  const t: TextS = { type: 'text', p, h: height, rot, ...styled(h.doc.textStyle), ...(m.long ? { mt: true as const, s: symbols(s.replace(/\\P/g, '\n')) } : coded(s)), ha: JUST[just][1], va: JUST[just][2], tag, ...(prompt !== undefined && { prompt }), ...(m.hid && { hid: true as const }), ...(m.md && { md: m.md }), ...(m.fix && { fix: true as const }) };
+  h.doc.add(span ? { ...span.fit<TextS>({ ...t, s: tag }), s: t.s } : t); // như AutoCAD: co theo mã thuộc tính, là chữ hiện ra
   h.log(tr`Đã đặt thuộc tính ${tag}. Chọn nó cùng các nét khi tạo khối (B).`);
 }
 
@@ -1071,7 +1097,7 @@ export const COMMANDS: Command[] = [
   { name: 'HATCH', aliases: ['H', 'BH', 'BHATCH'], label: tr('Gạch mặt cắt'), group: D, run: cHatch },
   { name: 'INSERT', aliases: ['I'], label: tr('Chèn khối'), group: D, run: h => insertCmd(h) },
   { name: 'BLOCK', aliases: ['B'], label: tr('Tạo khối'), group: D, run: cBlock },
-  { name: 'ATTDEF', aliases: ['ATT'], label: tr('Thuộc tính khối'), group: D, run: cAttdef },
+  { name: 'ATTDEF', aliases: ['ATT', '-ATTDEF'], label: tr('Thuộc tính khối'), group: D, run: cAttdef },
   { name: 'MOVE', aliases: ['M'], label: tr('Di chuyển'), group: M, run: cMove },
   { name: '-HATCH', aliases: ['-H'], label: tr('Gạch mặt cắt (dòng lệnh)'), group: D, run: cHatchLine },
   { name: 'COPY', aliases: ['CO', 'CP'], label: tr('Sao chép'), group: M, run: cCopy },

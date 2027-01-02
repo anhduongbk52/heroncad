@@ -6,7 +6,7 @@ import { expand } from './blocks';
 import * as O from './ops';
 import { flatOf, inPlane } from './lift';
 import { unflip } from './table';
-import { restAt } from './dimgeo';
+import { placed, restAt, seat, seated } from './dimgeo';
 import type { Ans, Ghost, Req, Runner } from './runner';
 
 export type G<T> = Generator<Req, T, Ans>;
@@ -81,6 +81,13 @@ export const applied = (e: Entity, m: O.Mat): Shape => {
   if (r.type === 'hatch' && e.type === 'hatch' && e.grad) return { ...r, grad: e.grad };
   // MIRRHATCH = 0: lật vùng gạch chỉ lật đường bao, mẫu giữ nguyên
   if (r.type === 'hatch' && e.type === 'hatch' && !r.grad && m.a * m.d - m.b * m.c < 0) { const was = flatOf(e) as HatchS; return inPlane(r, s => ({ ...s, angle: was.angle, lines: was.lines }) as Shape); }
+  // Góc chữ đặt riêng không đổi khi xoay, lật, như AutoCAD
+  if (r.type === 'dim' && e.type === 'dim') {
+    const t = e.ta === undefined ? r : { ...r, ta: e.ta }, q = e.tp && seat(e);
+    // Chữ đã dời: điểm trên đường kích thước đi theo phép biến đổi, chữ xếp lại phía trên điểm đó theo cỡ chữ và chiều đọc mới
+    if (q && dist(q, e.tp!) > 1e-9) { const { tp, ...g } = t; return (Math.abs(Math.hypot(m.a, m.b) - 1) > 1e-9 ? placed : seated)(g, O.apply(m, q)); } // thu nhỏ có thể làm chữ đè lên đầu đường
+    if (e.ta !== undefined) return t;
+  }
   // Phóng to thì chữ bán kính, đường kính đang ở chỗ mặc định bên ngoài vẫn ở chỗ mặc định
   if (r.type === 'dim' && e.type === 'dim' && !r.x && Math.abs(Math.hypot(m.a, m.b) - 1) > 1e-9) { const a = restAt(e), b = a && dist(a, e.p3) < 0.1 * e.h ? restAt(r) : null; if (b) return { ...r, p3: b }; }
   return r;

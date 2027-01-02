@@ -110,7 +110,7 @@ export class Runner {
   view: ViewApi = { extents() {}, window() {}, previous() {}, pan() {}, box: () => ({ x0: 0, y0: 0, x1: 100, y1: 100 }) };
   commands = new Map<string, Command>();
   /** Giá trị nhớ giữa các lần chạy lệnh. */
-  mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, /** HPISLANDDETECTION. */ hIsl: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ; null là gốc của hệ trục đang dùng. */ ord: null as Pt | null };
+  mem = { offset: 10, arrAssoc: 0, fillet: 5, ch1: 5, ch2: 5, textH: 3.5, textRot: 0, hatch: 'ANSI31', hScale: 1, hAngle: 0, /** HPASSOC: hatch mới liên kết với đường bao. */ hAssoc: 1, /** HPISLANDDETECTION. */ hIsl: 1, block: '', lenMode: 'DE', lenVal: 10, divide: 4, measure: 10, donutIn: 5, donutOut: 10, cloud: 10, splineCv: false, radius: 0, polyR: 10, /** Bề rộng nét của lần vẽ đa tuyến gần nhất. */ plw: 0, just: 'L', copyOne: false, offErase: false, offCur: false, noTrim: false, chLen: 5, chAng: 0, leadCurve: false, leadBare: false, leadLand: false, sides: 6, /** Bo, vát, góc xoay (độ) và kích thước hình chữ nhật gần nhất. */ /** Chế độ của ATTDEF: ẩn, các cờ của md, khóa vị trí, nhiều dòng. */ att: { hid: false, md: 0, fix: true, long: false }, rect: { lw: 0, r: 0, d1: 0, d2: 0, rot: 0, w: 10, h: 10 }, copyN: 5, qdim: 'C', /** Gốc của kích thước tọa độ; null là gốc của hệ trục đang dùng. */ ord: null as Pt | null };
   log: (s: string, err?: boolean) => void = () => {};
   /** Lệnh ném lỗi ngoài dự tính, và tên lệnh vừa gọi: cho log lỗi. */
   onError: (e: unknown) => void = () => {};
@@ -162,13 +162,15 @@ export class Runner {
     this.step(null, true);
   }
   /** Cách phần đang chọn được chọn: các khung cắt đã quét, và đối tượng do khung đó bắt; đối tượng khác là chọn nguyên cái. STRETCH cần biết. */
-  private how = { sel: this.sel, v: -1, /** Khung cắt đầu tiên chọn được từng đối tượng; vắng mặt là chọn nguyên cả. */ cut: new Map<number, Frame>() };
+  private how = { sel: this.sel, v: -1, /** Khung cắt đầu tiên chọn được từng đối tượng; vắng mặt là chọn nguyên cả. */ cut: new Map<number, Frame>(), /** Chọn bằng ALL. */ all: false };
+  /** Phần đang chọn lấy bằng ALL: AutoCAD xếp đối tượng mới nhất lên đầu. */
+  get byAll() { return this.how.all && this.how.sel === this.sel; }
   /** Đang bỏ bớt (gõ R lúc chọn), gõ A để thêm lại. */
   dropping = false;
   /** Thêm hoặc bỏ đối tượng khỏi phần đang chọn. box: khung cắt đã dùng. */
   take(ids: Iterable<number>, box?: Frame, remove = this.dropping) {
     if (remove) { for (const i of ids) this.sel.delete(i); return; }
-    if (!this.sel.size || this.how.sel !== this.sel || (!this.active && this.how.v !== this.doc.version)) this.how = { sel: this.sel, v: this.doc.version, cut: new Map() };
+    if (!this.sel.size || this.how.sel !== this.sel || (!this.active && this.how.v !== this.doc.version)) this.how = { sel: this.sel, v: this.doc.version, cut: new Map(), all: false };
     for (const i of ids) if (!this.sel.has(i)) { this.sel.add(i); if (box) this.how.cut.set(i, box); else this.how.cut.delete(i); }
   }
   /** Tọa độ gõ vào luôn theo hệ trục gốc: trợ lý AI và lệnh tự cài làm việc theo hệ trục này. */
@@ -302,7 +304,7 @@ export class Runner {
         this.last = q; if (this.frame) return this.corner(q); const e = this.hit(q, this.aper()); return this.grab(e ? [e] : []);
       }
       if (/^R(EMOVE)?$/.test(up) || /^A(DD)?$/.test(up)) { this.dropping = up[0] === 'R'; return this.log(this.dropping ? tr('Chọn đối tượng cần bỏ ra. Gõ A để thêm lại.') : tr('Chọn đối tượng cần thêm.')); }
-      if (up === 'ALL') { this.take(this.pool.list().filter(e => this.pool.isEditable(e)).map(e => e.id)); return this.selected(); }
+      if (up === 'ALL') { const none = !this.sel.size && !this.dropping; this.take(this.pool.list().filter(e => this.pool.isEditable(e)).map(e => e.id)); if (none) this.how.all = true; return this.selected(); }
       const free = (id: number) => { const e = this.pool.get(id); return !!e && this.pool.isEditable(e); };
       if (up === 'L') { const e = this.newest(); if (e) this.take(this.kin(e.id)); return this.selected(); }
       if (up === 'P') { const ids = [...this.prevSel].filter(free); if (!ids.length) return this.log(tr('Chưa có nhóm chọn trước đó.'), true); this.take(ids); return this.selected(); }
