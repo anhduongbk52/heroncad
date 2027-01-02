@@ -39,8 +39,8 @@ describe('layout', () => {
     T('MV', '4', 'F'); expect(vps()).toHaveLength(7);
     T('MV', 'P', '0,0', '50,0', '25,40', ''); expect(vps()[7].clip).toHaveLength(3);
     T('C', '300,200', '40'); const c = d.list().at(-1)!; T('MV', 'O'); h.pick(c.id, pt(340, 200)); expect(vps()[8]).toMatchObject({ w: 80, h: 80 }); expect(d.get(c.id)).toBeUndefined();
-    h.sel = new Set([vps()[0].id]); T('MV', 'L', 'ON'); expect(vps()[0].lock).toBe(true); T('VPSCALE', '1:10'); expect(vps()[0].k).toBe(0.04); expect(errs.splice(0)).toHaveLength(1);
-    T('MV', 'OFF'); expect(vps()[0].off).toBe(true); T('MV', 'L', 'OFF'); T('VPSCALE', '1:10'); expect(vps()[0].k).toBe(0.1);
+    h.sel = new Set([vps()[0].id]); T('MV', 'L', 'ON'); expect(vps()[0].lock).toBe(true); h.sel = new Set([vps()[0].id]); T('VPSCALE', '1:10'); expect(vps()[0].k).toBe(0.04); expect(errs.splice(0)).toHaveLength(1);
+    const again = () => { h.sel = new Set([vps()[0].id]); }; again(); T('MV', 'OFF'); expect(vps()[0].off).toBe(true); again(); T('MV', 'L', 'OFF'); again(); T('VPSCALE', '1:10'); expect(vps()[0].k).toBe(0.1);
     h.go(0); T('MV'); expect(errs).toHaveLength(1);
   });
   it('kích thước trên giấy ghi số đo thật của hình trong khung', () => {
@@ -79,7 +79,7 @@ describe('layout', () => {
 describe('layout trong DXF và bản in', () => {
   const full = () => {
     const x = rig(), { h, d, T } = x; d.addLayer(mkLayer('An', 3)); h.go(1);
-    T('LAYOUT', 'N', 'Chi tiết'); d.remove(d.list().map(e => e.id)); T('MV', '10,10', '150,100'); T('VPL', 'F', 'An'); T('MV', 'L', 'ON'); h.sel.clear(); T('MV', 'P', '200,10', '300,10', '250,90', ''); h.sel.clear(); T('MV', '10,150', '90,190'); T('MV', 'OFF'); h.sel.clear(); T('T', '20,280', '5', '0', 'Ghi chú', '');
+    T('LAYOUT', 'N', 'Chi tiết'); d.remove(d.list().map(e => e.id)); T('MV', '10,10', '150,100'); const v = [...h.sel]; T('VPL', 'F', 'An'); h.sel = new Set(v); T('MV', 'L', 'ON'); h.sel.clear(); T('MV', 'P', '200,10', '300,10', '250,90', ''); h.sel.clear(); T('MV', '10,150', '90,190'); T('MV', 'OFF'); h.sel.clear(); T('T', '20,280', '5', '0', 'Ghi chú', '');
     d.updateLayout(d.tab, { w: 594, h: 420 }); return x;
   };
   it('ghi rồi đọc lại giữ nguyên mọi layout', () => {

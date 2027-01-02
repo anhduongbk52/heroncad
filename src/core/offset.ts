@@ -3,6 +3,7 @@ import { ArcP, Box, Prim, Pt, TAU, add, ang, cross, dist, intersect, mul, norm, 
 import { PolyS, Shape, Vtx, curveLen, isClosed, prims } from './entities';
 import { fitSpline } from './spline';
 import { tr } from './lang';
+import { levelOf } from './lift';
 import { OpError, meet, offset } from './ops';
 
 type Seg = Extract<Prim, { k: 's' | 'a' }>;
@@ -139,4 +140,5 @@ function curveOffsets(e: Shape, d: number): Shape[] {
 }
 
 /** Tạo hình song song, d > 0 về bên trái chiều đi; có thể ra nhiều hình. */
-export const offsets = (e: Shape, d: number): Shape[] => (e.type === 'poly' ? polyOffsets(e, d) : e.type === 'ellipse' || e.type === 'spline' ? curveOffsets(e, d) : [offset(e, d)]);
+export const offsets = (e: Shape, d: number): Shape[] => { if (e.lift && e.type !== 'line' && levelOf(e) === null) throw new OpError(tr('Không tạo được đường song song cho hình 3D.')); return flatOffsets(e, d); };
+const flatOffsets = (e: Shape, d: number): Shape[] => (e.type === 'poly' ? polyOffsets(e, d) : e.type === 'ellipse' || e.type === 'spline' ? curveOffsets(e, d) : [offset(e, d)]);

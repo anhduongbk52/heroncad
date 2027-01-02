@@ -20,6 +20,7 @@ import { TabStyle, reRef, stdStyle } from './table';
 import { FldEnv, HOST, isLocal, local } from './field';
 import type { MlStyle } from './mline';
 import { follow, rebond } from './bond';
+import { settle } from './lift';
 import { Pin, attach, followDim, pinIds, rebondDims } from './dimbond';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
@@ -328,6 +329,8 @@ export class Doc {
   private tied: Set<number> | null = null;
   /** Số vùng gạch vừa mất liên kết, chờ báo cho người dùng. */
   loosened = 0;
+  /** Số đối tượng vừa mất phần ngoài mặt phẳng (cao độ, độ dày, độ nghiêng) do lệnh sửa. */
+  flattened = 0;
   /** Số kích thước vừa rời khỏi hình của nó. */
   unpinned = 0;
   /** DIMASSOC của bản vẽ: 2 là kích thước mới bám vào hình. */
@@ -500,6 +503,7 @@ export class Doc {
       s = this.restyle(s);
       if (s.type === 'insert') s = { ...s, def: this.adopt(s.def) };
       if ((s.type === 'hatch' || s.type === 'dim') && s.bond) { const { bond, ...r } = s; s = r as Shape; } // bản chép không theo hình của bản gốc: xem retie
+      if (s.lift) { const r = settle(s); s = r.s; if (r.lost) this.flattened++; }
       const id = this.nextId++;
       const props: Props = { layer: p?.layer ?? this.home(s) };
       const color = p ? p.color : this.color, ltype = p ? p.ltype : this.ltype, lw = p ? p.lw : this.lw, lts = p ? p.lts : this.lts;
@@ -520,6 +524,7 @@ export class Doc {
   replace(id: number, s: Shape) {
     const o = this.ents.get(id);
     if (!o) return;
+    if (o.lift || s.lift) { const r = settle(s, o); s = r.s; if (r.lost) this.flattened++; }
     const e = { ...s, id, layer: o.layer } as Entity;
     if (o.tie && !e.tie && e.type === o.type) e.tie = o.tie; // vẫn là đối tượng đó của khối động
     if (o.sp) e.sp = o.sp; else if ('sp' in e) delete e.sp;

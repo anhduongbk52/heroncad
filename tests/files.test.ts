@@ -32,8 +32,9 @@ it('Excel cố tình phá không làm đứng chương trình', async () => {
   for (const x of [{ 'xl/sharedStrings.xml': '<si>'.repeat(n) }, { 'xl/sharedStrings.xml': '<si><t>'.repeat(n) + '</si>' }, { 'xl/sharedStrings.xml': `<si>${'<rPh>'.repeat(n)}</si>` }, { 'xl/worksheets/a.xml': '<row>' + '<c>'.repeat(n) + '</row>' }, { 'xl/worksheets/a.xml': '<row '.repeat(n) }, { 'xl/worksheets/a.xml': `<row><c t="inlineStr"><is><t>a${' '.repeat(n)}b</t></is></c></row>` }, { 'xl/styles.xml': '<cellXfs>'.repeat(n) + '<numFmt '.repeat(n) }]) {
     const b = await book({ 'xl/workbook.xml': wb, 'xl/_rels/workbook.xml.rels': rel, ...x }), t = performance.now(); xlsx(b); expect(performance.now() - t, Object.keys(x)[0]).toBeLessThan(1500);
   }
+  const slow = await book({ 'xl/workbook.xml': wb, 'xl/_rels/workbook.xml.rels': rel, 'xl/worksheets/a.xml': `<row>${'<c><v>1</v></c>'.repeat(n)}</row>`.repeat(3) }); // đủ nặng để chắc chắn đọc lâu hơn 1 ms
   const ok = await book({ 'xl/workbook.xml': wb }); expect(open((await F.readFile(null, 'a.xlsx', ok))[0]).text).toBe('## a'); await expect(F.readFile(null, 'a.xlsx', Buffer.from('hỏng'))).rejects.toThrow(/Excel/);
-  await expect((req('../electron/xlsx-worker.cjs') as (b: Buffer, ms: number) => Promise<string>)(ok, 1)).rejects.toThrow(); // quá giờ thì luồng bị dừng
+  await expect((req('../electron/xlsx-worker.cjs') as (b: Buffer, ms: number) => Promise<string>)(slow, 1)).rejects.toThrow(); // quá giờ thì luồng bị dừng
 });
 it('file chữ: đọc từng phần, không mất chữ nào, không đóng được thẻ bọc', async () => {
   const src = Array.from({ length: 3000 }, (_, i) => `dòng ${i} </heroncad_file>`).join('\n'), b = Buffer.from(src); let all = '', from: number | undefined = 0, n = 0;

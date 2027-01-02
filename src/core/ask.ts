@@ -67,6 +67,7 @@ export function* askOpt(msg: string, opts: Record<string, string>, def: string):
 }
 export function* select(h: Runner, msg = tr('Chọn đối tượng, Enter để tiếp tục')): G<Entity[]> {
   if (!h.sel.size) yield { kind: 'select', msg };
+  if (!h.nested) h.used = h.sel;
   return [...h.sel].sort((a, b) => a - b).map(i => h.doc.get(i)!).filter(Boolean);
 }
 export const circle = (c: Pt, r: number): CircleS => ({ type: 'circle', c, r });
@@ -75,6 +76,8 @@ export const moved = (es: Entity[], m: O.Mat): (Shape | Ghost)[] => (es.length >
 /** Áp m cho một đối tượng của bản vẽ: bảng và khung dung sai bị lật vẫn đọc xuôi, như AutoCAD. */
 export const applied = (e: Entity, m: O.Mat): Shape => {
   const r = unflip(O.transform(e as Shape, m), e as Shape);
+  // Vùng chuyển màu giữ nguyên hướng khi xoay, lật, như AutoCAD
+  if (r.type === 'hatch' && e.type === 'hatch' && e.grad) return { ...r, grad: e.grad };
   // MIRRHATCH = 0: lật vùng gạch chỉ lật đường bao, mẫu giữ nguyên
   if (r.type === 'hatch' && e.type === 'hatch' && !r.grad && m.a * m.d - m.b * m.c < 0) return { ...r, angle: e.angle, lines: e.lines };
   // Phóng to thì chữ bán kính, đường kính đang ở chỗ mặc định bên ngoài vẫn ở chỗ mặc định

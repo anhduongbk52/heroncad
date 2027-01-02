@@ -62,7 +62,7 @@ export class RefEdit {
     const at = chain.at(-1)!, name = at.def.name;
     this.def = main.block(name) ?? at.def;
     this.m = chain.slice(1).reduce((m, c) => O.compose(m, insertMat(c)), insertMat(chain[0]));
-    const inv = O.invert(this.m); if (!inv || !similar(this.m)) throw new O.OpError(uneven(name)); this.inv = inv;
+    if (chain.some(tilted)) throw new O.OpError(leans(name)); const inv = O.invert(this.m); if (!inv || !similar(this.m)) throw new O.OpError(uneven(name)); this.inv = inv;
     // Id trong bản vẽ tạm lớn hơn mọi id của bản vẽ chính, để hai bên không lẫn nhau
     const from = main.top + 1000000, ids = new Map(this.def.ents.map((e, i) => [e.id, from + i])), es = this.def.ents.map((e, i) => reRef({ ...O.transform(e as Shape, this.m), id: from + i } as Entity, r => (isLocal(r) ? ids.get(local(r)) ?? r : r))); this.base = from;
     bond(this.def.ents, es, ids); es.forEach((e, i) => { const s = { placed: e, orig: this.def.ents[i] }; this.src.set(core(e), s); this.src.set(e.id, s); });
@@ -155,6 +155,7 @@ export class RefEdit {
     return null;
   }
 }
+const tilted = (c: Ins) => !!(c as Shape).lift?.s, leans = (name: string) => tr`Khối "${name}" đang nằm nghiêng trong không gian nên không sửa tại chỗ được.`;
 const uneven = (name: string) => tr`Khối "${name}" được chèn với tỷ lệ X khác tỷ lệ Y: cung tròn, chữ, kích thước vẽ tại chỗ sẽ bị méo khi ghi vào khối.`;
 const middle = (t: TextS & Entity): Pt => { const b = textBox(t), x = (b.x0 + b.x1) / 2, y = (b.y0 + b.y1) / 2, c = Math.cos(t.rot), s = Math.sin(t.rot); return add(t.p, pt(x * c - y * s, x * s + y * c)); };
 /** Chỗ bám của kích thước, không kể vị trí đã tính: hai lần tính lệch nhau ở số lẻ cuối. */
@@ -192,7 +193,8 @@ export function* refeditCmd(h: Runner, open: (s: RefEdit) => void, whole: (d: Bl
   let l = chainAt(top, q);
   if (l.length > 1) { const n = yield* askOpt(tr('Sửa khối nào, từ ngoài vào trong'), Object.fromEntries(l.map((c, i) => [String(i + 1), c.def.name])), '1'); l = l.slice(0, +n); }
   const def = h.doc.block(l.at(-1)!.def.name) ?? l.at(-1)!.def, m = l.slice(1).reduce((m, c) => O.compose(m, insertMat(c)), insertMat(l[0]));
-  if (!similar(m)) { h.log(uneven(def.name), true); if ((yield* askOpt(tr('Mở khối trong khung sửa riêng (BEDIT)?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y') whole(def); return; }
+  const lean = l.some(tilted);
+  if (lean || !similar(m)) { h.log(lean ? leans(def.name) : uneven(def.name), true); if ((yield* askOpt(tr('Mở khối trong khung sửa riêng (BEDIT)?'), { Y: tr('Có'), N: tr('Không') }, 'Y')) === 'Y') whole(def); return; }
   open(new RefEdit(h.doc, l));
 }
 /** Đưa đối tượng bên ngoài vào khối đang sửa, hoặc trả đối tượng của khối ra bản vẽ. */

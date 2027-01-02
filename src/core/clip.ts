@@ -86,14 +86,14 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
   for (const b of d.blocks) if (b !== def && !uses(b, def.name)) t.defineBlock(b);
   // Trường trong khối có khi trỏ ra đối tượng của bản vẽ: id ở đây phải lớn hơn mọi id bên đó
   t.outer = d; t.startAt(d.top + 1000000);
-  const m = !def.dyn && (def.base.x || def.base.y) ? O.translate(pt(-def.base.x, -def.base.y)) : null;
+  const m = !def.dyn && (def.base.x || def.base.y || def.bz) ? { ...O.translate(pt(-def.base.x, -def.base.y)), ...(def.bz && { dz: -def.bz }) } : null;
   const to = def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, xd: e.xd, inv: e.inv })); t.unlocal(def.ents.map(e => e.id), to); t.retie(def.ents, to);
   t.textStyle = d.textStyle; t.settle();
   return t;
 }
 /** Ghi bản vẽ tạm trở lại khối; cả thao tác là một bước hoàn tác. spare: khi ràng buộc không cho lưu thì cất phần đang sửa thành một khối thường tên khác (dùng cho bản tự lưu). Trả về lý do nếu không được. */
 export function saveBlock(d: Doc, t: Doc, name: string, spare = false): string | null {
-  const old = d.block(name), def: BlockDef = { name, base: old?.dyn ? old.base : pt(0, 0), ents: t.list(), ...(old?.dyn && { dyn: old.dyn }) };
+  const old = d.block(name), def: BlockDef = { name, base: old?.dyn ? old.base : pt(0, 0), ents: t.list(), ...(old?.dyn && { dyn: old.dyn, ...(old.bz && { bz: old.bz }) }) };
   if (uses(def, name)) return tr('Khối không thể chứa chính nó.');
   localize(t.list(), (def.ents = [...def.ents])); def.ents = def.ents.map(e => reRef(e, i => (i > 0 && !d.get(i) ? 0 : i))); // trỏ tới hình đã xóa trong lúc sửa
   const held = tiedDown(old, def.ents); if (held && !spare) return held; if (held) { def.name = freeName(d, name); delete def.dyn; def.ents = def.ents.map(({ tie, ...e }) => e as Entity); }

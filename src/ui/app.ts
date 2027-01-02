@@ -304,6 +304,10 @@ function paint() {
   } else if (!boxFrom && !pan && cfg.hover && (!req || req.kind === 'select')) { const e = under(), o = e ? null : beyond(view.toW(m)); if (o && !h.far.has(o.id)) view.highlight(oc, h.kin(o.id, behind()).slice(0, 2000).map(i => behind()!.get(i)!), view.theme.hover, 2, [], behind()); if (e && (!h.sel.has(e.id) || cycled())) view.highlight(oc, h.kin(e.id).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.hover, 2, [], h.pool); }
   if (peek !== null) { const e = h.pool.get(peek); if (e) view.highlight(oc, h.kin(peek).slice(0, 2000).map(i => h.pool.get(i)!), view.theme.acc, 3, [], h.pool); }
   if (boxFrom) { const a = view.toS(boxFrom); selBox(a, m, m.x < a.x); }
+  if (h.frame?.pts.length) { // khung, đa giác hoặc hàng rào gõ ở dòng lệnh
+    const { how, pts } = h.frame, ps = [...pts.map(p => view.toS(p)), m], cut = how === 'C' || how === 'CP';
+    if (how === 'W' || how === 'C') selBox(ps[0], m, cut); else { oc.beginPath(); ps.forEach((p, i) => (i ? oc.lineTo(p.x, p.y) : oc.moveTo(p.x, p.y))); if (how !== 'F') { oc.closePath(); oc.fillStyle = cut ? '#4fae6b2e' : '#4b8fe02e'; oc.fill(); } oc.strokeStyle = cut ? '#6fd08c' : '#7fb4f5'; oc.lineWidth = 1; oc.setLineDash(how === 'WP' ? [] : [5, 4]); oc.stroke(); oc.setLineDash([]); }
+  }
   if (req?.kind === 'point' && (tracker.ends.length || tracker.points.length)) { oc.strokeStyle = view.theme.acc; oc.lineWidth = 1; oc.beginPath(); for (const { p } of [...tracker.ends, ...tracker.points.map(p => ({ p }))]) { const s = view.toS(p); oc.moveTo(s.x - 4, s.y); oc.lineTo(s.x + 4, s.y); oc.moveTo(s.x, s.y - 4); oc.lineTo(s.x, s.y + 4); } oc.stroke(); }
   if (snap?.guides) { oc.strokeStyle = view.theme.guide; oc.lineWidth = 1; oc.setLineDash([2, 5]); const gs = snap.guides; view.tilt(oc, () => { oc.beginPath(); for (const g of gs) view.trace(oc, g); oc.stroke(); }); oc.setLineDash([]); }
   if (snap) marker(snap);
@@ -373,13 +377,15 @@ function snapModes() {
 }
 /** Đối tượng quanh b để bắt điểm, kể cả phần nền mờ lúc sửa khối tại chỗ. */
 function around(b: Box, tol: number): Entity[] { const o = behind(), es = h.doc.near(b, tol).filter(e => h.doc.framed(e)).map(h.doc.face); return o ? [...es, ...o.near(b, tol).filter(e => o.framed(e)).map(o.face)] : es; }
+/** Gõ các kiểu này thì điểm phải nằm trên hình: đường dò không thay được, trượt thì báo. */
+const ONLY: ReadonlySet<string> = new Set(['end', 'mid', 'cen', 'gce', 'node', 'quad', 'ins', 'per', 'tan', 'near']);
 function track() {
   const q = view.toW(mouse), r = h.req, U = h.ucs;
   snap = null; polarHit = null; onGrid = null;
   let p = q;
   if (r !== dynReq) tracker.clear();
   const ms = snapModes();
-  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? [...h.doc.visible().map(h.doc.face), ...(behind()?.visible() ?? [])] : around({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); tracker.leave(snap && snap.p); if (!snap) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
+  if (ms && r?.kind === 'point') { const tol = osnap.aper / view.scale, es = ms.has('app') ? [...h.doc.visible().map(h.doc.face), ...(behind()?.visible() ?? [])] : around({ x0: q.x, y0: q.y, x1: q.x, y1: q.y }, tol); snap = findSnap(es, q, tol, ms, r.base) ?? through(q, ms, r.base); const one = h.snapOnce === 'none' ? null : h.snapOnce; if (!snap && one) { const g = h.snapTyped(q, one, r.base, tol); if (g) snap = { p: g, mode: one }; } tracker.leave(snap && snap.p); if (!snap && !(one && ONLY.has(one))) snap = aligned(q, tol, ms, r.base, true) ?? tracker.snap(es, q, tol, ms, r.base) ?? (r.base && set.ortho !== shift ? null : aligned(q, tol, ms, r.base, false)); }
   if (snap) p = snap.p;
   else if (r?.kind === 'point') {
     const b = r.base, g = cfg.snapStep || view.grid;
@@ -441,10 +447,11 @@ over.addEventListener('pointerdown', e => {
   // Trong layout: bấm sang khung nhìn khác thì chuyển sang khung đó
   if (h.doc.port) { const s = view.sheet.toW(mouse); if (!inBox(vpBox(h.doc.port), s)) { const o = h.doc.portAt(s); if (o) { h.go(h.doc.tab, o.id); refresh(); draw(true); return; } } }
   const r = h.req, w = view.toW(mouse), tol = cfg.pickbox / view.scale;
-  if (r?.kind === 'point') { if (h.snapOnce && h.snapOnce !== 'none' && !snap) { h.log(tr('Không tìm thấy điểm bắt tại đây.'), true); return; } h.point(h.cursor); return; }
+  if (r?.kind === 'point') { if (h.snapOnce && h.snapOnce !== 'none' && !snap) { h.missed(); return; } h.point(h.cursor); return; }
   const own = cycled(), stack = !own && cfg.selCycle === 2 && (!r || r.kind === 'pick' || r.kind === 'select') && !boxFrom ? h.hits(w, tol) : []; cyc = null;
   if (r?.kind === 'pick') { const x = own ?? h.hit(w, tol); if (stack.length > 1) stackMenu(stack, w, e.shiftKey); else if (x) h.pick(x.id, w, e.shiftKey); else if (h.hit(w, tol, false)) h.log(tr('Đối tượng nằm trên layer đang khóa.'), true); else h.log(tr('Không có đối tượng nào tại đây.'), true); return; }
   if (r && r.kind !== 'select') return;
+  if (r && h.frame) { h.corner(w); return; }
   if (boxFrom) { endBox(e.shiftKey); return; }
   if (!r && cfg.grips) for (const id of h.sel) {
     const x = h.doc.get(id)!, near = h.sel.size <= cfg.gripMax ? knobs(x).filter(([g]) => dist(view.toS(g), mouse) < cfg.grip + 3) : [], on = near.find(([g]) => g.dyn) ?? near[0], i = on?.[1] ?? -1;

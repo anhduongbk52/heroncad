@@ -23,4 +23,4 @@ it('F, C: bo và vát mọi hướng; quá nhỏ thì để góc vuông', () => 
   const [e] = run().go('REC', 'C', '3', '', '0,0', '40,20'); expect(Math.abs(area(e)!)).toBeCloseTo(800 - 18);
   expect(run().go('REC', 'F', '5', '0,0', '8,20')[0].v).toHaveLength(4); expect(run().go('REC', 'F', '5', '0,0', '40,10')[0].v).toHaveLength(6);
 });
-it('A: diện tích, có bù phần bo', () => { near(run().go('REC', '0,0', 'A', '200', 'H', '10')[0], [[0, 0], [20, 0], [20, 10], [0, 10]]); expect(Math.abs(area(run().go('REC', 'F', '2', '0,0', 'A', '200', '', '20')[0])!)).toBeCloseTo(200); });
+it('A: diện tích, có bù phần bo', () => { near(run().go('REC', '0,0', 'A', '200', 'W', '10')[0], [[0, 0], [20, 0], [20, 10], [0, 10]]); expect(Math.abs(area(run().go('REC', 'F', '2', '0,0', 'A', '200', '', '20')[0])!)).toBeCloseTo(200); });

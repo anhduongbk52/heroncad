@@ -56,7 +56,7 @@ describe('giữ dữ liệu khi lưu lại', () => {
   it('không giữ được thì báo', () => {
     const { r } = again(file({ ents: [0, 'LINE', 8, '0', 10, 0, 20, 0, 30, 5, 11, 9, 21, 0, 31, 5, 0, 'CIRCLE', 8, '0', 39, 2, 10, 0, 20, 0, 30, 0, 40, 3, 0, 'POLYLINE', 8, '0', 70, 8, 0, 'VERTEX', 8, '0', 10, 0, 20, 0, 30, 1, 70, 32, 0, 'VERTEX', 8, '0', 10, 5, 20, 0, 30, 2, 70, 32, 0, 'SEQEND',
       0, 'LINE', 8, '0', 10, 0, 20, 0, 11, 9, 21, 0, 1001, 'CTY', 1005, '2F', 0, 'TEXT', 8, '0', 10, 0, 20, 0, 40, 3, 1, 'a', 1001, 'AcadAnnotative', 1000, 'AnnotativeData', 1002, '{', 1070, 1, 1070, 1, 1002, '}'] }));
-    expect(Object.values(r.converted)).toEqual([1, 1, 1, 1, 1]); expect(Object.keys(r.converted).join()).toMatch(/Z.*THICKNESS.*3D/);
+    expect(Object.values(r.converted)).toEqual([1, 1]); // cao độ, độ dày, đa tuyến 3D đã giữ được: xem lift.test.ts
   });
 });
 

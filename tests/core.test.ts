@@ -133,11 +133,11 @@ describe('dòng lệnh', () => {
   });
   it('MOVE, COPY, ROTATE, MIRROR, SCALE, ARRAY', () => {
     const r = run(); r.doc.add(line(pt(0, 0), pt(10, 0)));
-    type(r, 'M', 'ALL', '', '0,0', '5,5', 'RO', '5,5', '90'); near((shapes(r)[0] as unknown as LineS).b, 5, 15);
-    type(r, 'SC', '5,5', '2'); near((shapes(r)[0] as unknown as LineS).b, 5, 25);
-    type(r, 'MI', '0,0', '0,1', 'N', 'CO', '0,0', '100,0', ''); expect(shapes(r)).toHaveLength(3);
+    type(r, 'M', 'ALL', '', '0,0', '5,5', 'RO', 'P', '', '5,5', '90'); near((shapes(r)[0] as unknown as LineS).b, 5, 15);
+    type(r, 'SC', 'P', '', '5,5', '2'); near((shapes(r)[0] as unknown as LineS).b, 5, 25);
+    type(r, 'MI', 'P', '', '0,0', '0,1', 'N', 'CO', 'P', '', '0,0', '100,0', ''); expect(shapes(r)).toHaveLength(3);
     r.sel = new Set([1]); type(r, 'AR', 'R', '2', '3', '50', '30'); expect(shapes(r)).toHaveLength(8);
-    type(r, 'AR', 'PO', '0,0', '4', '360', ''); expect(shapes(r)).toHaveLength(11); expect(r.errs).toEqual([]);
+    r.sel = new Set([1]); type(r, 'AR', 'PO', '0,0', '4', '360', ''); expect(shapes(r)).toHaveLength(11); expect(r.errs).toEqual([]);
   });
   it('TRIM, OFFSET, FILLET, STRETCH qua chuột', () => {
     const r = run(), a = r.doc.add(line(pt(0, 0), pt(10, 0))); r.doc.add(line(pt(5, -5), pt(5, 5)));

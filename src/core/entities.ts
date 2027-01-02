@@ -21,12 +21,13 @@ import { ViewportS, vpLoop } from './vport';
 import { ImageS, imgFrame } from './image';
 import { DimGeo, dimGeo } from './dimgeo';
 import type { DimOver, DimStyle } from './dimstyle';
+import type { Lift } from './lift';
 
 export type Color = number | string; // số ACI hoặc '#rrggbb'
 /** Bề dày nét riêng của đối tượng, undefined là theo layer; ByBlock ngoài khối là mặc định. */
 export const ownLw = (e: { lw?: number }) => (e.lw === -2 ? -3 : e.lw);
 export interface Props { layer: string; color?: Color; ltype?: string; /** Bề dày nét riêng theo 1/100 mm; không có là theo layer, -2 theo khối, -3 mặc định. */ lw?: number; /** Layer quyết định màu khi khác layer (màu ByBlock trong khối). */ cl?: string; /** Như cl, cho kiểu nét và cho bề dày nét. */ tl?: string; wl?: string; /** Layer của các khối chứa nó, chỉ có ở hình mở ra từ khối: một layer trong đó đóng băng thì hình ẩn. */ under?: readonly string[]; /** Tỷ lệ kiểu nét riêng (mã DXF 48), nhân với LTSCALE; không có là 1. */ lts?: number; /** Độ trong suốt, nguyên giá trị mã DXF 440; chỉ giữ để ghi lại. */ tra?: number; /** Dữ liệu mở rộng (XDATA) của phần mềm khác, như liên kết web; chỉ giữ để ghi lại. */ xd?: readonly (readonly [number, string])[]; /** Đối tượng ẩn (mã DXF 60): không vẽ, không chọn được, chỉ giữ để ghi lại. */ inv?: true; /** Id của layout chứa đối tượng; không có là nằm trong mô hình. */ sp?: number; /** Chỗ của đối tượng trong định nghĩa khối động. */ tie?: Stamp }
-export interface Vtx extends Pt { b: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number; /** Số hiệu đỉnh của AutoCAD: ràng buộc của khối động trỏ tới cạnh bằng số này. */ id?: number }
+export interface Vtx extends Pt { b: number; /** Cao độ, chỉ có ở đa tuyến 3D. */ z?: number; /** Bề rộng nét đầu và cuối của cạnh bắt đầu tại đỉnh này. */ w0?: number; w1?: number; /** Số hiệu đỉnh của AutoCAD: ràng buộc của khối động trỏ tới cạnh bằng số này. */ id?: number }
 
 export interface LineS { type: 'line'; a: Pt; b: Pt }
 export interface CircleS { type: 'circle'; c: Pt; r: number }
@@ -60,7 +61,7 @@ export interface DimS extends Pick<Styled, 'st'> { type: 'dim'; /** Phần thêm
 export type { SplineS, LeadS, ViewportS, ImageS };
 /** Vùng che (WIPEOUT): đa giác tô bằng màu nền, che mọi thứ vẽ trước nó. */
 export interface WipeS { type: 'wipe'; v: Pt[] }
-export type Shape = ImageS | WipeS | XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS;
+export type Shape = (ImageS | WipeS | XlineS | SplineS | LineS | CircleS | ArcS | EllipseS | PolyS | PointS | TextS | DimS | HatchS | InsertS | LeadS | ViewportS) & { /** Cao độ, độ dày, độ nghiêng; không có là nằm trên mặt phẳng vẽ. */ lift?: Lift };
 export type Entity = Shape & Props & { id: number };
 
 export const TYPE_NAMES: Record<Shape['type'], string> = {
@@ -284,6 +285,19 @@ export function hitDist(e: Shape, q: Pt): number {
   return isWide(e) ? bands(e).reduce((d, b) => (inRing(b, q) ? 0 : Math.min(d, nearest(ringPoly(b), q)!.d)), c) : c;
 }
 
+/** Đối tượng so với đa giác hoặc đường gấp khúc v: in là nằm gọn bên trong, touch là nằm trong hoặc chạm, cut là chỉ tính chạm vào nét (chọn kiểu hàng rào). */
+export function inPoly(e: Shape, v: Pt[], how: 'in' | 'touch' | 'cut'): boolean {
+  const eb = bbox(e), vb = boxOf(v); if (!overlap(eb, vb)) return false; if (how === 'in' && !(eb.x0 >= vb.x0 && eb.x1 <= vb.x1 && eb.y0 >= vb.y0 && eb.y1 <= vb.y1)) return false;
+  const all = (es: Shape[]) => (how === 'in' ? es.length > 0 && es.every(c => inPoly(c, v, how)) : es.some(c => inPoly(c, v, how))), ring = (ps: Pt[]) => all([ringPoly(ps)]), has = (p: Pt) => how !== 'cut' && inRing(v, p);
+  if (e.type === 'point') return how === 'cut' ? v.some((p, i) => i > 0 && nearest(line(v[i - 1], p), e.p)!.d < 1e-9) : has(e.p);
+  if (e.type === 'dim') { const g = dimGeo(e); return all([...segShapes(g), ...(g.text.s ? [g.text as Shape] : [])]); }
+  if (e.type === 'leader') return all(leadParts(e)); if (e.type === 'insert') { const c = expand(e); return c.length ? all(c) : has(e.p); }
+  if (e.type === 'hatch') return all(e.loops.map((v): Shape => ({ type: 'poly', closed: true, v }))) || (how !== 'in' && inHatch(e, v[0]));
+  if (e.type === 'text') { const c = textCorners(e); return ring(c) || (how !== 'in' && inQuad(c, v[0])); }
+  if (isWide(e)) { const b = bands(e); if (how === 'in' ? b.every(ring) : b.some(r => ring(r) || inRing(r, v[0]))) return true; if (how === 'in') return false; }
+  const ps = prims(e), es = v.slice(how === 'cut' ? 1 : 0).map((b, i): Prim => ({ k: 's', a: how === 'cut' ? v[i] : v[(i || v.length) - 1], b })), hit = ps.some(p => es.some(s => intersect(p, s).length > 0));
+  return how === 'in' ? !hit && ps.length > 0 && ps.every(p => has(primAt(p, 0))) : hit || ps.some(p => has(primAt(p, 0)));
+}
 /** Đối tượng nằm trong (window) hoặc chạm (crossing) khung chọn. */
 export function inWindow(e: Shape, b: Box, crossing: boolean): boolean {
   const eb = bbox(e);

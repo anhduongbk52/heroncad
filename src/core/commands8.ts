@@ -1,4 +1,5 @@
 /** Nhóm đối tượng, ẩn tạm, và các lệnh AutoCAD bổ sung cho sửa hình, layer, chữ, kích thước, khối. */
+import { withLift } from './lift';
 import { unflip } from './table';
 import { mlLines, mlStyle } from './mline';
 import { tr } from './lang';
@@ -8,7 +9,7 @@ import { DimS, Entity, PolyS, Shape, TextS, bbox, isClosed, line, nearest, poly,
 import { Picked, isPick, pickAs, pickOne } from './commands2';
 import { isDep } from './refs';
 import { swapped } from './mtext';
-import { explodeInsert, makeAtts, nameOf, badName as badBlock } from './blocks';
+import { explodeInsert, squashed, makeAtts, nameOf, badName as badBlock } from './blocks';
 import { VARS, textH, tipName, TIPS, DimOver, DimStyle } from './dimstyle';
 import { applyDim, badName, setDimStyles, setTextStyles } from './dimcmd';
 import { mkSpline } from './spline';
@@ -94,10 +95,11 @@ function* cIsolate(h: Runner): Cmd {
 function* cUnisolate(h: Runner): Cmd { const n = [...h.doc.hidden].filter(i => h.doc.get(i)).length; h.doc.setHidden([]); h.log(n ? tr`Đã hiện lại ${n} đối tượng.` : tr('Không có đối tượng nào đang ẩn tạm.')); }
 
 // ---------- Sửa hình ----------
-/** Đảo chiều đi của đường; null nếu loại này không có chiều. */
+/** Đảo chiều đi của đường; null nếu loại này không có chiều. Cao độ từng điểm đi theo điểm của nó. */
 export function reverse(e: Shape): Shape | null {
+  const l = e.lift; if (l) { const r = reverse({ ...e, lift: undefined } as Shape), s = l.s && reverse(l.s); return r && withLift(r, { ...l, ...(e.type === 'line' && { z: l.z1, z1: l.z }), ...(l.zs && { zs: [...l.zs].reverse() }), ...(s && { s }) }); }
   if (e.type === 'line') return { ...e, a: e.b, b: e.a };
-  if (e.type === 'poly') { const n = e.v.length; return { ...e, v: e.v.map((_, i) => { const k = n - 1 - i, s = e.v[(k - 1 + n) % n], end = !e.closed && !k; return { x: e.v[k].x, y: e.v[k].y, b: end ? 0 : -s.b, ...(!end && flipW(s)) }; }) }; }
+  if (e.type === 'poly') { const n = e.v.length; return { ...e, v: e.v.map((_, i) => { const k = n - 1 - i, s = e.v[(k - 1 + n) % n], end = !e.closed && !k; return { x: e.v[k].x, y: e.v[k].y, ...(e.v[k].z !== undefined && { z: e.v[k].z }), b: end ? 0 : -s.b, ...(!end && flipW(s)) }; }) }; }
   if (e.type === 'spline') { const m = e.knots[0] + e.knots[e.knots.length - 1]; return { ...e, c: [...e.c].reverse(), knots: e.knots.map(k => m - k).reverse(), ...(e.w && { w: [...e.w].reverse() }), ...(e.fit && { fit: [...e.fit].reverse() }) }; }
   return null;
 }
@@ -339,7 +341,7 @@ function* cDimUpdate(h: Runner): Cmd { const es = yield* dims(h); h.log(tr`Đã 
 
 // ---------- Khối và tên ----------
 function* cBurst(h: Runner): Cmd {
-  let n = 0; for (const e of yield* select(h, tr('Chọn khối cần phá, Enter để tiếp tục'))) if (e.type === 'insert' && !e.def.tab && !e.def.tol && !e.def.xref) { const src: (Entity | undefined)[] = []; swapAll(h, e, explodeInsert(e, false, src).map(c => h.doc.fixed(c)), src); n++; }
+  let n = 0; for (const e of yield* select(h, tr('Chọn khối cần phá, Enter để tiếp tục'))) if (e.type === 'insert' && !e.def.tab && !e.def.tol && !e.def.xref) { const src: (Entity | undefined)[] = []; h.doc.flattened += squashed(e as Shape); swapAll(h, e, explodeInsert(e, false, src).map(c => h.doc.fixed(c)), src); n++; }
   h.log(tr`Đã phá ${n} khối, giá trị thuộc tính thành chữ.`);
 }
 const swapAll = (h: Runner, e: Entity, parts: Entity[], src: (Entity | undefined)[] = []) => { const to = parts.map((p, i) => h.doc.add(src[i] ? unflip(p as Shape, src[i] as Shape) : (p as Shape), strip(p))); h.doc.joinGroups(e.id, to); h.doc.remove(e.id); back(h, src, to); };
@@ -393,7 +395,7 @@ function* cCal(h: Runner): Cmd {
     } catch (x) { if (!(x instanceof O.OpError) || h.scripted) throw x; h.log(x.message, true); }
   }
 }
-function* cSelect(h: Runner): Cmd { const es = yield* select(h); h.log(tr`Đang chọn ${es.length} đối tượng.`); }
+function* cSelect(h: Runner): Cmd { const es = yield* select(h); h.used = null; h.log(tr`Đang chọn ${es.length} đối tượng.`); }
 function* cMultiple(h: Runner): Cmd {
   const n = yield* askText(tr('Tên lệnh cần lặp lại')); if (!n) return; const c = h.find(n); if (!c?.run || c.name === 'MULTIPLE') return err(tr`Không lặp được lệnh "${n}".`);
   for (;;) { h.sel.clear(); const g = c.run(h); let r = g.next(), asked = false; try { while (!r.done) { asked = true; r = g.next(yield r.value); } } finally { g.return(); } if (!asked) return; }

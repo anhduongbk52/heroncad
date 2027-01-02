@@ -13,29 +13,32 @@ import { mapX } from './dimx';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint } from './spline';
 import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, angLines, rays, inWindow } from './entities';
 
-import { flipW, scaleW, wid, widAt } from './width';
+import { flipW, inRing, scaleW, wid, widAt } from './width';
 import { chordCut, filletEdges } from './corners';
 import { hatchSegs } from './hatch';
 import { moveTabGrip, tabGrips } from './table';
 
+import { type Lift, alike, solidDef, along, axes, flatOf, grown, levelOf, liftXf, withLift, xf3 } from './lift';
 export class OpError extends Error {}
 
 /** Ma trận affine: x' = a·x + c·y + e, y' = b·x + d·y + f. */
-export interface Mat { a: number; b: number; c: number; d: number; e: number; f: number }
+export interface Mat { a: number; b: number; c: number; d: number; e: number; f: number; /** Tỷ lệ và độ dời theo Z, không có là 1 và 0. */ sz?: number; dz?: number }
 export const translate = (v: Pt): Mat => ({ a: 1, b: 0, c: 0, d: 1, e: v.x, f: v.y });
 export const compose = (m: Mat, n: Mat): Mat => ({ // áp dụng n trước, m sau
   a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d,
-  e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f,
+  e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f, ...inZ((m.sz ?? 1) * (n.sz ?? 1), (m.sz ?? 1) * (n.dz ?? 0) + (m.dz ?? 0)),
 });
+const inZ = (sz: number, dz: number) => ({ ...(sz !== 1 && { sz }), ...(dz && { dz }) });
 const about = (o: Pt, m: Mat) => compose(translate(o), compose(m, translate(mul(o, -1))));
 export const rotation = (o: Pt, t: number) => about(o, { a: Math.cos(t), b: Math.sin(t), c: -Math.sin(t), d: Math.cos(t), e: 0, f: 0 });
-export const scaling = (o: Pt, sx: number, sy = sx) => about(o, { a: sx, b: 0, c: 0, d: sy, e: 0, f: 0 });
+/** Một hệ số: phóng đều, cả cao độ và độ dày như SCALE của AutoCAD. */
+export const scaling = (o: Pt, sx: number, sy?: number) => about(o, { a: sx, b: 0, c: 0, d: sy ?? sx, e: 0, f: 0, ...(sy === undefined && { sz: Math.abs(sx) }) });
 export const mirroring = (p: Pt, q: Pt) => { const t = 2 * ang(sub(q, p)); return about(p, { a: Math.cos(t), b: Math.sin(t), c: Math.sin(t), d: -Math.cos(t), e: 0, f: 0 }); };
 /** Phép biến đổi ngược; null nếu suy biến. */
 export function invert(m: Mat): Mat | null {
   const D = m.a * m.d - m.b * m.c; if (!(Math.abs(D) > 1e-300)) return null;
   const a = m.d / D, b = -m.b / D, c = -m.c / D, d = m.a / D;
-  return { a, b, c, d, e: -(a * m.e + c * m.f), f: -(b * m.e + d * m.f) };
+  return { a, b, c, d, e: -(a * m.e + c * m.f), f: -(b * m.e + d * m.f), ...(m.sz !== 0 && inZ(1 / (m.sz ?? 1), m.dz ? -m.dz / (m.sz ?? 1) : 0)) };
 }
 export const apply = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y + m.e, m.b * p.x + m.d * p.y + m.f);
 const applyV = (m: Mat, p: Pt) => pt(m.a * p.x + m.c * p.y, m.b * p.x + m.d * p.y);
@@ -52,7 +55,11 @@ function conjugate(c: Pt, u: Pt, v: Pt, a0: number, sw: number): EllipseS {
 }
 
 export function transform<T extends Shape>(e: T, m: Mat): T;
-export function transform(e: Shape, m: Mat): Shape {
+export function transform(e: Shape, m: Mat): Shape { const r = flatXf(e, m), up = e.lift || m.dz ? liftXf(e, r, m) : r; return up.type === 'insert' && e.type === 'insert' && up.lift?.sz === undefined && solidDef(e.def) ? zScaled(up, Math.abs(e.sx) * (m.sz ?? 1)) : up; }
+/** Khối có phần 3D trong khối co giãn lệch: tỷ lệ Z không còn bằng tỷ lệ X. */
+const zScaled = (e: Extract<Shape, { type: 'insert' }>, sz: number): Shape => (Math.abs(sz - Math.abs(e.sx)) < 1e-9 ? e : withLift(e as Shape, { ...e.lift, sz }));
+/** Chỉ phần trong mặt phẳng vẽ. */
+export function flatXf(e: Shape, m: Mat): Shape {
   const M = (p: Pt) => apply(m, p), k = Math.hypot(m.a, m.b), flip = m.a * m.d - m.b * m.c < 0;
   const similar = Math.abs(k - Math.hypot(m.c, m.d)) < 1e-9 * k && Math.abs(m.a * m.c + m.b * m.d) < 1e-9 * k * k;
   switch (e.type) {
@@ -119,7 +126,8 @@ export function transform(e: Shape, m: Mat): Shape {
 }
 
 /** Phần của đối tượng giữa hai tham số; với hình kín u1 <= u0 nghĩa là đi vòng qua điểm đầu. */
-export function subCurve(e: Shape, u0: number, u1: number): Shape {
+export const subCurve = (e: Shape, u0: number, u1: number): Shape => { const r = partOf(e, u0, u1); return e.lift ? along(e, r) : r; };
+function partOf(e: Shape, u0: number, u1: number): Shape {
   if (e.type === 'wipe' || e.type === 'image') throw new OpError(tr('Không ngắt được loại đối tượng này.'));
   if (e.type === 'poly') {
     const ps = prims(e), n = ps.length, v: Vtx[] = [];
@@ -224,13 +232,13 @@ export function extendTo(e: Shape, q: Pt, bounds: Shape[]): Shape | null {
     if (d > 1e-6 && d < best) { best = d; x = c; }
   }
   if (!x) return null;
-  if (e.type === 'line') return atEnd ? { ...e, b: x } : { ...e, a: x };
+  if (e.type === 'line') return along(e, atEnd ? { ...e, b: x } : { ...e, a: x });
   if (e.type === 'arc') { const a = norm(ang(sub(x, e.c))); return atEnd ? { ...e, a1: a } : { ...e, a0: a }; }
   if (e.type !== 'poly') return null;
   const v = e.v.map(w => ({ ...w })), i = atEnd ? v.length - 2 : 0;
   if (p.k === 'a') v[i].b = Math.tan((p.sw + (Math.sign(p.sw) * best) / p.r) / 4);
   Object.assign(v[atEnd ? v.length - 1 : 0], x);
-  return { ...e, v };
+  return grown(e, { ...e, v });
 }
 
 /** +1 nếu q nằm bên trái đối tượng (theo chiều đi), -1 nếu bên phải. */
@@ -264,6 +272,12 @@ export function meet(p: Extract<Prim, { k: 's' | 'a' }>, q: Extract<Prim, { k: '
 /** Tạo hình song song, d > 0 về bên trái chiều đi. */
 /** loose: góc lõm mà hai đoạn không cắt nhau thì vẫn kéo dài tới chỗ gần nhất; chỉ dùng cho đa tuyến tự cắt. */
 export function offset(e: Shape, d: number, loose = false): Shape {
+  if (!e.lift) return shifted(e, d, loose);
+  if (levelOf(e) === null && e.type !== 'line') throw new OpError(tr('Không tạo được đường song song cho hình 3D.'));
+  const r = shifted(withLift(e, undefined), d, loose), { z, z1, t, n } = e.lift;
+  return withLift(r, e.type === 'circle' || e.type === 'arc' ? { z } : { z, z1, t, n }); // đường tròn song song không mang độ dày, như AutoCAD
+}
+function shifted(e: Shape, d: number, loose = false): Shape {
   if (e.type === 'line') { const n = mul(perp(unit(sub(e.b, e.a))), d); return line(add(e.a, n), add(e.b, n)); }
   if (e.type === 'circle' || e.type === 'arc') {
     if (e.r - d <= 1e-9) throw new OpError(tr('Khoảng cách lớn hơn bán kính.'));
@@ -357,6 +371,7 @@ const flat = (p: Prim, q: Prim) => dot(unit(primTangent(p, 1)), unit(primTangent
 const turnAt = (e: PolyS, i: number) => { const n = e.v.length, u = unit(sub(e.v[(i + n - 1) % n], e.v[i])), w = unit(sub(e.v[(i + 1) % n], e.v[i])); return Math.acos(Math.max(-1, Math.min(1, dot(u, w)))); };
 /** Bo/vát đỉnh thứ i của đa tuyến. flip: cạnh thứ nhất là cạnh sau đỉnh. */
 export function cornerPoly(e: PolyS, i: number, c: Corner, flip = false): PolyS {
+  if ((e as Shape).lift?.d3) throw new OpError(tr('Đa tuyến 3D không bo, vát được.'));
   const n = e.v.length, h = (i - 1 + n) % n, j = (i + 1) % n;
   if (!e.closed && (i <= 0 || i >= n - 1)) throw new OpError(tr('Đầu mút không có góc để xử lý.'));
   if (e.v[h].b || e.v[i].b) {
@@ -383,8 +398,10 @@ export const toVerts = (e: Shape): Vtx[] | null =>
   isClosed(e) ? null : e.type === 'line' ? [{ ...e.a, b: 0 }, { ...e.b, b: 0 }]
     : e.type === 'arc' ? [{ ...polar(e.c, e.r, e.a0), b: Math.tan(sweep(e.a0, e.a1) / 4) }, { ...polar(e.c, e.r, e.a1), b: 0 }]
       : e.type === 'poly' && e.v.length > 1 ? e.v.map(v => ({ ...v })) : null;
-export const reversed = (v: Vtx[]): Vtx[] => v.map((_, i) => { const k = v.length - 1 - i; return { x: v[k].x, y: v[k].y, b: k > 0 ? -v[k - 1].b : 0, ...(k > 0 && flipW(v[k - 1])) }; });
+export const reversed = (v: Vtx[]): Vtx[] => v.map((_, i) => { const k = v.length - 1 - i; return { x: v[k].x, y: v[k].y, ...(v[k].z !== undefined && { z: v[k].z }), b: k > 0 ? -v[k - 1].b : 0, ...(k > 0 && flipW(v[k - 1])) }; });
 
+/** Những cái nối được với top: cùng nằm trên một cao độ, như AutoCAD đòi hỏi. */
+export function level<T extends Shape>(es: T[], top: Shape): T[] { const z = levelOf(top), r = z === null ? [] : es.filter(e => { const w = levelOf(e); return w !== null && Math.abs(w - z) < 1e-6; }); if (es.length > 1 && r.length < 2) throw new OpError(tr('Các đoạn không cùng cao độ Z hoặc là hình 3D nên không nối được.')); return r; }
 /** Nối các đoạn chạm đầu nhau thành đa tuyến, bắt đầu từ phần tử đầu tiên. */
 export function join(es: Shape[]): { poly: PolyS; used: number[] } {
   const parts = es.map(toVerts), used = [0];
@@ -412,6 +429,8 @@ export function join(es: Shape[]): { poly: PolyS; used: number[] } {
 }
 
 export function explode(e: Shape, src?: (Entity | undefined)[]): Shape[] | null {
+  if (e.lift?.s && e.type === 'poly') return explode(flatOf(e))!.map(x => xf3(x, axes(e.lift!.n!)));
+  if (e.lift && e.type === 'poly') return explode(withLift(e, undefined))!.map((x, i) => (e.lift!.d3 ? withLift(x, { z: e.v[i].z, z1: e.v[(i + 1) % e.v.length].z }) : along(e, x)));
   if (e.type === 'poly') return e.v.slice(0, e.closed ? undefined : -1).map((p, i) => arcFromBulge(pt(p.x, p.y), pt(e.v[(i + 1) % e.v.length].x, e.v[(i + 1) % e.v.length].y), p.b));
   if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): HatchS => ({ type: 'hatch', loops: [t.map(p => ({ x: p.x, y: p.y, b: 0 }))], pattern: 'SOLID', scale: 1, angle: 0, lines: [] })), g.text, ...g.more]; }
   if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e, !e.def.tab && !e.def.tol, src);
@@ -444,22 +463,49 @@ function reArc(e: ArcS, a: Pt, z: Pt): ArcS {
 export const bend = (v: Vtx[], w: Vtx[], closed: boolean): Vtx[] => w.map((q, i) => { const j = (i + 1) % v.length; if (!q.b || (!closed && !j)) return q; const a = dist(v[i], v[j]), z = dist(q, w[j]); return Math.abs(a - z) < 1e-9 || z < 1e-9 ? q : { ...q, b: (q.b * a) / z }; });
 /** Kéo giãn: đỉnh nằm trong một trong các khung b dời theo d, đỉnh khác đứng yên. */
 /** Khung chọn trên màn hình xoay: tọa độ tính theo trục màn hình, tw là góc xoay. */
-export interface Frame extends Box { tw?: number }
+/** tw: khung xoay theo màn hình. ring: khung là đa giác này, hộp chỉ là phần bao nó. */
+export interface Frame extends Box { tw?: number; ring?: Pt[] }
 export const inFrame = (e: Shape, b: Frame, crossing: boolean) => (b.tw ? inWindow(transform(e, rotation(pt(0, 0), b.tw)), b, crossing) : inWindow(e, b, crossing));
 /** Vùng của bản vẽ bao lấy khung. */
 export const frameBox = (b: Frame): Box => (b.tw ? boxOf([pt(b.x0, b.y0), pt(b.x1, b.y0), pt(b.x0, b.y1), pt(b.x1, b.y1)].map(p => apply(rotation(pt(0, 0), -b.tw!), p))) : b);
+const far = (x: Pt, y: Pt) => dist(x, y) > 1e-9;
+const framed = (p: Pt, b: Frame) => far((stretchIn({ type: 'point', p }, b, pt(1, 1)) as { p: Pt }).p, p);
+/** Đa tuyến phẳng khi kéo giãn chỉ đổi cao độ nếu nó hở và nằm trọn trong khung, như AutoCAD. */
+export const keepsZ = (e: Shape, b: Frame): boolean => { if (e.type === 'dim') return (e.kind === 'radius' || e.kind === 'diameter') && framed(e.p1, b) !== framed(e.p2, b); if (e.type !== 'poly' || e.lift?.d3 || e.lift?.s) return false; const p = stretchIn(e, b, pt(1, 1)) as PolyS, n = e.v.filter((q, i) => far(q, p.v[i])).length; return n > 0 && (e.closed || n < e.v.length); };
+/** Kéo giãn kèm độ dời Z: phần nào dời trên mặt bằng thì dời cả cao độ. */
+export function stretchZ(e: Shape, b: Frame, d: Pt, dz: number): Shape {
+  const out = stretchIn(e, b, d); if (!dz || keepsZ(e, b)) return out; const l = out.lift, p = stretchIn(e, b, pt(1, 1));
+  if (e.type === 'line' && p.type === 'line') return withLift(out, { ...l, z: (l?.z ?? 0) + (far(e.a, p.a) ? dz : 0), z1: (l?.z1 ?? 0) + (far(e.b, p.b) ? dz : 0) });
+  if (e.type === 'poly' && p.type === 'poly' && out.type === 'poly' && l?.d3) return { ...out, v: out.v.map((q, i) => (far(e.v[i], p.v[i]) ? { ...q, z: (q.z ?? 0) + dz } : q)) };
+  if (e.type === 'spline' && p.type === 'spline' && out.type === 'spline') { const c = p.c.length === e.c.length && out.c.length === e.c.length ? e.c.map((q, i) => far(q, p.c[i])) : []; return c.some(x => x) ? withLift({ ...out, fit: undefined }, { zs: c.map((x, i) => (l?.zs?.[i] ?? l?.z ?? 0) + (x ? dz : 0)) }) : out; }
+  if (e.type === 'dim') {
+    // zs theo thứ tự mã 30, 31, 33, 34, 35, 36: điểm đo nào nằm trong khung thì dời điểm đó; trùm hết thì dời cả chữ và vị trí đường kích thước
+    const ray = e.kind === 'radius' || e.kind === 'diameter', c = e.p4 && framed(e.p4, b), at = e.ln ? e.ln.map(q => framed(q, b)) : null, a = framed(e.p1, b), g = framed(e.p2, b);
+    const all = at ? at.every(x => x) && framed(e.p3, b) : a && g && (ray || e.kind === 'ordinate' ? c !== false : c !== false && framed(e.p3, b)), on = all ? [1, 1, 1, 1, 1, 1] : ray ? [0, 0, 0, 0, 0, 0] : at ? [+at[3], 0, +at[0], +at[1], +at[2], 0] : e.kind === 'ordinate' ? [0, 0, +a, 0, 0, 0] : [0, 0, +a, +g, +!!c, 0], z = on.map((k, i) => (l?.zs?.[i] ?? 0) + k * dz);
+    if (all && e.kind === 'angular') z[1] = z[2]; if (all && e.kind === 'angular' && !at) z[0] = z[2]; if (all && ray) z[1] = z[0]; if (all && e.kind === 'ordinate') z[1] = z[2]; // AutoCAD đặt lại chữ lên cao độ của điểm đo
+    return withLift(out, { ...l, zs: z });
+  }
+  return alike(p, e) ? out : transform(out, { ...translate(pt(0, 0)), dz });
+}
+/** Loại hình ghi được cao độ. */
+export const hasZ = (e: Shape) => ['line', 'circle', 'arc', 'point', 'text', 'poly', 'hatch', 'ellipse', 'spline', 'dim'].includes(e.type) || (e.type === 'insert' && !e.def.tab && !e.def.tol);
+/** Hình nghiêng chỉ dời được nguyên cả hình; khung chỉ trúng một phần thì để yên. */
+export const part3 = (e: Shape, b: Frame, d: Pt) => !!e.lift?.s && !alike(pulled(e, b, d), e) && !alike(pulled(e, b, d), transform(e, translate(d)));
 export function stretchIn<T extends Shape>(e: T, b: Frame, d: Pt): T {
+  if (e.lift?.s) return alike(pulled(e, b, d), e) || part3(e, b, d) ? e : transform(e, translate(d)) as T; return pulled(e, b, d);
+}
+function pulled<T extends Shape>(e: T, b: Frame, d: Pt): T {
   if (!b.tw) return stretch(e, b, d) as T; const m = rotation(pt(0, 0), b.tw), r = rotation(pt(0, 0), -b.tw);
   return transform(stretch(transform(e, m) as T, b, applyV(m, d)) as T, r) as T;
 }
 export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
-  const has = (p: Pt) => (Array.isArray(b) ? b.some(x => inBox(x, p)) : inBox(b, p)), mv = <T extends Pt>(p: T): T => (has(p) ? { ...p, ...add(p, d) } : p);
+  const has = (p: Pt) => (Array.isArray(b) ? b.some(x => inBox(x, p)) : inBox(b, p) && (!(b as Frame).ring || inRing((b as Frame).ring!, p))), mv = <T extends Pt>(p: T): T => (has(p) ? { ...p, ...add(p, d) } : p);
   switch (e.type) {
     case 'line': return { ...e, a: mv(e.a), b: mv(e.b) };
     case 'poly': return { ...e, v: bend(e.v, e.v.map(mv), e.closed) };
     case 'wipe': return { ...e, v: e.v.map(mv) };
     case 'image': return imgFrame(e).every(p => has(p)) ? transform(e, translate(d)) : e;
-    case 'dim': if (e.x && has(e.p1) && has(e.p2)) { const { x, ...g } = e; return { ...stretch(g as DimS, b, d) as DimS, x: mapX(x, p => add(p, d), 1) }; } if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2) }; { const l = angLines(e), n = l?.map(mv) as DimS['ln']; if (l && n && l.some((p, i) => p !== n[i])) { const q = mv(e.p3), c = intersect({ k: 's', a: n[0], b: n[1] }, { k: 's', a: n[2], b: n[3] }, true, true)[0], r = c && rays(c, [n[0], n[1]], [n[2], n[3]], q); if (r) return { ...e, p1: r[0], p2: r[1], p3: q, p4: c, ln: n }; } } return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : (has(e.p1) && has(e.p2)) || has(footOf(e)) ? add(e.p3, d) : mv(e.p3) };
+    case 'dim': if (e.x && has(e.p1) && has(e.p2)) { const { x, ...g } = e; return { ...stretch(g as DimS, b, d) as DimS, x: mapX(x, p => add(p, d), 1) }; } if (e.tp) { const all = has(e.p1) && has(e.p2), tp = all || (e.kind === 'angular' && has(e.p3)) || has(e.tp) ? add(e.tp, d) : e.tp; return { ...stretch({ ...e, tp: undefined }, b, d) as DimS, tp }; } if (e.kind === 'ordinate') return { ...e, p1: mv(e.p1), p2: mv(e.p2), p3: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }) }; { const l = angLines(e), n = l?.map(mv) as DimS['ln']; if (l && n && l.some((p, i) => p !== n[i])) { const q = mv(e.p3), c = intersect({ k: 's', a: n[0], b: n[1] }, { k: 's', a: n[2], b: n[3] }, true, true)[0], r = c && rays(c, [n[0], n[1]], [n[2], n[3]], q); if (r) return { ...e, p1: r[0], p2: r[1], p3: q, p4: c, ln: n }; } } return { ...e, p1: mv(e.p1), p2: mv(e.p2), ...(e.p4 && { p4: mv(e.p4) }), p3: e.kind === 'angular' || e.kind === 'radius' || e.kind === 'diameter' ? mv(e.p3) : (has(e.p1) && has(e.p2)) || has(footOf(e)) ? add(e.p3, d) : mv(e.p3) };
     case 'arc': { const a = polar(e.c, e.r, e.a0), z = polar(e.c, e.r, e.a1), i = has(a), k = has(z); return i && k ? transform(e, translate(d)) : i || k ? reArc(e, mv(a), mv(z)) : e; }
     case 'ellipse': {
       if (isClosed(e)) return has(e.c) ? { ...e, c: add(e.c, d) } : e; const a = ellAt(e, e.a0), z = ellAt(e, e.a1), i = has(a), k = has(z); if (i === k) return i ? transform(e, translate(d)) : e;
@@ -472,7 +518,7 @@ export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
     case 'leader': return stretchLead(e, p => has(p), d);
     case 'hatch': return { ...e, loops: e.loops.map(v => bend(v, v.map(mv), true)) };
     case 'xline': return { ...e, p: mv(e.p) };
-    case 'spline': return (e.fit ? fitSpline(e.fit.map(mv), e.closed) : mkSpline(e.deg, e.knots, e.c.map(mv), e.w)) ?? e;
+    case 'spline': if (e.lift?.zs) return { ...e, c: e.c.map(mv), fit: undefined }; return (e.fit ? fitSpline(e.fit.map(mv), e.closed) : mkSpline(e.deg, e.knots, e.c.map(mv), e.w)) ?? e;
     case 'insert': return has(e.p) ? transform(e, translate(d)) : e;
     default: return has(e.c) ? { ...e, c: add(e.c, d) } : e;
   }

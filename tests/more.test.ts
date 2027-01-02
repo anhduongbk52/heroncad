@@ -72,8 +72,8 @@ describe('hiệu chỉnh', () => {
   });
   it('gióng thẳng có co giãn; xoay và tỷ lệ theo tham chiếu', () => {
     const r = run(); r.go('L', '0,0', '10,0', ''); r.sel.add(1); r.go('AL', '0,0', '100,100', '10,0', '100,120', '', 'Y'); let l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(100); expect(l.b.y).toBeCloseTo(120);
-    r.go('RO', '100,100', 'R', '90', '0'); l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(120); expect(l.b.y).toBeCloseTo(100);
-    r.go('SC', '100,100', 'R', '20', '50'); expect(curveLen(r.of<LineS>('line')[0] as Shape)).toBeCloseTo(50); r.go('SC', '100,100', 'C', '2'); expect(r.of('line')).toHaveLength(2); expect(r.errs).toEqual([]);
+    r.go('RO', 'P', '', '100,100', 'R', '90', '0'); l = r.of<LineS>('line')[0]; expect(l.b.x).toBeCloseTo(120); expect(l.b.y).toBeCloseTo(100);
+    r.go('SC', 'P', '', '100,100', 'R', '20', '50'); expect(curveLen(r.of<LineS>('line')[0] as Shape)).toBeCloseTo(50); r.go('SC', 'P', '', '100,100', 'C', '2'); expect(r.of('line')).toHaveLength(2); expect(r.errs).toEqual([]);
   });
   it('chép thuộc tính, sửa đa tuyến, xóa trùng', () => {
     const r = run(); r.doc.addLayer(mkLayer('A', 1)); r.go('L', '0,0', '10,0', '', 'L', '10,0', '10,10', '', 'L', '10,0', '0,0', ''); r.doc.setProps([1], { layer: 'A', color: 3 });

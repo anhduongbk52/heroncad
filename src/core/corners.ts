@@ -1,7 +1,8 @@
 /** Bo góc giữa đoạn thẳng, cung, hình tròn và đầu đa tuyến hở; làm trơn đa tuyến bằng cung; nối qua khoảng hở. */
-import { ArcP, Prim, Pt, Seg, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, mid, mul, norm, perp, polar, primAt, primNearest, primParam, primTangent, pt, same, sub, sweep, unit } from './geom';
+import { ArcP, Prim, Pt, Seg, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, lerp, mid, mul, norm, perp, polar, primAt, primNearest, primParam, primTangent, pt, same, sub, sweep, unit } from './geom';
 import { ArcS, LineS, PolyS, Shape, Vtx, line, nearest, prims } from './entities';
-import { wid } from './width';
+import { wid, widAt } from './width';
+import { type Lift, along as held, levelOf, plane2, withLift, xf3 } from './lift';
 import { Corner, OpError, arcFromBulge, cornerLines, reversed, toVerts } from './ops';
 import { tr } from './lang';
 
@@ -86,7 +87,21 @@ const shapeOf = (e: Shape, p: SA): Shape => {
   const s = norm(p.a0), t = norm(p.a0 + p.sw); return { ...(e as ArcS), a0: p.sw > 0 ? s : t, a1: p.sw > 0 ? t : s };
 };
 /** Bo hoặc vát hai đối tượng khác nhau. Có đa tuyến thì poly là hình đã nối liền, thay cho cả hai. */
-export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): { a: Shape; b: Shape; join: Shape | null; poly?: PolyS } {
+export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): Pair {
+  if (!a.lift && !b.lift) return flatPair(a, qa, b, qb, c);
+  const za = levelOf(a), zb = levelOf(b), poly = a.type === 'poly' || b.type === 'poly';
+  if (za === null || zb === null || Math.abs(za - zb) > 1e-6) {
+    // Hai đường dốc cắt nhau: làm trong mặt phẳng chung của chúng, như AutoCAD
+    const f = a.type === 'line' && b.type === 'line' ? plane2(a, b) : null; if (!f || a.type !== 'line' || b.type !== 'line') throw new OpError(tr('Hai đối tượng không cùng nằm trên một cao độ Z.'));
+    const A = xf3(a, f.to), B = xf3(b, f.to), on = (e: LineS, E: LineS, q: Pt) => { const d = sub(e.b, e.a), k = dot(d, d); return lerp(E.a, E.b, k < 1e-18 ? 0.5 : dot(sub(q, e.a), d) / k); }, h = A.lift?.z ?? 0;
+    const r = flatPair(A, on(a, A, qa), B, on(b, B, qb), c), up = <T extends Shape>(x: T, l?: Lift): T => xf3(withLift(x, { ...l, z: h, ...(x.type === 'line' && { z1: h }) }), f.back);
+    return { a: up(r.a, A.lift), b: up(r.b, B.lift), join: r.join && up(r.join) };
+  }
+  const r = flatPair(a, qa, b, qb, c); if (poly) return r; const na = held(a, r.a), nb = held(b, r.b), j = r.join, ta = a.lift?.t;
+  return { a: na, b: nb, join: j && withLift(j, { z: za, ...(j.type === 'line' && { z1: za }), ...(ta === b.lift?.t && { t: ta }) }) };
+}
+type Pair = { a: Shape; b: Shape; join: Shape | null; poly?: PolyS };
+function flatPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): Pair {
   const A = primOf(a, qa), B = primOf(b, qb), fillet = 'r' in c, r = fillet ? c.r : 0;
   let p = A.p, q = B.p, join: Shape | null, bulge = 0;
   // Đường song song: AutoCAD không nối với đa tuyến; ở đây vẫn nối được với cạnh ngoài cùng, tại đầu hở
@@ -99,13 +114,14 @@ export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): { a: 
   } else {
     if (!fillet && ('a' in c || c.d1 || c.d2)) throw new OpError(tr('Chỉ vát được góc giữa hai cạnh thẳng.'));
     if ((A.v && !B.v && q.k === 'a') || (B.v && !A.v && p.k === 'a')) throw new OpError(tr('Không bo được đa tuyến với cung hay hình tròn rời.')); // như AutoCAD
-    const far = (f: Fit) => dist(f.a.t, qa) + dist(f.b.t, qb), near = r < 1e-9;
-    // Như AutoCAD: tâm cung bo nằm cùng phía với chỗ bấm của nét kia, không lấy vòng ôm trọn hình tròn. Còn hai vòng thì đường thẳng chọn theo chỗ bấm của nó, hai cung chọn theo tổng khoảng cách
+    const near = r < 1e-9;
+    // Như AutoCAD: tâm cung bo nằm cùng phía với chỗ bấm của nét kia, không lấy vòng ôm trọn hình tròn. Còn nhiều chỗ thì lấy tâm (r = 0: giao điểm) gần trung điểm hai chỗ bấm nhất
     const side = (k: SA, x: Pt) => (k.k === 's' ? cross(sub(k.b, k.a), sub(x, k.a)) > 0 : dist(x, k.c) < k.r);
     const fair = (k: SA, e: End, c: Pt, w: Pt) => side(k, c) === side(k, w) && (k.k === 's' || dot(sub(e.t, k.c), sub(c, k.c)) > 0);
-    const gap = (f: Fit) => ((p.k === 'a') === (q.k === 'a') ? far(f) : p.k === 's' ? dist(f.a.t, qa) : dist(f.b.t, qb));
+    const m = mid(qa, qb), gap = (f: Fit) => (A.v || B.v ? dist(f.c, m) : (p.k === 'a') === (q.k === 'a') ? dist(f.a.t, qa) + dist(f.b.t, qb) : p.k === 's' ? dist(f.a.t, qa) : dist(f.b.t, qb));
     const f = fits(p, q, r, qa, qb).filter(f => (near ? keeps(p, f.a, qa) && keeps(q, f.b, qb) : fair(p, f.a, f.c, qb) && fair(q, f.b, f.c, qa))).sort((x, y) => gap(x) - gap(y))[0]; if (!f) throw r ? small() : new OpError(tr('Hai đường không gặp nhau.'));
     if ((A.v || B.v) && ((p.k === 's' && !keeps(p, f.a)) || (q.k === 's' && !keeps(q, f.b)))) throw small(); // phần giữ lại không còn gì của cạnh: AutoCAD cũng từ chối
+    const turn = (k: SA, e: End) => (k.k === 'a' ? Math.abs((trimTo(k, e) as ArcP).sw) - span(k) : 0); if (!near && (A.v || B.v) && Math.max(turn(p, f.a), turn(q, f.b)) > Math.PI) throw small(); // phải kéo dài cung hơn nửa vòng
     A.head = f.a.fwd; B.head = f.b.fwd; p = trimTo(p, f.a); q = trimTo(q, f.b); bulge = Math.tan(f.sw / 4); join = f.sw ? arcFromBulge(f.a.t, f.b.t, bulge) : null;
   }
   if (!A.v && !B.v) return { a: shapeOf(a, p), b: shapeOf(b, q), join };
@@ -116,8 +132,8 @@ export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): { a: 
   let va = chain(A, p), vb = chain(B, q); const e1 = join ? ends(join) : null, hit = (w: Pt) => (e1 ? e1.some(z => same(z, w)) : same(w, primAt(q, 0)) || same(w, primAt(q, 1)));
   if (!hit(va[va.length - 1])) va = reversed(va); const z = va[va.length - 1], to: Pt = e1 ? (same(e1[0], z) ? e1[1] : e1[0]) : z; if (dist(vb[0], to) > dist(vb[vb.length - 1], to)) vb = reversed(vb);
   if (join?.type === 'arc') { const g = prims(join)[0] as ArcP; bulge = Math.tan(g.sw / 4) * (same(primAt(g, 0), z) ? 1 : -1); }
-  const src = (a.type === 'poly' ? a : b) as PolyS, w = src.v[0].w0, even = w !== undefined && src.v.slice(0, -1).every(x => x.w0 === w && x.w1 === w), v = join ? [...va.slice(0, -1), { x: z.x, y: z.y, b: bulge, ...wid(va[va.length - 2]?.w1, vb[0].w0 ?? 0) }, ...vb] : [...va.slice(0, -1), ...vb];
-  return { a, b, join, poly: { type: 'poly', closed: false, v: even ? v.map((x, i) => ({ ...x, ...(i < v.length - 1 && wid(w)) })) : v } };
+  // Mỗi phần giữ bề rộng của nó (đoạn rời là 0), cung bo chuyển từ bên này sang bên kia, như AutoCAD
+  return { a, b, join, poly: { type: 'poly', closed: false, v: join ? [...va.slice(0, -1), { x: z.x, y: z.y, b: bulge, ...wid(va[va.length - 2]?.w1, vb[0].w0 ?? 0) }, ...vb] : [...va.slice(0, -1), ...vb] } };
 }
 const ends = (e: Shape) => { const p = prims(e)[0]; return [primAt(p, 0), primAt(p, 1)]; };
 
@@ -162,18 +178,24 @@ function joint(a: Pt, t0: Pt, b: Pt, t1: Pt): Pt {
   const e = add(t0, t1), q = 2 * (1 - dot(t0, t1)), h = dot(c, e), d = q < 1e-9 ? (h > 1e-9 ? dot(c, c) / (2 * h) : l / 2) : (-h + Math.sqrt(h * h + q * dot(c, c))) / q; return mid(add(a, mul(t0, d)), sub(b, mul(t1, d)));
 }
 
-/** PEDIT Fit: mỗi cạnh thành hai cung nối trơn, hướng ở đỉnh lấy theo đường tròn qua ba đỉnh liền nhau. */
+/** PEDIT Fit: mỗi cạnh thành hai cung nối trơn, hướng ở đỉnh tính từ bốn cạnh quanh nó. */
 export function fitArcs(e: PolyS): PolyS | null {
   const src = e.v.filter((x, i) => !i || !same(x, e.v[i - 1])); if (e.closed && src.length > 1 && same(src[0], src[src.length - 1])) src.pop();
   const n = src.length; if (n < 3) return null;
-  const T: Pt[] = src.map((x, i) => { if (!e.closed && (!i || i === n - 1)) return pt(0, 0); const a = sub(x, src[(i + n - 1) % n]), b = sub(src[(i + 1) % n], x), t = add(mul(a, 1 / dot(a, a)), mul(b, 1 / dot(b, b))); return Math.hypot(t.x, t.y) > 1e-12 ? unit(t) : unit(perp(a)); });
-  const flip = (t: Pt, c: Pt) => { const u = unit(c); return sub(mul(u, 2 * dot(t, u)), t); }; // hướng đầu kia khi cả cạnh là một cung
-  if (!e.closed) { T[0] = flip(T[1], sub(src[1], src[0])); T[n - 1] = flip(T[n - 2], sub(src[n - 1], src[n - 2])); }
+  // Theo số đo AutoCAD: hướng ở đỉnh là tổng hai cạnh kề, mỗi cạnh nhân chiều dài cạnh kia và sin góc gãy ở đỉnh bên kia (đầu hở: 1)
+  const at = (i: number) => src[(i + n) % n], open = (i: number) => !e.closed && (i <= 0 || i >= n - 1), way = (i: number) => unit(sub(at(i + 1), at(i)));
+  const bend = (i: number) => (open(i) ? 1 : Math.abs(cross(way(i - 1), way(i)))), sum = (i: number, k: number, l: number) => add(mul(way(i - 1), k * dist(at(i), at(i + 1))), mul(way(i), l * dist(at(i - 1), at(i))));
+  const aim = (i: number, k = 1, l = 1): Pt => { const t = sum(i, k, l); return Math.hypot(t.x, t.y) > 1e-9 ? unit(t) : k === 1 && l === 1 ? unit(perp(way(i - 1))) : pt(0, 0); }; // (0, 0): hai đỉnh bên đều thẳng hàng, không có hướng
+  const T: Pt[] = src.map((_, i) => (open(i) ? pt(0, 0) : aim(i, bend(i + 1), bend(i - 1))));
+  const flip = (t: Pt, c: Pt) => { const u = unit(c); return sub(mul(u, 2 * dot(t, u)), t); }; // hướng đầu kia khi cả cạnh là một cung của đường tròn qua ba đỉnh
+  if (!e.closed) { T[0] = flip(aim(1), sub(src[1], src[0])); T[n - 1] = flip(aim(n - 2), sub(src[n - 1], src[n - 2])); }
   const turn = (t: Pt, c: Pt) => Math.tan(Math.atan2(cross(t, c), dot(t, c)) / 2), v: Vtx[] = [];
   for (let i = 0; i < (e.closed ? n : n - 1); i++) {
-    const a = src[i], j = (i + 1) % n, b = src[j], t0 = T[i], t1 = T[j], m = joint(a, t0, b, t1);
-    const w0 = a.w0, w1 = a.w1, wm = w0 === undefined && w1 === undefined ? undefined : ((w0 ?? 0) + (w1 ?? 0)) / 2;
-    v.push({ x: a.x, y: a.y, b: turn(t0, sub(m, a)), ...wid(w0, wm) }, { ...m, b: turn(sub(b, m), t1), ...wid(wm, w1) });
+    const a = src[i], j = (i + 1) % n, b = src[j], t0 = T[i], t1 = T[j], c = unit(sub(b, a)), none = (t: Pt) => !t.x && !t.y;
+    if (none(t0) || none(t1) || Math.max(Math.abs(cross(t0, c)), Math.abs(cross(t1, c))) < 1e-7) { v.push({ x: a.x, y: a.y, b: 0, ...widAt(a) }); continue; } // vẫn là cạnh thẳng
+    const m = joint(a, t0, b, t1);
+    const b0 = turn(t0, sub(m, a)), b1 = turn(sub(b, m), t1), len = (p: Pt, q: Pt, k: number) => dist(p, q) * (Math.abs(k) < 1e-9 ? 1 : (Math.atan(k) * (1 + k * k)) / k), l = len(a, m, b0), f = l / (l + len(m, b, b1)); // bề rộng đổi đều theo chiều dài cung
+    v.push({ x: a.x, y: a.y, b: b0, ...widAt(a, 0, f) }, { ...m, b: b1, ...widAt(a, f, 1) });
   }
   if (!e.closed) { const z = src[n - 1]; v.push({ x: z.x, y: z.y, b: 0 }); }
   return { ...e, v };

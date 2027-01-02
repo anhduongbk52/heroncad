@@ -29,7 +29,7 @@ describe('vẽ', () => {
     const v = (...s: string[]) => { const h = run('PL', ...s, ''); expect(h.errs).toEqual([]); return h.of<PolyS>('poly')[0]; };
     at(v('0,0', '3,4', 'L', '5').v[2], 6, 8); const l = 5 * Math.PI;
     let e = v('0,0', '10,0', 'A', 'A', '90', '20,10'); expect(curveLen(e)).toBeCloseTo(10 + l); at(prims(e)[1].k === 'a' ? (prims(e)[1] as unknown as { c: Pt }).c : pt(0, 0), 10, 10);
-    e = v('0,0', '10,0', 'A', 'R', '10', '20,10'); expect(curveLen(e)).toBeCloseTo(10 + l); expect(e.v[1].b).toBeGreaterThan(0); e = v('0,0', '10,0', 'A', 'R', '10', '20,-10'); expect(e.v[1].b).toBeLessThan(0);
+    e = v('0,0', '10,0', 'A', 'R', '10', '20,10'); expect(curveLen(e)).toBeCloseTo(10 + l); expect(e.v[1].b).toBeGreaterThan(0); e = v('0,0', '10,0', 'A', 'R', '10', '20,-10'); expect(e.v[1].b).toBeGreaterThan(0); /* AutoCAD luôn quay ngược chiều kim đồng hồ */
     e = v('0,0', 'A', 'S', '5,5', '10,0'); expect(e.v[0].b).toBeCloseTo(-1); e = v('0,0', 'A', 'S', '5,-5', '10,0'); expect(e.v[0].b).toBeCloseTo(1);
     e = v('10,0', 'A', 'CE', '0,0', '0,99'); at(e.v[1], 0, 10); expect(curveLen(e)).toBeCloseTo(l); e = v('0,0', 'A', 'D', '0,5', '10,0', 'L', '20,0'); expect(e.v.map(q => +q.b.toFixed(6))).toEqual([-1, 0, 0]);
   });
@@ -53,7 +53,7 @@ describe('vẽ', () => {
 describe('hiệu chỉnh', () => {
   const xs = (h: ReturnType<typeof run>) => h.of<LineS>('line').map(l => +l.a.x.toFixed(4));
   it('MOVE, COPY, STRETCH: độ dời, lùi, một lần', () => {
-    const h = run('L', '0,0', '0,5', '', 'M', 'sel:1', 'D', '10,0'); expect(xs(h)).toEqual([10]); h.go('M', '5,0', ''); expect(xs(h)).toEqual([15]);
+    const h = run('L', '0,0', '0,5', '', 'M', 'sel:1', 'D', '10,0'); expect(xs(h)).toEqual([10]); expect(h.sel.size).toBe(0); h.go('M', 'P', '', '5,0', ''); expect(xs(h)).toEqual([15]);
     h.sel.clear(); h.go('CO', 'sel:1', '0,0', '10,0', '20,0', 'U', '30,0', ''); expect(xs(h)).toEqual([15, 25, 45]); h.undo(); expect(xs(h)).toEqual([15]); h.redo(); expect(xs(h)).toEqual([15, 25, 45]); h.undo();
     h.sel.clear(); h.go('CO', 'P', '', 'O', '0,0', '1,0'); expect(h.active).toBeNull(); expect(xs(h)).toEqual([15, 16]); h.sel.clear(); h.go('E', 'L', ''); expect(xs(h)).toEqual([15]);
     h.sel.clear(); h.go('S', 'C', '14,-1', '16,2', '', 'D', '3,0'); expect(xs(h)).toEqual([18]); expect(h.of<LineS>('line')[0].b.x).toBe(15); expect(h.errs).toEqual([]);
