@@ -181,7 +181,7 @@ export function breakAt(e: Shape, a: Pt, b: Pt): Shape[] {
   if (!ha || !hb) throw new OpError(tr('Không ngắt được loại đối tượng này.'));
   if (isClosed(e)) {
     if (Math.abs(ha.u - hb.u) < 1e-8) throw new OpError(tr('Hình kín cần hai điểm ngắt khác nhau.'));
-    if (e.type === 'poly') return [subCurve(e, Math.max(ha.u, hb.u), Math.min(ha.u, hb.u))]; // không bao giờ bỏ đoạn chứa đỉnh đầu, bấm theo thứ tự nào cũng vậy
+    if (e.type !== 'circle') return [subCurve(e, Math.max(ha.u, hb.u), Math.min(ha.u, hb.u))]; // đa tuyến, elip, spline: không bao giờ bỏ đoạn chứa điểm đầu, bấm theo thứ tự nào cũng vậy
     return [subCurve(e, hb.u, ha.u)];
   }
   const n = prims(e).length, lo = Math.min(ha.u, hb.u), hi = Math.max(ha.u, hb.u), out: Shape[] = [];
@@ -323,11 +323,11 @@ export function offset(e: Shape, d: number, loose = false): Shape {
 export type Corner = { r: number } | { d1: number; d2: number } | { d1: number; a: number };
 /** Khoảng vát trên cạnh thứ hai khi góc giữa hai cạnh là th. */
 const second = (c: Exclude<Corner, { r: number }>, th: number) => { if ('d2' in c) return c.d2; if (c.a + th >= Math.PI - 1e-9) throw new OpError(tr('Góc vát quá lớn so với góc giữa hai cạnh.')); return (c.d1 * Math.sin(c.a)) / Math.sin(c.a + th); };
-/** Bo/vát góc tại x, giữ phía f1 và f2. Trả về hai điểm tiếp giáp và độ phình của đoạn nối. */
-function corner(x: Pt, f1: Pt, f2: Pt, c: Corner): { t1: Pt; t2: Pt; b: number } {
+/** Bo/vát góc tại x, giữ phía f1 và f2. loose: cung bo được phép chạm ra ngoài đầu cạnh, như AutoCAD làm khi có đa tuyến. Trả về hai điểm tiếp giáp và độ phình của đoạn nối. */
+function corner(x: Pt, f1: Pt, f2: Pt, c: Corner, loose = false): { t1: Pt; t2: Pt; b: number } {
   const u1 = unit(sub(f1, x)), u2 = unit(sub(f2, x)), th = Math.acos(Math.max(-1, Math.min(1, dot(u1, u2))));
   const l = 'r' in c ? c.r / Math.tan(th / 2) : 0, l1 = 'r' in c ? l : c.d1, l2 = 'r' in c ? l : second(c, th);
-  if (l1 > dist(f1, x) + 1e-9 || l2 > dist(f2, x) + 1e-9) throw new OpError('r' in c ? tr('Bán kính quá lớn.') : tr('Khoảng vát quá lớn.'));
+  if (!(loose && 'r' in c) && (l1 > dist(f1, x) + 1e-9 || l2 > dist(f2, x) + 1e-9)) throw new OpError('r' in c ? tr('Bán kính quá lớn.') : tr('Khoảng vát quá lớn.'));
   const g = cross(u1, u2) < 0 ? 1 : -1;
   return { t1: add(x, mul(u1, l1)), t2: add(x, mul(u2, l2)), b: 'r' in c && c.r > 0 ? g * Math.tan((Math.PI - th) / 4) : 0 };
 }
@@ -339,16 +339,16 @@ export function arcFromBulge(a: Pt, b: Pt, bulge: number): ArcS | LineS {
   return { type: 'arc', c: p.c, r: p.r, a0: p.sw > 0 ? s : t, a1: p.sw > 0 ? t : s };
 }
 
-export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner): { l1: LineS; l2: LineS; join: Shape | null } {
+export function cornerLines(l1: LineS, q1: Pt, l2: LineS, q2: Pt, c: Corner, loose = false): { l1: LineS; l2: LineS; join: Shape | null; head1: boolean; head2: boolean } {
   const x = intersect(prims(l1)[0], prims(l2)[0], true, true)[0];
   if (!x) throw new OpError(tr('Hai đoạn thẳng song song.'));
   const far = (l: LineS, q: Pt) => {
     const p = nearest(l, q)!.p, d = same(p, x) ? sub(mid(l.a, l.b), x) : sub(p, x);
     return dot(sub(l.a, x), d) > dot(sub(l.b, x), d) ? l.a : l.b;
   };
-  const f1 = far(l1, q1), f2 = far(l2, q2), { t1, t2, b } = corner(x, f1, f2, c);
+  const f1 = far(l1, q1), f2 = far(l2, q2), { t1, t2, b } = corner(x, f1, f2, c, loose);
   const put = (l: LineS, f: Pt, t: Pt): LineS => (f === l.a ? { ...l, b: t } : { ...l, a: t });
-  return { l1: put(l1, f1, t1), l2: put(l2, f2, t2), join: same(t1, t2) ? null : arcFromBulge(t1, t2, b) };
+  return { l1: put(l1, f1, t1), l2: put(l2, f2, t2), join: same(t1, t2) ? null : arcFromBulge(t1, t2, b), head1: f1 === l1.a, head2: f2 === l2.a };
 }
 
 /** Hai cạnh nối trơn nhau sẵn, không có góc để xử lý. */
@@ -371,9 +371,10 @@ export function cornerPoly(e: PolyS, i: number, c: Corner, flip = false): PolyS 
   return { ...e, v: [...e.v.slice(0, i), { ...t1, b, ...wid(e.v[h].w1, e.v[i].w0) }, { ...t2, b: 0, ...widAt(e.v[i]) }, ...e.v.slice(i + 1)] };
 }
 export function cornerPolyAll(e: PolyS, c: Corner): { e: PolyS; done: number } {
-  let done = 0;
-  for (let i = e.v.length - 1; i >= 0; i--) {
-    try { const r = cornerPoly(e, i, c); if (r !== e) { e = r; done++; } } catch (x) { if (!(x instanceof OpError)) throw x; }
+  let done = 0, i = 1; // như AutoCAD: đỉnh 1, 2... rồi mới tới đỉnh đầu; cạnh ngắn không đủ chỗ cho hai góc thì góc làm trước được phần
+  for (let k = e.v.length; k > 0; k--) {
+    try { const r = cornerPoly(e, k > 1 ? i : 0, c); if (r !== e) { i += r.v.length - e.v.length; e = r; done++; } } catch (x) { if (!(x instanceof OpError)) throw x; }
+    i++;
   }
   return { e, done };
 }

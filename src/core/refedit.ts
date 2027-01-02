@@ -43,7 +43,7 @@ export function chainAt(top: Ins, q?: Pt): Ins[] {
 
 /** Phần hình học riêng của từng đối tượng: bản sao đã đổi thuộc tính vẫn giữ nguyên nó, nên nhận ra được bản gốc. */
 const core = (e: Entity): object => { const x = e as unknown as Record<string, object | undefined>; return x.v ?? x.loops ?? x.a ?? x.c ?? x.o ?? x.p ?? x.p1 ?? e; };
-const LOOK = ['layer', 'color', 'ltype', 'lw', 'lts', 'tra', 'inv'], WORDS = ['s', 'fld', 'rich', 'prompt', 'tag', 'hid'];
+const LOOK = ['layer', 'color', 'ltype', 'lw', 'lts', 'tra', 'xd', 'inv'], WORDS = ['s', 'fld', 'rich', 'prompt', 'tag', 'hid'];
 const bare = (e: Entity): Entity => { if (!('sp' in e)) return e; const { sp: _, ...r } = e; return r as Entity; };
 
 export class RefEdit {

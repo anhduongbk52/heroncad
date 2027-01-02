@@ -82,7 +82,7 @@ export const applied = (e: Entity, m: O.Mat): Shape => {
   return r;
 };
 export const others = (h: Runner, e: Entity) => { return h.doc.near(bbox(e), 1e-6).filter(o => o.id !== e.id); };
-export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv });
+export const strip = (e: Entity) => ({ layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, xd: e.xd, inv: e.inv });
 /** Thay e bằng nhiều mảnh, mảnh đầu giữ nguyên id. */
 export function swap(h: Runner, e: Entity, parts: Shape[]) {
   if (!parts.length) return h.doc.remove(e.id);

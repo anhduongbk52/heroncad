@@ -32,7 +32,7 @@ export function restyle(e: HatchS, pattern: string, scale: number, angle: number
   const k = scale / e.scale, t = angle - e.angle;
   return { ...e, pattern, scale, angle, lines: e.lines.map(l => ({ a: l.a + t, p: spin(mul(l.p, k), t), d: spin(mul(l.d, k), t), dash: l.dash.map(v => v * k) })) };
 }
-const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'inv', 'sp', 'under']);
+const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'xd', 'inv', 'sp', 'under']);
 /** Hai đối tượng có cùng hình, bỏ qua layer, màu, nét. */
 export const sameForm = (a: Entity, b: Entity) => { if (a === b) return true; const k = (e: Entity) => JSON.stringify(Object.entries(e).filter(([n, v]) => !LOOK.has(n) && v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1))); return a.type === b.type && a.type !== 'insert' && k(a) === k(b); };
 /** Đường bao của từng vòng; null khi không có liên kết, vùng gạch đã sửa riêng hoặc thiếu đường bao. */

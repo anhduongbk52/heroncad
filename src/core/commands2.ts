@@ -4,7 +4,7 @@ import { refPath } from './refs';
 import { tr } from './lang';
 import { ArcP, Prim, Pt, TAU, add, ang, bulgePrim, cross, dist, dot, intersect, len, lerp, mid, mul, norm, perp, polar, primAt, primLen, primTangent, pt, same, sub, unit } from './geom';
 import { cvSpline, fitSpline } from './spline';
-import { xline, ArcS, CircleS, DimS, Entity, InsertS, LineS, PolyS, Shape, TextS, TYPE_NAMES, Vtx, arcShape, area, bbox, curveLen, dimArc, dimValue, isClosed, line, nearest, poly, prims, rays, styled } from './entities';
+import { xline, ArcS, CircleS, DimS, EllipseS, Entity, InsertS, LineS, PolyS, Shape, TextS, TYPE_NAMES, Vtx, arcShape, area, bbox, curveLen, dimArc, dimValue, isClosed, line, nearest, poly, prims, rays, styled } from './entities';
 import { evenWidth, isWide, setWidth, wid, widAt } from './width';
 import * as O from './ops';
 import { fitArcs, lengthenPoly } from './corners';
@@ -379,7 +379,7 @@ const split = (equal: boolean) => function* (h: Runner): Cmd {
     h.mem.divide = n;
     for (let i = closed ? 0 : 1; i < n; i++) at.push((L * i) / n);
   } else {
-    const d = yield* size(tr('Khoảng cách'), h.mem.measure, v => v > 0), back = !closed && dist(atLength(a.e, L).p, a.p) < dist(atLength(a.e, 0).p, a.p);
+    const d = yield* size(tr('Khoảng cách'), h.mem.measure, v => v > 0), u = nearest(a.e, a.p)?.u ?? 0, back = a.e.type !== 'circle' && u > 0 && curveLen(O.subCurve(a.e, 0, u)) > L / 2; // như AutoCAD: bấm quá nửa chiều dài thì đo từ cuối, kể cả hình kín
     if (L / d > 10000) throw new O.OpError(tr('Khoảng cách quá nhỏ (hơn 10.000 điểm).'));
     h.mem.measure = d;
     for (let s = d; s < L - 1e-9; s += d) at.push(back ? L - s : s);
@@ -389,10 +389,19 @@ const split = (equal: boolean) => function* (h: Runner): Cmd {
 };
 
 // ---------- Hiệu chỉnh ----------
+/** Độ phình của cung từ a theo hướng t tới b; null nếu gần quay ngược lại. */
+export const tangentBulge = (a: Pt, t: Pt, b: Pt) => { let w = norm(ang(sub(b, a)) - ang(t)); if (w > Math.PI) w -= TAU; return Math.abs(w) > 3.1 ? null : Math.tan(w / 2); };
 /** Đổi chiều dài về phía đầu gần q. */
 export function lengthen(e: Shape, q: Pt, f: (l: number) => number): Shape {
   if (e.type === 'poly') return lengthenPoly(e, q, f, (s, u) => O.subCurve(s, 0, u) as PolyS);
-  if (e.type !== 'line' && e.type !== 'arc') throw new O.OpError(tr('Chỉ đổi được chiều dài đoạn thẳng, cung tròn và đa tuyến hở.'));
+  if (e.type === 'ellipse' && !isClosed(e)) {
+    const back = dist(q, primAt(prims(e)[0], 0)) < dist(q, primAt(prims(e)[0], 1)), n = f(curveLen(e)), at = (w: number): EllipseS => (back ? { ...e, a0: norm(e.a1 - w) } : { ...e, a1: norm(e.a0 + w) });
+    if (!(n > 1e-9)) throw new O.OpError(tr('Chiều dài mới phải lớn hơn 0.'));
+    if (n >= curveLen({ ...e, a0: 0, a1: TAU })) throw new O.OpError(tr('Cung sẽ dài hơn cả đường elip.'));
+    let lo = 0, hi = TAU; for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (curveLen(at(m)) < n) lo = m; else hi = m; }
+    return at(hi);
+  }
+  if (e.type !== 'line' && e.type !== 'arc') throw new O.OpError(tr('Chỉ đổi được chiều dài đoạn thẳng, cung tròn, cung elip và đa tuyến hở.'));
   const l = curveLen(e), n = f(l);
   if (!(n > 1e-9)) throw new O.OpError(tr('Chiều dài mới phải lớn hơn 0.'));
   if (e.type === 'line') return dist(q, e.a) < dist(q, e.b) ? { ...e, a: polar(e.b, n, ang(sub(e.a, e.b))) } : { ...e, b: polar(e.a, n, ang(sub(e.b, e.a))) };
@@ -518,9 +527,12 @@ function* cPedit(h: Runner): Cmd {
       const out = poly(v, src.closed);
       frame = src; h.doc.replace(id, wide ? { ...out, v: out.v.map((q, i) => (i < N ? { ...q, ...at(i) } : q)) } : out); continue;
     }
-    if (k === 'C' || k === 'O') { const w = evenWidth(e), c = { ...e, closed: k === 'C' }; h.doc.replace(id, w ? setWidth(c, w) : c); }
+    if (k === 'C' && e.v.length > 2) { // như AutoCAD: cạnh khép nối tiếp cạnh cuối, cùng bề rộng và tiếp tuyến với nó nếu nó là cung
+      const n = e.v.length, p = e.v[n - 2], z = e.v[n - 1], a = e.v[0], b = p.b && !same(z, a, 1e-9) ? tangentBulge(z, primTangent(bulgePrim(p, z, p.b), 1), a) ?? 0 : 0;
+      h.doc.replace(id, { ...e, closed: true, v: [...e.v.slice(0, -1), { x: z.x, y: z.y, b, ...wid(p.w1) }] });
+    } else if (k === 'C' || k === 'O') { const w = evenWidth(e), c = { ...e, closed: k === 'C' }; h.doc.replace(id, w ? setWidth(c, w) : c); }
     else if (k === 'D') { const s: PolyS = frame ?? e; frame = null; h.doc.replace(id, { ...e, v: s.v.map(v => ({ ...v, b: 0 })) }); }
-    else if (k === 'R') { frame = null; const v = O.reversed(e.closed ? [...e.v, e.v[0]] : e.v); h.doc.replace(id, { ...e, v: e.closed ? v.slice(1) : v }); }
+    else if (k === 'R') { frame = null; const v = O.reversed(e.closed ? [...e.v, e.v[0]] : e.v); h.doc.replace(id, { ...e, v: e.closed ? [...v.slice(1, -1), v[0]] : v }); } // như AutoCAD: bắt đầu từ đỉnh cuối cũ; v[0] mang cạnh khép
     else {
       h.sel.clear();
       frame = null;

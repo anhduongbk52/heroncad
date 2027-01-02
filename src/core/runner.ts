@@ -29,7 +29,7 @@ export interface Draft { s: string; a: number; b: number; was: string; z: Easy }
 /** Ô gõ chữ có trường. empty: chữ gửi đi khi xóa trống. redo: mở lại ô với chữ đang gõ dở, sau khi bấm chọn trên bản vẽ. */
 export interface Typing extends Draft { empty?: string; redo: (d: Draft) => Cmd }
 export type Req =
-  | { kind: 'point'; msg: string; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean; /** Chữ hiện cạnh con trỏ, như địa chỉ ô bảng đang trỏ. */ tag?: (p: Pt) => string | undefined }
+  | { kind: 'point'; msg: string; /** Cách gõ khác của một lựa chọn, không hiện ra: CL là C của PLINE. */ also?: Record<string, string>; /** Giá trị mặc định khi hỏi độ dài hoặc góc. */ def?: string; base?: Pt; opts?: Opts; num?: boolean; turn?: boolean; preview?: (p: Pt) => (Shape | Ghost)[]; box?: Pt; rect?: Pt; /** Góc xoay của rect, radian. */ rot?: number; noSnap?: boolean; /** Chữ hiện cạnh con trỏ, như địa chỉ ô bảng đang trỏ. */ tag?: (p: Pt) => string | undefined }
   | { kind: 'select'; msg: string; opts?: Opts; /** Áp dụng ngay sau mỗi lần chọn, không chờ Enter. */ live?: boolean; /** Chọn trong bản vẽ khác với bản đang sửa: phần nền lúc sửa khối tại chỗ. */ from?: Doc }
   | { kind: 'pick'; msg: string; /** Nhận nét nằm trong khối, tô riêng nét đó. */ deep?: boolean; opts?: Opts; num?: boolean; preview?: (id: number, p: Pt, shift: boolean) => Shape[] }
   | { kind: 'value'; msg: string; opts?: Opts; def?: string; num?: boolean }
@@ -234,7 +234,7 @@ export class Runner {
 
   /** Xử lý một dòng nhập từ bàn phím. */
   submit(raw: string) {
-    const s = raw.trim(), up = s.toUpperCase().replace(/^_/, ''), r = this.req, op = r && 'opts' in r ? optOf(r.opts, s) : null;
+    const s = raw.trim(), up = s.toUpperCase().replace(/^_/, ''), r = this.req, op = r && 'opts' in r ? ('also' in r && r.also?.[up]) || optOf(r.opts, s) : null;
     if (!r) { if (s) this.start(s); else if (this.lastCmd) this.start(this.lastCmd); return; }
     if (r.kind === 'text') return this.step({ text: raw === '' && r.def !== undefined ? r.def : raw });
     if (!op && !this.nested && /^['._]*[a-z]+$/i.test(s) && !(up in SNAP_WORDS) && this.find(s)?.over) return this.start(s);

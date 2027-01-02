@@ -263,7 +263,7 @@ export function stampAll(d: BlockDef): BlockDef {
   const seen = new Set<string>(); let i = d.ents.reduce((m, e) => Math.max(m, e.tie?.i ?? 0), 0), dirty = false;
   const ents = d.ents.map(e => { if (e.tie?.d === d.dyn!.h && !seen.has(e.tie.h)) { seen.add(e.tie.h); return e; } dirty = true; i++; return { ...e, tie: { d: d.dyn!.h, h: `N${i}`, i } }; }); return dirty ? { ...d, ents } : d;
 }
-const LOOK = new Set(['layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'under', 'lts', 'tra', 'inv']), BARE = new Set(['id', 'tie', 'bond']);
+const LOOK = new Set(['layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'under', 'lts', 'tra', 'xd', 'inv']), BARE = new Set(['id', 'tie', 'bond']);
 const same = (a: unknown, b: unknown) => { const s = (v: unknown) => JSON.stringify(v, (k, x) => (k === 'id' || k === 'bond' || k === 'tie' ? undefined : k === 'def' ? x?.name : typeof x === 'number' ? +x.toFixed(6) + 0 : x)); return a === b || s(a) === s(b); };
 /** Khối gốc đổi từ was sang now mà chưa tính lại được tham số: đưa các chỗ khác nhau vào hình riêng v. Đối tượng mới không thuộc tham số nào nên nằm đúng chỗ vẽ trong khối gốc. ok = false khi có chỗ không đưa vào được mà vẫn chắc là đúng hình. */
 function patch(v: BlockDef, was: BlockDef, now: BlockDef): { ents: Entity[]; ok: boolean } {

@@ -5,7 +5,7 @@ import type { Shx } from './shx';
 export interface TextStyle {
   name: string; font: string; big: string;
   /** Tên họ font TrueType và cờ đậm/nghiêng như AutoCAD ghi (mã 1000, 1071). */
-  family?: string; flags?: number;
+  family?: string; flags?: number; /** Kiểu chú thích theo tỷ lệ; chỉ giữ để ghi lại. */ anno?: true;
   /** h: chiều cao cố định (0 = tùy ý); wf: hệ số rộng; ob: độ nghiêng (độ). */
   h: number; wf: number; ob: number; gen: number; bits: number;
 }

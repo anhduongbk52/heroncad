@@ -34,11 +34,12 @@ const keeps = (p: SA, e: End, q?: Pt): boolean => {
   if (!q || !within(p, e.t)) return true;
   const k = along(p, primAt(p, primNearest(p, q).s)); return e.fwd ? k <= s + 1e-9 : k >= s - 1e-9;
 };
+/** Giữ phần từ đầu k tới x (true) hay từ x tới cuối k: phía có chỗ bấm w. */
+const sideOf = (k: SA, x: Pt, w?: Pt) => { const s = along(k, x), L = span(k); return w && within(k, x) ? along(k, primAt(k, primNearest(k, w).s)) <= s : k.k === 's' ? s > 0.5 : s > L && w ? along(k, primAt(k, primNearest(k, w).s)) > L / 2 : s <= L || s - L < TAU - s; }; // ngoài cung thì kéo dài đầu gần chỗ bấm
 /** Mọi cung bán kính r tiếp xúc cả hai đường; r = 0: các chỗ hai đường gặp nhau. */
 function fits(p: SA, q: SA, r: number, qp?: Pt, qq?: Pt): Fit[] {
   if (r < 1e-9) return intersect(p, q, true, true).map(x => {
-    const side = (k: SA, w?: Pt) => { const s = along(k, x), L = span(k); return w && within(k, x) ? along(k, primAt(k, primNearest(k, w).s)) <= s : k.k === 's' ? s > 0.5 : s > L && w ? along(k, primAt(k, primNearest(k, w).s)) > L / 2 : s <= L || s - L < TAU - s; }; // ngoài cung thì kéo dài đầu gần chỗ bấm
-    return { a: { t: x, fwd: side(p, qp) }, b: { t: x, fwd: side(q, qq) }, c: x, sw: 0 };
+    return { a: { t: x, fwd: sideOf(p, x, qp) }, b: { t: x, fwd: sideOf(q, x, qq) }, c: x, sw: 0 };
   });
   const out: Fit[] = [];
   for (const i of besides(p, r)) for (const j of besides(q, r)) for (const c of intersect(i.q, j.q, true, true)) {
@@ -65,19 +66,20 @@ export function chordCut(p: SA, d: number, end: boolean): SA {
 }
 
 /** Hai đường song song: nối bằng nửa đường tròn ở đầu của đường thứ nhất gần chỗ bấm. */
-function round(l1: LineS, q1: Pt, l2: LineS): { l1: LineS; l2: LineS; join: Shape } {
+function round(l1: LineS, q1: Pt, l2: LineS): { l1: LineS; l2: LineS; join: Shape; head1: boolean; head2: boolean } {
   const end = dist(q1, l1.a) < dist(q1, l1.b) ? l1.a : l1.b, u = unit(sub(end, end === l1.a ? l1.b : l1.a)), v = unit(sub(l2.b, l2.a)), t = add(l2.a, mul(v, dot(sub(end, l2.a), v)));
   if (dist(end, t) < 1e-6) throw new OpError(tr('Hai đoạn thẳng nằm trên cùng một đường.'));
   const n = dot(l2.a, u) > dot(l2.b, u) ? { ...l2, a: t } : { ...l2, b: t }; if (dist(n.a, n.b) < 1e-9) throw new OpError(tr('Hai đoạn thẳng song song.'));
-  return { l1, l2: n, join: arcFromBulge(end, t, cross(u, sub(t, end)) > 0 ? 1 : -1) };
+  return { l1, l2: n, join: arcFromBulge(end, t, cross(u, sub(t, end)) > 0 ? 1 : -1), head1: end === l1.b, head2: n.b === t };
 }
 
-const primOf = (e: Shape, q: Pt): { p: SA; v?: Vtx[]; one?: boolean } => {
-  if (e.type === 'line' || e.type === 'arc' || e.type === 'circle') return { p: prims(e)[0] as SA };
+const only = () => new OpError(tr('Chỉ nối được với cạnh đầu hoặc cạnh cuối của đa tuyến hở.'));
+interface Side { p: SA; /** Chỉ có ở đa tuyến: các đỉnh, và số thứ tự cạnh được chọn. */ v?: Vtx[]; i: number; /** Giữ phần từ đầu cạnh trở về trước; ngược lại giữ từ cuối cạnh trở về sau. */ head: boolean }
+const primOf = (e: Shape, q: Pt): Side => {
+  if (e.type === 'line' || e.type === 'arc' || e.type === 'circle') return { p: prims(e)[0] as SA, i: 0, head: true };
   if (e.type !== 'poly') throw new OpError(tr('Chỉ bo được đoạn thẳng, cung, hình tròn và đa tuyến.'));
-  const n = prims(e).length, i = Math.min(n - 1, Math.floor(nearest(e, q)!.u)); if (e.closed || (i && i < n - 1)) throw new OpError(tr('Chỉ nối được với cạnh đầu hoặc cạnh cuối của đa tuyến hở.'));
-  // Xoay chiều để cạnh được chọn luôn là cạnh cuối
-  const v = i === n - 1 ? e.v : reversed(e.v); return { p: prims({ ...e, v })[n - 1] as SA, v, one: n === 1 };
+  if (e.closed) throw only();
+  const ps = prims(e), i = Math.min(ps.length - 1, Math.floor(nearest(e, q)!.u)); return { p: ps[i] as SA, v: e.v, i, head: true };
 };
 const shapeOf = (e: Shape, p: SA): Shape => {
   if (p.k === 's') return { ...(e as LineS), a: p.a, b: p.b }; if (e.type === 'circle') return e;
@@ -86,29 +88,35 @@ const shapeOf = (e: Shape, p: SA): Shape => {
 /** Bo hoặc vát hai đối tượng khác nhau. Có đa tuyến thì poly là hình đã nối liền, thay cho cả hai. */
 export function cornerPair(a: Shape, qa: Pt, b: Shape, qb: Pt, c: Corner): { a: Shape; b: Shape; join: Shape | null; poly?: PolyS } {
   const A = primOf(a, qa), B = primOf(b, qb), fillet = 'r' in c, r = fillet ? c.r : 0;
-  // Phía được bấm là phía giữ lại; không phải phía nối với phần còn lại của đa tuyến thì bỏ phần còn lại, như AutoCAD
-  const cut = (x: typeof A, a: Pt) => { if (x.v && !x.one && !same(a, primAt(x.p, 0))) { x.v = x.v.slice(-2); x.one = true; } }; let p = A.p, q = B.p, join: Shape | null, bulge = 0;
+  let p = A.p, q = B.p, join: Shape | null, bulge = 0;
+  // Đường song song: AutoCAD không nối với đa tuyến; ở đây vẫn nối được với cạnh ngoài cùng, tại đầu hở
+  const inner = (x: Side) => !!x.v && x.i > 0 && x.i < x.v.length - 2, free = (x: Side, w: Pt) => { if (inner(A) || inner(B)) throw only(); return !x.v || x.v.length < 3 ? w : x.i ? x.v[x.v.length - 1] : x.v[0]; };
   if (p.k === 's' && q.k === 's') {
-    const l1 = line(p.a, p.b), l2 = line(q.a, q.b), par = Math.abs(cross(unit(sub(p.b, p.a)), unit(sub(q.b, q.a)))) < 1e-9, R = fillet && par ? round(l1, A.v && !A.one ? p.b : qa, l2) : cornerLines(l1, qa, l2, qb, c);
-    if (!par) { cut(A, R.l1.a); cut(B, R.l2.a); } else if ((A.v && !A.one && !same(R.l1.a, p.a)) || (B.v && !B.one && !same(R.l2.a, q.a))) throw new OpError(tr('Hai đường không gặp nhau.'));
+    const l1 = line(p.a, p.b), l2 = line(q.a, q.b), par = Math.abs(cross(unit(sub(p.b, p.a)), unit(sub(q.b, q.a)))) < 1e-9, R = fillet && par ? round(l1, free(A, qa), l2) : cornerLines(l1, qa, l2, qb, c, !!(A.v || B.v));
+    // Đa tuyến: cạnh giữ đầu nào thì giữ các cạnh nối với đầu đó, phía kia bỏ, như AutoCAD
+    A.head = R.head1; B.head = R.head2; if (par && B.v && B.v.length > 2 && B.head !== B.i > 0) throw new OpError(tr('Hai đường không gặp nhau.'));
     p = { k: 's', a: R.l1.a, b: R.l1.b }; q = { k: 's', a: R.l2.a, b: R.l2.b }; join = R.join;
   } else {
     if (!fillet && ('a' in c || c.d1 || c.d2)) throw new OpError(tr('Chỉ vát được góc giữa hai cạnh thẳng.'));
+    if ((A.v && !B.v && q.k === 'a') || (B.v && !A.v && p.k === 'a')) throw new OpError(tr('Không bo được đa tuyến với cung hay hình tròn rời.')); // như AutoCAD
     const far = (f: Fit) => dist(f.a.t, qa) + dist(f.b.t, qb), near = r < 1e-9;
     // Như AutoCAD: tâm cung bo nằm cùng phía với chỗ bấm của nét kia, không lấy vòng ôm trọn hình tròn. Còn hai vòng thì đường thẳng chọn theo chỗ bấm của nó, hai cung chọn theo tổng khoảng cách
     const side = (k: SA, x: Pt) => (k.k === 's' ? cross(sub(k.b, k.a), sub(x, k.a)) > 0 : dist(x, k.c) < k.r);
     const fair = (k: SA, e: End, c: Pt, w: Pt) => side(k, c) === side(k, w) && (k.k === 's' || dot(sub(e.t, k.c), sub(c, k.c)) > 0);
     const gap = (f: Fit) => ((p.k === 'a') === (q.k === 'a') ? far(f) : p.k === 's' ? dist(f.a.t, qa) : dist(f.b.t, qb));
     const f = fits(p, q, r, qa, qb).filter(f => (near ? keeps(p, f.a, qa) && keeps(q, f.b, qb) : fair(p, f.a, f.c, qb) && fair(q, f.b, f.c, qa))).sort((x, y) => gap(x) - gap(y))[0]; if (!f) throw r ? small() : new OpError(tr('Hai đường không gặp nhau.'));
-    p = trimTo(p, f.a); q = trimTo(q, f.b); cut(A, primAt(p, 0)); cut(B, primAt(q, 0)); bulge = Math.tan(f.sw / 4); join = f.sw ? arcFromBulge(f.a.t, f.b.t, bulge) : null;
+    if ((A.v || B.v) && ((p.k === 's' && !keeps(p, f.a)) || (q.k === 's' && !keeps(q, f.b)))) throw small(); // phần giữ lại không còn gì của cạnh: AutoCAD cũng từ chối
+    A.head = f.a.fwd; B.head = f.b.fwd; p = trimTo(p, f.a); q = trimTo(q, f.b); bulge = Math.tan(f.sw / 4); join = f.sw ? arcFromBulge(f.a.t, f.b.t, bulge) : null;
   }
   if (!A.v && !B.v) return { a: shapeOf(a, p), b: shapeOf(b, q), join };
-  if (full(p) || full(q)) throw new OpError(tr('Không nối được đa tuyến với hình tròn.'));
-  const chain = (x: typeof A, k: SA): Vtx[] => { const t: Vtx[] = [{ ...primAt(k, 0), b: k.k === 'a' ? Math.tan(k.sw / 4) : 0 }, { ...primAt(k, 1), b: 0 }]; return x.v ? [...x.v.slice(0, -2), { ...x.v[x.v.length - 2], ...t[0] }, t[1]] : t; };
+  const chain = (x: Side, k: SA): Vtx[] => {
+    const s: Vtx = { ...x.v?.[x.i], ...primAt(k, 0), b: k.k === 'a' ? Math.tan(k.sw / 4) : 0 }, t: Vtx = { ...primAt(k, 1), b: 0 }; if (!x.v) return [s, t];
+    return x.head ? [...x.v.slice(0, x.i), s, t] : [s, { ...x.v[x.i + 1], ...primAt(k, 1) }, ...x.v.slice(x.i + 2)];
+  };
   let va = chain(A, p), vb = chain(B, q); const e1 = join ? ends(join) : null, hit = (w: Pt) => (e1 ? e1.some(z => same(z, w)) : same(w, primAt(q, 0)) || same(w, primAt(q, 1)));
   if (!hit(va[va.length - 1])) va = reversed(va); const z = va[va.length - 1], to: Pt = e1 ? (same(e1[0], z) ? e1[1] : e1[0]) : z; if (dist(vb[0], to) > dist(vb[vb.length - 1], to)) vb = reversed(vb);
   if (join?.type === 'arc') { const g = prims(join)[0] as ArcP; bulge = Math.tan(g.sw / 4) * (same(primAt(g, 0), z) ? 1 : -1); }
-  const src = (a.type === 'poly' ? a : b) as PolyS, w = src.v[0].w0, even = w !== undefined && src.v.slice(0, -1).every(x => x.w0 === w && x.w1 === w), v = join ? [...va.slice(0, -1), { ...z, b: bulge }, ...vb] : [...va.slice(0, -1), ...vb];
+  const src = (a.type === 'poly' ? a : b) as PolyS, w = src.v[0].w0, even = w !== undefined && src.v.slice(0, -1).every(x => x.w0 === w && x.w1 === w), v = join ? [...va.slice(0, -1), { x: z.x, y: z.y, b: bulge, ...wid(va[va.length - 2]?.w1, vb[0].w0 ?? 0) }, ...vb] : [...va.slice(0, -1), ...vb];
   return { a, b, join, poly: { type: 'poly', closed: false, v: even ? v.map((x, i) => ({ ...x, ...(i < v.length - 1 && wid(w)) })) : v } };
 }
 const ends = (e: Shape) => { const p = prims(e)[0]; return [primAt(p, 0), primAt(p, 1)]; };
@@ -140,7 +148,7 @@ export function lengthenPoly(e: PolyS, q: Pt, f: (l: number) => number, cut: (e:
   else {
     const i = ps.length - 1, p = ps[i], v = s.v.map(x => ({ ...x })), more = n - sum;
     if (p.k === 's') Object.assign(v[i + 1], add(p.b, mul(unit(sub(p.b, p.a)), more)));
-    else { const w = Math.abs(p.sw) + more / p.r; if (w >= TAU) throw new OpError(tr('Cung sẽ dài hơn cả đường tròn.')); const g = Math.sign(p.sw); v[i].b = g * Math.tan(w / 4); Object.assign(v[i + 1], polar(p.c, p.r, p.a0 + g * w)); }
+    else { const w = (Math.abs(p.sw) + more / p.r) % TAU, g = Math.sign(p.sw); v[i].b = g * Math.tan(w / 4); Object.assign(v[i + 1], polar(p.c, p.r, p.a0 + g * w)); }
     r = { ...s, v };
   }
   return back ? { ...r, v: reversed(r.v) } : r;

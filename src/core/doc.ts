@@ -23,7 +23,8 @@ import { follow, rebond } from './bond';
 import { Pin, attach, followDim, pinIds, rebondDims } from './dimbond';
 
 /** lw: bề dày nét theo 1/100 mm, -3 là mặc định. */
-export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; desc?: string }
+export interface Layer { name: string; color: Color; ltype: string; lw: number; visible: boolean; locked: boolean; /** Đóng băng: ẩn như khi tắt, nhưng riêng với bật/tắt như AutoCAD. */ frozen?: boolean; /** Hiện trên màn hình nhưng không in, như Defpoints. */ noPlot?: boolean; /** Độ trong suốt như AutoCAD ghi trong AcCmTransparency; chỉ giữ để ghi lại. */ tra?: number; desc?: string }
+export interface Setup { name: string; c: readonly (readonly [number, string])[] }
 /** Bộ thiết lập layer có tên (LAYERSTATE). mask: những gì được khôi phục, theo mã của AutoCAD; không có là tất cả. */
 export interface LayerState { name: string; desc?: string; current?: string; mask?: number; layers: Omit<Layer, 'desc'>[] }
 /** Phần của một layer mà bộ thiết lập trả lại. */
@@ -45,7 +46,7 @@ interface Tx { /** Các lần ghi theo thứ tự, để lùi từng bước nga
 /** Sửa khối tại chỗ: đối tượng của bản vẽ chính đã đưa vào khối, và đối tượng của khối đã trả ra bản vẽ chính. */
 export interface Work { out: readonly number[]; put: readonly Entity[] }
 type Vars = Record<string, [number, string][]>;
-interface State { tileSets?: TileSet[]; views?: NamedView[]; held?: readonly Held[]; ucss?: NamedUcs[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
+interface State { /** Thiết lập trang có tên (PAGESETUP): tên và các mã của nó, chỉ giữ để ghi lại. */ setups?: readonly Setup[]; tileSets?: TileSet[]; views?: NamedView[]; held?: readonly Held[]; ucss?: NamedUcs[]; mlStyles: MlStyle[]; mlCur: string; vars: Vars; units: number; work?: Work; /** Bảng CTB khi in từ Model. */ modelCtb?: string; layers: Layer[]; current: string; ltscale: number; blocks: BlockDef[]; layouts: Layout[]; /** PSLTSCALE: nét đứt trong khung nhìn dài theo giấy. */ pslt: boolean; styles: TextStyle[]; dimStyles: DimStyle[]; groups: Group[]; states: LayerState[]; /** WIPEOUTFRAME: 0 ẩn khung vùng che, 1 hiện và in, 2 hiện mà không in. */ wipeFrame: 0 | 1 | 2; /** IMAGEFRAME, cùng nghĩa với wipeFrame. */ imageFrame: 0 | 1 | 2; /** Layer dành cho kích thước (DIMLAYER) và mặt cắt (HPLAYER) mới; rỗng là theo layer hiện hành. */ layerFor: { dim: string; hatch: string }; base: Pt; /** Thuộc tính bản vẽ (DWGPROPS). */ info: DwgProps }
 /** Nhóm đối tượng của lệnh GROUP. anon: không đặt tên; off: bấm một đối tượng thì không chọn cả nhóm. Id của đối tượng đã xóa vẫn nằm trong ids để hoàn tác được. */
 export interface Group { name: string; desc?: string; anon?: boolean; off?: boolean; ids: number[] }
 /** Chỉ mục của một không gian: mô hình hoặc một layout. */
@@ -97,6 +98,8 @@ export class Doc {
   get views() { return this.st.views ?? []; }
   set views(views: NamedView[]) { this.setState({ views }); }
   /** Dữ liệu của AutoCAD đi kèm khung nhìn: nền, mặt phẳng cắt, kiểu hiển thị. */
+  get setups() { return this.st.setups ?? []; }
+  set setups(setups: readonly Setup[]) { this.setState({ setups }); }
   get held() { return this.st.held ?? []; }
   set held(held: readonly Held[]) { this.setState({ held }); }
   get ucss() { return this.st.ucss ?? []; }
@@ -505,6 +508,7 @@ export class Doc {
       if (lw !== undefined) props.lw = lw;
       if (lts !== undefined && lts !== 1) props.lts = lts;
       if (p?.tra !== undefined) props.tra = p.tra;
+      if (p?.xd) props.xd = p.xd;
       if (p?.inv) props.inv = true;
       const e = { ...this.lens(s), ...props, id } as Entity, k = this.space;
       if (k) e.sp = k; else if ('sp' in e) delete e.sp;
@@ -524,6 +528,7 @@ export class Doc {
     if (o.lw !== undefined) e.lw = o.lw; else delete e.lw;
     if (o.lts !== undefined) e.lts = o.lts; else delete e.lts;
     if (o.tra !== undefined) e.tra = o.tra; else delete e.tra;
+    if (o.xd) e.xd = o.xd; else delete e.xd;
     if (o.inv) e.inv = true; else delete e.inv;
     this.run(() => this.put(id, e));
   }

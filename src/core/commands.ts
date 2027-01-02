@@ -5,7 +5,7 @@ import { tr } from './lang';
 import { DIMCMDS } from './dimcmd';
 import { offsets } from './offset';
 import { G, askDir, askNum, askOpt, askPt, askText, circle, clone, deg, erased, isPt, moved, num, others, rect, select, strip, swap, askAng, askDist, lenOr, askTurn, back, applied } from './ask';
-import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius } from './commands2';
+import { MORE, atLength, isPick, pickAs, pickOne, round, straight, tanTanRadius, tangentBulge } from './commands2';
 import { MEASURE, areaCmd, distCmd } from './measure';
 import { MORE3 } from './commands3';
 import { MORE4 } from './commands4';
@@ -71,7 +71,6 @@ function* cLine(h: Runner): Cmd {
 }
 
 /** Độ phình của cung từ a tới b, rời a theo hướng t. */
-const tangentBulge = (a: Pt, t: Pt, b: Pt) => { let w = norm(ang(sub(b, a)) - ang(t)); if (w > Math.PI) w -= TAU; return Math.abs(w) > 3.1 ? null : Math.tan(w / 2); };
 /** Độ phình của cung a → b đi qua s; null nếu thẳng hàng nhưng s nằm ngoài. */
 const bulge3 = (a: Pt, s: Pt, b: Pt) => { const u = sub(a, s), w = sub(b, s), k = cross(u, w), th = Math.atan2(Math.abs(k), dot(u, w)); return th < 1e-6 ? null : Math.tan((Math.PI - th) / 2) * (cross(sub(b, a), sub(s, a)) > 0 ? -1 : 1); };
 function* cPline(h: Runner): Cmd {
@@ -107,7 +106,7 @@ function* cPline(h: Runner): Cmd {
     for (;;) {
       const base = v[v.length - 1];
       const a = yield* askPt(arc ? tr('Điểm cuối cung') : tr('Điểm tiếp theo'), {
-        base, opts: { ...(arc ? { L: tr('Đoạn thẳng'), CE: tr('Tâm'), S: tr('Điểm thứ hai'), R: tr('Bán kính'), D: tr('Hướng'), A: tr('Góc ở tâm') } : { A: tr('Cung'), L: tr('Độ dài') }), H: tr('Nửa bề rộng'), W: tr('Bề rộng'), ...(arc ? v.length > 1 && { CL: tr('Đóng') } : v.length > 2 && { C: tr('Đóng') }), ...(v.length > 1 && { U: tr('Lùi') }) },
+        base, opts: { ...(arc ? { L: tr('Đoạn thẳng'), CE: tr('Tâm'), S: tr('Điểm thứ hai'), R: tr('Bán kính'), D: tr('Hướng'), A: tr('Góc ở tâm') } : { A: tr('Cung'), L: tr('Độ dài') }), H: tr('Nửa bề rộng'), W: tr('Bề rộng'), ...(arc ? v.length > 1 && { CL: tr('Đóng') } : v.length > 2 && { C: tr('Đóng') }), ...(v.length > 1 && { U: tr('Lùi') }) }, also: !arc && v.length > 2 ? { CL: 'C' } : undefined,
         preview: q => [{ type: 'poly', closed: false, v: withNext(q) }],
       });
       if (!a) return;

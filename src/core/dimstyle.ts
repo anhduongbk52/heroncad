@@ -7,6 +7,7 @@ export interface DimStyle {
   name: string;
   /** Kiểu nét của đường kích thước, hai đường gióng, và góc gấp của bán kính lớn: chỉ giữ để ghi lại. */
   lt?: [string, string, string]; jog?: number;
+  /** Nền chữ (69, 70), hướng chữ (294) và cờ chú thích theo tỷ lệ: chỉ giữ để ghi lại. */ keep?: [number, string][]; anno?: true;
   // Đường
   clrd: number; dle: number; dli: number; sd1: number; sd2: number; clre: number; exe: number; exo: number; se1: number; se2: number; fxlon: number; fxl: number;
   // Mũi tên; tên khối viết hoa, '' là mũi tên đặc
@@ -23,8 +24,8 @@ export interface DimStyle {
   // Dung sai
   tol: number; lim: number; tdec: number; tp: number; tm: number; tolj: number; tzin: number; alttd: number; alttz: number; /** Dấu cung của kích thước chiều dài cung: 0 trước chữ, 1 trên chữ, 2 không ghi. */ arcsym: number;
 }
-export type DimKey = Exclude<keyof DimStyle, 'name' | 'lt' | 'jog'>;
-export type DimOver = Partial<Omit<DimStyle, 'name' | 'lt' | 'jog'>>;
+export type DimKey = Exclude<keyof DimStyle, 'name' | 'lt' | 'jog' | 'keep' | 'anno'>;
+export type DimOver = Partial<Omit<DimStyle, 'name' | 'anno'>>;
 export type DimKind = 'linear' | 'aligned' | 'radius' | 'diameter' | 'angular' | 'ordinate';
 /** r: số thực, i: số nguyên, b: 0/1, s: chữ, c: màu, t: mũi tên, y: kiểu chữ. */
 export interface DimVar { k: DimKey; v: string; code: number; t: 'r' | 'i' | 'b' | 's' | 'c' | 't' | 'y'; label: string; min?: number; max?: number; /** Chỉ có từ AutoCAD 2007. */ late?: boolean }

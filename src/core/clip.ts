@@ -31,7 +31,7 @@ function settle(d: Doc, had: Set<string>, ids: Map<number, number>) {
 }
 const names = (d: Doc) => new Set(d.blocks.map(b => b.name.toLowerCase()));
 function copyAll(d: Doc, es: Entity[], f: (e: Shape) => Shape = e => e, had = names(d)): number[] {
-  const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }); ids.set(e.id, id); return id; });
+  const ids = new Map<number, number>(), out = es.map(e => { const id = d.add(f(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, xd: e.xd, inv: e.inv }); ids.set(e.id, id); return id; });
   for (const id of out) { const e = d.get(id)!, n = fieldsOf(e).length ? moveRefs(e, ids) : e; if (n !== e) d.replace(id, n); }
   settle(d, had, ids); d.retie(es, out); return out;
 }
@@ -63,7 +63,7 @@ export function bring(d: Doc, c: Clip): Entity[] {
 }
 export type PasteMode = 'at' | 'orig' | 'block';
 export function* pasteCmd(h: Runner, c: Clip, mode: PasteMode): Cmd {
-  const had = names(h.doc), put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv }) ) : copyAll(h.doc, es, T, had); if (c.from === h.doc) { const ids = new Map(es.map((e, i) => [e.id, to[i]])); for (const id of to) { const e = h.doc.get(id)!, n = reRef(e, i => ids.get(i) ?? i); if (n !== e) h.doc.replace(id, n); } h.doc.retie(es, to); } if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
+  const had = names(h.doc), put = (es: Entity[], v: Pt) => { const T = (e: Shape) => O.transform(e, O.translate(v)); const to = c.from === h.doc ? es.map(e => h.doc.add(T(e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, xd: e.xd, inv: e.inv }) ) : copyAll(h.doc, es, T, had); if (c.from === h.doc) { const ids = new Map(es.map((e, i) => [e.id, to[i]])); for (const id of to) { const e = h.doc.get(id)!, n = reRef(e, i => ids.get(i) ?? i); if (n !== e) h.doc.replace(id, n); } h.doc.retie(es, to); } if (c.from) h.doc.regroup(es.map(e => e.id), to, c.from); h.sel = new Set(to); h.log(tr`Đã dán ${es.length} đối tượng.`); };
   if (mode === 'orig') return put(bring(h.doc, c), pt(0, 0));
   const a = yield* askPt(mode === 'block' ? tr('Điểm chèn khối') : tr('Điểm dán'), { preview: q => moved(c.es as Entity[], O.translate(sub(q, c.base))) });
   if (!isPt(a)) return;
@@ -87,7 +87,7 @@ export function openBlock(d: Doc, def: BlockDef): Doc {
   // Trường trong khối có khi trỏ ra đối tượng của bản vẽ: id ở đây phải lớn hơn mọi id bên đó
   t.outer = d; t.startAt(d.top + 1000000);
   const m = !def.dyn && (def.base.x || def.base.y) ? O.translate(pt(-def.base.x, -def.base.y)) : null;
-  const to = def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, inv: e.inv })); t.unlocal(def.ents.map(e => e.id), to); t.retie(def.ents, to);
+  const to = def.ents.map(e => t.add(m ? O.transform(e as Shape, m) : (e as Shape), { layer: e.layer, color: e.color, ltype: e.ltype, lw: e.lw, lts: e.lts, tra: e.tra, xd: e.xd, inv: e.inv })); t.unlocal(def.ents.map(e => e.id), to); t.retie(def.ents, to);
   t.textStyle = d.textStyle; t.settle();
   return t;
 }
