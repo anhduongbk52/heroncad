@@ -8,7 +8,7 @@ import { FONTS, type Face } from './style';
 import { setText } from './glyphs';
 import { bars, layout } from './mtext';
 import { imgFilter, imgFrame, pictures } from './image';
-import { gradFill, hatchSegs } from './hatch';
+import { filled, gradFill, hatchSegs } from './hatch';
 import { boundsOf } from './ops';
 import { Ink, inkOf, penDash } from './ctb';
 import { SCALES, scaleText } from './scale';
@@ -78,7 +78,7 @@ function pen(doc: Doc, ink: Ink, { ox, oy, k }: Fit, seen: Box, dk: number, frz?
     if (e.type === 'hatch') {
       const segs = e.pattern === 'SOLID' ? null : hatchSegs(e);
       if (segs) return path(segs.map(([x, y]) => `M${P(x)}L${P(y)}`).join(''));
-      const d = e.loops.map(v => prims({ type: 'poly', closed: true, v }).map((p, i) => curve(p, !i)).join('') + 'Z').join('');
+      const d = filled(e).map(v => prims({ type: 'poly', closed: true, v }).map((p, i) => curve(p, !i)).join('') + 'Z').join('');
       if (e.grad) {
         const g = gradFill({ ...e, grad: e.grad }), id = `g${++clips}`, a = T(g.a), b = T(g.b), tag = g.round ? 'radialGradient' : 'linearGradient';
         const at = g.round ? `cx="${n(a.x)}" cy="${n(a.y)}" r="${n(Math.hypot(b.x - a.x, b.y - a.y))}"` : `x1="${n(a.x)}" y1="${n(a.y)}" x2="${n(b.x)}" y2="${n(b.y)}"`;

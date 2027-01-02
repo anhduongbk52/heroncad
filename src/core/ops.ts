@@ -15,7 +15,7 @@ import { dimArc, FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, Ell
 
 import { flipW, inRing, scaleW, wid, widAt } from './width';
 import { chordCut, filletEdges } from './corners';
-import { hatchSegs } from './hatch';
+import { filled, hatchSegs } from './hatch';
 import { moveTabGrip, tabGrips } from './table';
 
 import { type Lift, alike, solidDef, along, axes, flatOf, grown, levelOf, liftXf, withLift, xf3, toPlane, toWorld } from './lift';
@@ -438,7 +438,7 @@ export function explode(e: Shape, src?: (Entity | undefined)[]): Shape[] | null 
   if (e.type === 'dim') { const g = dimGeo(e); return [...g.segs.map(([a, b]) => line(a, b)), ...g.arcs.map(arcShape), ...g.deco.map(([a, b]) => line(a, b)), ...g.tris.map((t): HatchS => ({ type: 'hatch', loops: [t.map(p => ({ x: p.x, y: p.y, b: 0 }))], pattern: 'SOLID', scale: 1, angle: 0, lines: [] })), g.text, ...g.more]; }
   if (e.type === 'insert') return e.def.xref ? null : explodeInsert(e, !e.def.tab && !e.def.tol, src);
   if (e.type === 'leader') return leadParts(e);
-  if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' ? null : !s ? e.loops.map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
+  if (e.type === 'hatch') { const s = hatchSegs(e); return e.pattern === 'SOLID' ? null : !s ? filled(e).map((v): PolyS => ({ type: 'poly', closed: true, v })) : s.map(([a, b]) => line(a, b)); }
   return null;
 }
 
@@ -455,9 +455,9 @@ function ordFlat(rot: number, was: number): { hx?: number } {
   return { hx: Math.min(a, TAU - a) < 1e-9 ? undefined : a };
 }
 /** Chân đường gióng thứ nhất trên đường kích thước: nằm trong khung kéo giãn thì cả đường đi theo, như AutoCAD. */
-/** Kéo giãn kích thước theo các điểm đo nằm trong khung; quy tắc đo từ AutoCAD. */
 /** Số đo góc: điểm giữ đường cung nằm ở một phần ba cung, như AutoCAD; dời đỉnh thì bán kính mới tính từ điểm này. */
 export const third = (d: DimS): DimS => { if (d.kind !== 'angular' || d.arc || !d.p4) return d; const a = dimArc(d); return { ...d, p3: polar(a.c, a.r, a.a0 + a.sw / 3) }; };
+/** Kéo giãn kích thước theo các điểm đo nằm trong khung; quy tắc đo từ AutoCAD. */
 function stretchDim(e: DimS, has: (p: Pt) => boolean, d: Pt): DimS {
   const mv = (p: Pt) => (has(p) ? add(p, d) : p), a = has(e.p1), b = has(e.p2);
   if (e.x && a && b) { const { x, ...g } = e; return { ...stretchDim(g, has, d), x: mapX(x, p => add(p, d), 1) }; }

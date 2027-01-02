@@ -32,7 +32,7 @@ export function restyle(e: HatchS, pattern: string, scale: number, angle: number
   const k = scale / e.scale, t = angle - e.angle;
   return { ...e, pattern, scale, angle, lines: e.lines.map(l => ({ a: l.a + t, p: spin(mul(l.p, k), t), d: spin(mul(l.d, k), t), dash: l.dash.map(v => v * k) })) };
 }
-const LOOK = new Set(['id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'xd', 'inv', 'sp', 'under']);
+const LOOK = new Set(['fl', 'id', 'layer', 'color', 'ltype', 'lw', 'cl', 'tl', 'wl', 'lts', 'tra', 'xd', 'inv', 'sp', 'under']);
 /** Hai đối tượng có cùng hình, bỏ qua layer, màu, nét. */
 export const sameForm = (a: Entity, b: Entity) => { if (a === b) return true; const k = (e: Entity) => JSON.stringify(Object.entries(e).filter(([n, v]) => !LOOK.has(n) && v !== undefined).sort(([x], [y]) => (x < y ? -1 : 1))); return a.type === b.type && a.type !== 'insert' && k(a) === k(b); };
 /** Đường bao của từng vòng; null khi không có liên kết, vùng gạch đã sửa riêng hoặc thiếu đường bao. */
@@ -84,7 +84,26 @@ export function gradFill(e: HatchS & { grad: Grad }): GradFill {
   return { round: false, a: at(x0, ym), b: at(x1, ym), stops: g.shift && cs.length < 3 ? ramp(bend) : cs.map((c, i): [number, Color] => [i / (cs.length - 1), c]) };
 }
 const flats = new WeakMap<HatchS, Pt[][]>(), segs = new WeakMap<HatchS, [Pt, Pt][] | null>();
-export const flatLoops = (e: HatchS) => { let f = flats.get(e); if (!f) flats.set(e, (f = e.loops.map(flatten))); return f; };
+const fills = new WeakMap<HatchS, Vtx[][]>(), nests = new WeakMap<Vtx[][], number[]>();
+/** Cờ 1 và 16 của từng vòng: lấy từ file nếu có, không thì theo độ lồng nhau (ngoài cùng 1, vòng ngay bên trong 16, sâu hơn 0). */
+export function loopFlags(e: HatchS): number[] {
+  if (e.fl?.length === e.loops.length) return e.fl; if (e.bond?.loops === e.loops && e.bond.flags.some(f => f & 4)) return e.bond.flags.map(f => f & 17); // bấm điểm: mỗi vùng bấm có vòng ngoài riêng
+  return nested(e.loops);
+}
+function nested(loops: Vtx[][]): number[] {
+  let r = nests.get(loops); if (r) return r;
+  const f = loops.map(flatten), b = f.map(boxOf), in1 = (i: number, j: number) => b[i].x0 >= b[j].x0 && b[i].x1 <= b[j].x1 && b[i].y0 >= b[j].y0 && b[i].y1 <= b[j].y1 && inside([f[j]], f[i][0]);
+  r = f.map((_, i) => { let n = 0; for (let j = 0; j < f.length && n < 2; j++) if (j !== i && in1(i, j)) n++; return [1, 16, 0][n]; });
+  nests.set(loops, r); return r;
+}
+/** Các vòng quyết định phần được tô theo luật chẵn lẻ. Như AutoCAD: chỉ vành ngoài thì lấy vòng có cờ 1 hoặc 16, tô kín thì lấy vòng có cờ 1. */
+export function filled(e: HatchS): Vtx[][] {
+  if (!e.isl) return e.loops; let r = fills.get(e); if (r) return r;
+  const m = e.isl === 1 ? 17 : 1, by = (fl: number[]) => e.loops.filter((_, i) => fl[i] & m); r = by(loopFlags(e)); if (!r.length) r = by(nested(e.loops)); // file không ghi cờ: đừng để vùng gạch biến mất
+  fills.set(e, r); return r;
+}
+/** Các vòng của phần được tô, dạng gấp khúc. */
+export const flatLoops = (e: HatchS) => { let f = flats.get(e); if (!f) flats.set(e, (f = filled(e).map(flatten))); return f; };
 export const inHatch = (e: HatchS, q: Pt) => inBox(boxOf(flatLoops(e).flat()), q) && inside(flatLoops(e), q);
 /** Khoảng cách nhỏ nhất giữa hai nét gạch kề nhau. */
 export const spacing = (e: HatchS) => Math.min(...e.lines.map(l => Math.abs(dot(l.d, polar(pt(0, 0), 1, l.a + Math.PI / 2)))));

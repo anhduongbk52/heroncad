@@ -31,3 +31,8 @@ it('uses the signed area for picked points and the winding area for the same obj
 it('keeps one arc when a union leaves more than half a circle', () => {
   const r = go('UNION', [{ type: 'circle', c: pt(0, 0), r: 10 }, P([[5, -3], [30, -3], [30, 3], [5, 3]])]); expect(r).toHaveLength(1); expect((r[0] as { v: unknown[] }).v).toHaveLength(4);
 });
+it('đa tuyến tự cắt có cung: diện tích đúng cả phần cung', () => {
+  const V = (l: number[][]): Shape => ({ type: 'poly', closed: true, v: l.map(([x, y, b = 0]) => ({ x, y, b })) });
+  for (const [e, a] of [[V([[-3.292188, 11.17877], [1.807761, 7.443069, 0.0536843315], [16.291533, -0.945053], [-33.096405, 9.560361], [8.831507, -29.83548]]), 549.6846], [V([[-15.664497, 22.592097], [1.29616, 21.1344, 0.7120085703], [22.78438, 69.375353], [25.746064, 20.058868], [-4.688082, 72.044542]]), 1211.4919],
+    [V([[2.279678, 24.533214], [16.361884, 36.651432, -1.2962342449], [21.860075, 25.383966], [-18.098936, 32.937961], [16.164668, 48.710409]]), 422.4691], [V([[-63.381519, 23.465169], [-12.557126, 11.233676, 3.2316417026], [-35.533106, 36.679483], [-22.833187, -7.75172], [-64.582995, 37.225354]]), 3243.1597]] as [Shape, number][]) expect(Math.abs(netArea(e)! - a)).toBeLessThan(5e-4);
+});

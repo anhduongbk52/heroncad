@@ -616,7 +616,7 @@ const at = (p: Pt) => `(${num(p.x)}, ${num(p.y)})`;
 /** u: hệ trục để đọc tọa độ và góc. */
 export function describe(e: Entity, d: Doc, u = WORLD): string {
   if (!isWorld(u)) e = O.transform(e as Shape, into(u)) as Entity;
-  const L = trueLen(e as Shape), S = prims(e).length ? trueArea(e as Shape) : null, more: string[] = [];
+  const L = trueLen(e as Shape), S = e.type === 'hatch' || prims(e).length ? trueArea(e as Shape) : null, more: string[] = [];
   const l = (e as Shape).lift, at3 = (p: Pt, z = 0) => (l ? `(${num(p.x)}, ${num(p.y)}, ${num(z)})` : at(p));
   if (e.type === 'line') more.push(tr`từ ${at3(e.a, l?.z)} đến ${at3(e.b, l?.z1)}`, tr`góc ${num(norm(ang(sub(e.b, e.a))) / deg)}°`);
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);

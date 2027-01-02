@@ -75,7 +75,7 @@ export function toJson(e: Entity, d?: Doc): J {
     case 'dim': return { ...o, kind: e.kind, p1: P(e.p1), p2: P(e.p2), at: P(e.p3), ...(e.p4 && { p4: P(e.p4) }), rotation: D(e.rot), ...(e.arc && { arcLength: true }), ...(e.tp && { textAt: P(e.tp) }), height: r6(e.h), decimals: e.dec, value: r6(dimValue(e)), ...(e.ds && { style: e.ds.name }), ...(e.text && { text: e.text }) };
     case 'viewport': return { ...o, center: P(e.c), width: r6(e.w), height: r6(e.h), viewCenter: P(e.vc), scale: r6(e.k), ...(e.lock && { locked: true }), ...(e.off && { off: true }), ...(e.frz?.length && { frozenLayers: e.frz }) };
     case 'leader': return { ...o, points: P2(e.arms[0], 0), ...(e.arms.flatMap(a => a.lines).length > 1 && { more: e.arms.flatMap((a, i) => a.lines.map((_, j) => (i || j ? P2(a, j) : null)).filter(v => v)) }), text: e.text?.s ?? '', height: r6(e.text?.h ?? e.z), arrow: r6(e.z) };
-    case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle), ...(e.grad && { gradient: e.grad.name }) };
+    case 'hatch': return { ...o, loops: e.loops.map(vs), pattern: e.pattern, scale: r6(e.scale), angle: r6(e.angle), ...(e.isl && { islands: e.isl === 1 ? 'outer' : 'ignore' }), ...(e.grad && { gradient: e.grad.name }) };
     case 'insert': { const t = tableOf(e), b = d && bbox(e); return { ...o, block: nameOf(e.def), ...(e.def.xref && { xref: e.def.xref.path }), at: P(e.p), scale: r6(e.sx), ...(e.sy !== e.sx && { scaleY: r6(e.sy) }), rotation: D(e.rot), ...(e.att?.length && { attributes: Object.fromEntries(e.att.map(a => [a.tag, a.s])) }), ...dynJson(e), ...(b && { box: [r6(b.x0), r6(b.y0), r6(b.x1), r6(b.y1)] }), ...(t && { table: { title: t.title, rows: t.rows } }) }; }
   }
 }

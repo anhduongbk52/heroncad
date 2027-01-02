@@ -5,9 +5,10 @@ import { TileSet, fits, oneTile, plainRec, recOf as tileRec, tileOf } from './ti
 import { ImgDef, UNIT, boxy, imgKey } from './image';
 import { locale, tr } from './lang';
 import { evenWidth, wid } from './width';
-import { same, intersect, Pt, TAU, add, ang, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
+import { same, intersect, Pt, TAU, add, ang, cross, dist, mul, norm, polar, pt, sub, sweep, boxOf, dot, unit, mid } from './geom';
 import { angLines, dimArc, dimValue, AttS, Color, Cut, DimS, Entity, Grad, HatchS, InsertS, Props, Shape, TextBg, TextS, Vtx, arcShape, bbox, textBox, xline, dimGeo, line, rays, poly, readable } from './entities';
 import { bezOf, fitSpline, mkSpline } from './spline';
+import { arced } from './bool';
 import { type DwgProps, STD } from './dwgprops';
 import { codeOf, coded, fldOut, frameOut, pct, readRich, real, richOut, uchar } from './mtext';
 import { STANDARD, Styled, TextStyle } from './style';
@@ -23,7 +24,7 @@ import { Layout, ViewportS, mkLayout, paperName, rawCtb, withCtb } from './vport
 import { Arm, LeadS, NO_TIP, landEnd } from './leader';
 import { oleCodes, readOle } from './ole';
 import { tolDef } from './tol';
-import { HatchLine, PATTERNS, boundOf, gradExact, mkHatch } from './hatch';
+import { HatchLine, PATTERNS, boundOf, gradExact, loopFlags, mkHatch } from './hatch';
 import { narrow, seedsOf } from './bond';
 import { IMAGE_CLASSES, WIPE_CLASSES } from './dxftab';
 import { Doc, Layer, LayerState, mkLayer, nearLw, printable, LTYPES } from './doc';
@@ -627,9 +628,11 @@ export function readDxf(text: string, soft = false): ImportResult {
       emit(r, e, ctx, att.length && !i && !j ? att : undefined);
     }
   };
+  /** Đường cong f (0 tới 1) thành q cung nhỏ, mỗi cung đi qua ba điểm của đường. */
+  const arcsOf = (f: (u: number) => Pt, q: number): Vtx[] => Array.from({ length: q + 1 }, (_, a) => { const p = f(a / q); if (a === q) return { ...p, b: 0 }; const m = f((a + 0.5) / q), z = f((a + 1) / q), u = sub(m, p), v = sub(z, m); return { ...p, b: Math.tan(Math.atan2(cross(u, v), dot(u, v)) / 2) }; });
   /** Đọc HATCH: mã nhóm lặp lại nên phải đi tuần tự. */
   const hatch = (r: Rec): HatchS | null => {
-    const c = r.c, F = (i: number) => parseFloat(c[i]?.[1]), loops: Vtx[][] = [], lines: HatchLine[] = [];
+    const c = r.c, F = (i: number) => parseFloat(c[i]?.[1]), loops: Vtx[][] = [], fl: number[] = [], lines: HatchLine[] = [];
     let i = c.findIndex(p => p[0] === 91);
     const next = (code: number) => { while (i < c.length && c[i][0] !== code) i++; return F(i++); };
     if (i < 0) return null;
@@ -653,19 +656,20 @@ export function readDxf(text: string, soft = false): ImportResult {
           if (t === 1) { const a = pt(next(10), next(20)), b = pt(next(11), next(21)); join([{ ...a, b: 0 }, { ...b, b: 0 }]); }
           else if (t === 2 || t === 3) {
             const o = pt(next(10), next(20)), mj = t === 3 ? pt(next(11), next(21)) : pt(next(40), 0), ratio = t === 3 ? next(40) : 1, s = next(50) / R, e = next(51) / R, ccw = next(73) !== 0, g = ccw ? 1 : -1;
-            const sw = sweep(s, e) * g, a0 = s * g, q = t === 2 ? Math.max(1, Math.ceil(Math.abs(sw) / 3)) : 64;
+            const sw = sweep(s, e) * g, a0 = s * g, q = t === 2 ? Math.max(1, Math.ceil(Math.abs(sw) / 3)) : Math.max(8, Math.ceil((96 * Math.abs(sw)) / TAU));
             const at = (u: number) => { const x = Math.cos(u), y = Math.sin(u) * ratio; return pt(o.x + mj.x * x - mj.y * y, o.y + mj.y * x + mj.x * y); };
-            join(Array.from({ length: q + 1 }, (_, a) => ({ ...at(a0 + (sw * a) / q), b: t === 2 && a < q ? Math.tan(sw / q / 4) : 0 })));
+            join(t === 3 ? arcsOf(u => at(a0 + sw * u), q) : Array.from({ length: q + 1 }, (_, a) => ({ ...at(a0 + (sw * a) / q), b: a < q ? Math.tan(sw / q / 4) : 0 })));
           } else if (t === 4) {
             const deg = next(94), nk = next(95), np = next(96), w: Pair[] = [[71, String(deg)]];
             for (let a = 0; a < nk; a++) w.push([40, String(next(40))]);
             for (let a = 0; a < np; a++) { w.push([10, String(next(10))], [20, String(next(20))]); if (c[i]?.[0] === 42) w.push([41, String(F(i++))]); }
-            const p = spline({ type: 'SPLINE', c: w, sub: [] });
-            if (p) join(p.map(q => ({ ...q, b: 0 })));
+            const g = (k: number) => w.filter(p => p[0] === k).map(p => parseFloat(p[1])), ys = g(20), ws = g(41), cp = g(10).map((x, a) => pt(x, ys[a])), sp = mkSpline(deg, g(40), cp, ws.length === cp.length ? ws : undefined);
+            if (sp) { const e = arced({ ...sp, closed: false }); if (e.type === 'poly') join(e.v); }
+            else { const p = spline({ type: 'SPLINE', c: w, sub: [] }); if (p) join(p.map(q => ({ ...q, b: 0 }))); }
           } else return null;
         }
       }
-      if (v.length > 1) loops.push(v);
+      if (v.length > 1) { loops.push(v); fl.push(flag & 17); }
     }
     if (!loops.length) return null;
     const name = S(r, 2).trim().toUpperCase(), solid = N(r, 70) === 1 || N(r, 450) === 1;
@@ -675,8 +679,8 @@ export function readDxf(text: string, soft = false): ImportResult {
       for (let k = 0; k < m && i < c.length; k++) { const a = next(53) / R, p = pt(next(43), next(44)), d = pt(next(45), next(46)), q = next(79), dash: number[] = []; for (let a2 = 0; a2 < q; a2++) dash.push(next(49)); lines.push({ a, p, d, dash }); }
     }
     if (!solid && !lines.length) return null;
-    const grad = N(r, 450) === 1 ? gradOf(c) : undefined; if (grad && !gradExact(grad)) note(converted, tr`Kiểu chuyển màu ${grad.name} → tô gần đúng`);
-    return { type: 'hatch', loops, pattern: solid ? 'SOLID' : name || 'USER', scale: solid ? 1 : N(r, 41, 1) || 1, angle: solid ? 0 : norm(N(r, 52) / R), lines, ...(grad && { grad }) };
+    const isl = N(r, 75); const grad = N(r, 450) === 1 ? gradOf(c) : undefined; if (grad && !gradExact(grad)) note(converted, tr`Kiểu chuyển màu ${grad.name} → tô gần đúng`);
+    return { type: 'hatch', loops, pattern: solid ? 'SOLID' : name || 'USER', scale: solid ? 1 : N(r, 41, 1) || 1, angle: solid ? 0 : norm(N(r, 52) / R), lines, ...(grad && { grad }), ...((isl === 1 || isl === 2) && { isl }), ...((loops.length > 1 || fl[0] !== 1) && { fl }) };
   };
   /** Giá trị ghi đè kiểu kích thước, nằm trong dữ liệu mở rộng: cặp 1070 mã biến, giá trị. */
   const override = (r: Rec, code: number) => { const i = r.c.findIndex(([c, t], i) => c === 1070 && parseInt(t, 10) === code && [1040, 1005].includes(r.c[i + 1]?.[0])); return i < 0 ? undefined : r.c[i + 1][1].trim(); };
@@ -1299,8 +1303,8 @@ export function writeDxf(doc: Doc, pathTo: (x: Ref, img: boolean) => string = x 
       case 'hatch': {
         const solid = e.pattern === 'SOLID', tie = ties.get(e), seed = tie ? seedsOf(e, tie) : null;
         w(0, 'HATCH'); common(p, owner); w(100, 'AcDbHatch', 10, '0.0', 20, '0.0', 30, '0.0', 210, '0.0', 220, '0.0', 230, '1.0', 2, esc(e.pattern), 70, solid ? 1 : 0, 71, tie ? 1 : 0, 91, e.loops.length);
-        e.loops.forEach((v, i) => { w(92, tie ? (e.bond!.flags[i] & (seed ? 0x1d : 0x19)) | 2 : i ? 18 : 3, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, tie?.[i].length ?? 0); tie?.[i].forEach(x => w(330, fixed.get(x)!)); });
-        w(75, 0, 76, PATTERNS[e.pattern] ? 1 : 2);
+        const fl = loopFlags(e); e.loops.forEach((v, i) => { w(92, (tie ? e.bond!.flags[i] & (seed ? 12 : 8) : 0) | fl[i] | 2, 72, 1, 73, 1, 93, v.length); for (const q of v) w(10, f(q.x), 20, f(q.y), 42, f(q.b)); w(97, tie?.[i].length ?? 0); tie?.[i].forEach(x => w(330, fixed.get(x)!)); });
+        w(75, e.isl ?? 0, 76, PATTERNS[e.pattern] ? 1 : 2);
         if (!solid) {
           w(52, f(e.angle * R), 41, f(e.scale), 77, 0, 78, e.lines.length);
           for (const l of e.lines) { w(53, f(l.a * R), 43, f(l.p.x), 44, f(l.p.y), 45, f(l.d.x), 46, f(l.d.y), 79, l.dash.length); l.dash.forEach(d => w(49, f(d))); }

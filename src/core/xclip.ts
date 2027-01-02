@@ -2,7 +2,7 @@
 import { tr } from './lang';
 import { Box, Pt, boxOf, inBox, overlap, polar, pt } from './geom';
 import { Cut, DimS, Entity, InsertS, Shape, TextS, arcShape, bbox, curveAt, dimGeo, isClosed, line, poly, prims, textBox } from './entities';
-import { flatten, inside } from './hatch';
+import { filled, flatten, inside } from './hatch';
 import { cropOf, imgUv } from './image';
 import { leadParts } from './leader';
 import { combine } from './bool';
@@ -47,7 +47,7 @@ export function clipOne(e: Entity, ring: Pt[], inv: boolean, rb: Box = boxOf(rin
       if (whole) return inv ? [] : [e];
       return (e.type === 'dim' ? dimParts(e) : leadParts(e).map(as)).flatMap(p => clipOne(p, ring, inv, rb));
     }
-    case 'hatch': { const l = combine([e.loops], [[poly(ring, true).v]], inv ? 'not' : 'and'), { bond, ...g } = e; return l.length ? [{ ...g, loops: l }] : []; }
+    case 'hatch': { const l = combine([filled(e)], [[poly(ring, true).v]], inv ? 'not' : 'and'), { bond, isl, fl, ...g } = e; return l.length ? [{ ...g, loops: l }] : []; }
     case 'wipe': return area([e.v]).map(v => ({ ...e, v: v.map(p => pt(p.x, p.y)) }));
     case 'image': { const uv = combine([[poly(cropOf(e), true).v]], [[poly(ring.map(p => imgUv(e, p)), true).v]], inv ? 'not' : 'and'), { uncut, ...g } = e; return uv.map(v => ({ ...g, clip: v.map(p => pt(p.x, p.y)) })); }
     case 'viewport': case 'insert': return [e];

@@ -45,7 +45,7 @@ export type AttS = TextS & Props & { tag: string };
 /** Dữ liệu chuyển màu của HATCH (mã 450 đến 470). ang: hướng, radian; shift: độ lệch; tint: độ nhạt khi chỉ có một màu; cols: vị trí 0..1, màu ACI, màu RGB. */
 export interface Grad { name: string; ang: number; shift: number; one?: true; tint: number; cols: { v: number; aci?: number; rgb?: number }[] }
 /** Biên theo quy tắc chẵn lẻ; lines là các họ nét đã co giãn và xoay. */
-export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Chuyển màu; pattern khi đó là SOLID. */ grad?: Grad; /** Liên kết với đường bao. */ bond?: Bond }
+export interface HatchS { type: 'hatch'; loops: Vtx[][]; pattern: string; scale: number; angle: number; lines: HatchLine[]; /** Chuyển màu; pattern khi đó là SOLID. */ grad?: Grad; /** Cách tô khi vòng lồng nhau: 1 chỉ tô vành ngoài cùng, 2 bỏ qua các vòng trong; không có là tô xen kẽ. */ isl?: 1 | 2; /** Cờ từng vòng đọc từ file (mã 92): 1 vòng ngoài, 16 vòng ngoài cùng. Lệch số vòng thì coi như không có. */ fl?: number[]; /** Liên kết với đường bao. */ bond?: Bond }
 /** Còn đúng khi loops chưa đổi và hình các đường bao như lúc đọc. ids: mã đường bao của từng vòng; es: hình của chúng lúc đọc; flags: mã 92. */
 /** Đường bao của vùng gạch, theo từng vòng. loops: chính là loops của vùng gạch lúc nó khớp với đường bao; es: các đối tượng ids lúc đó. */
 export interface Bond { loops: Vtx[][]; ids: number[][]; es: Entity[][]; /** Mã 92; có bit 4 là vòng dò từ điểm bấm. */ flags: number[]; /** Mã 47 chia cho bề hẹp của vùng, đọc từ file. */ px?: number }

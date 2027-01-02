@@ -7,6 +7,7 @@ import { type DimS, type Entity, type PolyS, type Shape, line } from '../src/cor
 import { propOf } from '../src/core/field';
 import { matches } from '../src/core/filter';
 import { type Pt, pt } from '../src/core/geom';
+import { mkHatch } from '../src/core/hatch';
 import { dimGeo } from '../src/core/dimgeo';
 import { type V3, axes, withLift, xf3 } from '../src/core/lift';
 import { Runner } from '../src/core/runner';
@@ -41,4 +42,8 @@ describe('điểm giữ cung của số đo góc', () => {
   }, near = (p: Pt, x: number, y: number) => { expect(p.x).toBeCloseTo(x, 3); expect(p.y).toBeCloseTo(y, 3); };
   it.each([['3,-4', 51.6143, 36.3453], ['-5,-5', 50.7646, 37.4467], ['6,2', 51.0842, 36.9215], ['0,-10', 51.9133, 36.1743]] as const)('dời đỉnh %s', (d, x, y) => { const r = go(d, '23,23', '17,17'); near(r.was.p3, 50.6186, 37.6777); near(r.now.p3, x, y); near(go(d, '23,23', '17,17', '45,45', true).now.p3, x, y); });
   it('dời đầu cạnh và chọn phía khác', () => { near(go('0,10', '57,17', '63,23').now.p3, 47.3369, 42.4208); near(go('3,-4', '23,23', '17,17', '-10,45').was.p3, 0.4744, 53.8194); near(go('3,-4', '23,23', '17,17', '-10,45').now.p3, -2.0322, 52.2091); const g = dimGeo(go('3,-4', '23,23', '17,17').now); expect(Math.hypot(g.at.x - 46.773, g.at.y - 44.367)).toBeLessThan(0.3); });
+});
+it('LIST và FIELD cho diện tích của hatch, trừ lỗ; hatch nghiêng tính số thật', () => {
+  const sq = (a: number, b: number) => [[a, a], [b, a], [b, b], [a, b]].map(([x, y]) => ({ x, y, b: 0 })), h = mkHatch([sq(0, 10), sq(3, 7)], 'SOLID', 1, 0) as Shape, d = new Doc(), e = d.get(d.add(h)) as Entity & Shape;
+  expect(list(e, d)).toContain('84'); expect(propOf(e, 'Area')).toMatchObject({ n: 84 }); expect(trueArea(up(h))).toBeCloseTo(84, 6);
 });

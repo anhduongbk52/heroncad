@@ -8,7 +8,7 @@ export interface Loop { /** Các đường tạo nên từng đoạn của vòng
 export type Regions = Loop[];
 
 const signed = (f: Pt[]) => f.reduce((s, p, i) => { const q = f[(i + 1) % f.length]; return s + (p.x * q.y - q.x * p.y) / 2; }, 0);
-const pbox = (p: Prim): Box => {
+export const pbox = (p: Prim): Box => {
   if (p.k === 's') return boxOf([p.a, p.b]);
   if (p.k === 'b') return boxOf(p.c);
   const r = p.k === 'a' ? p.r : Math.hypot(p.mj.x, p.mj.y);

@@ -5,7 +5,6 @@ import { netArea } from './bool';
 import { tr } from './lang';
 import { Entity, InsertS, Props, Shape, TYPE_NAMES, area, curveLen } from './entities';
 import { insertMat, nameOf } from './blocks';
-import { flatLoops, inside } from './hatch';
 import { generated } from './clip';
 import { compose, transform, type Mat } from './ops';
 import { unitScale } from './xref';
@@ -40,11 +39,6 @@ export const headOf = (c: Col) => c.t || fieldName(c.k);
 export const firstSpec = (blocks: boolean): Spec => ({ src: 'doc', space: 'model', only: blocks ? 'blocks' : 'all', cols: blocks ? [{ k: 'no' }, { k: 'name' }, { k: 'count' }] : [{ k: 'no' }, { k: 'type' }, { k: 'layer' }, { k: 'count' }, { k: 'len', sum: true }], where: [], sort: { k: 'name' }, merge: true, title: blocks ? tr('THỐNG KÊ KHỐI') : tr('THỐNG KÊ'), dec: 2 });
 
 const LIMIT = 1e6;
-/** Diện tích phần được gạch: vòng nằm trong vòng khác là lỗ. */
-function hatchArea(e: Extract<Shape, { type: 'hatch' }>): number {
-  const f = flatLoops(e), ls = e.loops.map((v, i) => ({ a: area({ type: 'poly', closed: true, v }) ?? 0, f: f[i] })).filter(l => l.a > 0);
-  return Math.abs(ls.reduce((s, l) => s + (ls.filter(o => o !== l && o.a > l.a && inside([o.f], l.f[0])).length % 2 ? -l.a : l.a), 0));
-}
 const byLayer = tr('Theo layer'), shut = /^BANG_ACAD_\d+$/i;
 /** Số viết đúng dạng chuẩn thì là số; 007 hay 1.10 có thể là mã hiệu nên giữ là chữ. */
 export const typed = (s: string): Val => { const t = s.trim(); return t && /^-?\d+(\.\d+)?$/.test(t) && String(Number(t)) === t ? Number(t) : s; };
@@ -61,7 +55,7 @@ export function collect(doc: Doc, s: Pick<Spec, 'space' | 'nested' | 'xref' | 'h
       k = `b:${nameOf(g.def)}`; Object.assign(v, { name: nameOf(g.def), x: g.p.x * q, y: g.p.y * q, rot: (((g.rot * 180) / Math.PI) % 360 + 360) % 360, sx: Math.abs(g.sx), sy: Math.abs(g.sy), mirror: g.sx * g.sy < 0 ? tr('Có') : tr('Không') });
       for (const a of (e as InsertS).att ?? []) if (a.tag !== 'HERONPART') v[ATT + a.tag] = typed(a.s);
     } else if (g.type === 'text') { v.text = g.s; v.x = g.p.x * q; v.y = g.p.y * q; v.rot = (((g.rot * 180) / Math.PI) % 360 + 360) % 360; }
-    else if (g.type === 'hatch') v.area = hatchArea(flatOf(g) as typeof g) * q * q;
+    else if (g.type === 'hatch') v.area = trueArea(g)! * q * q;
     else if (g.type !== 'point' && g.type !== 'dim' && g.type !== 'leader' && g.type !== 'xline') { if (g.type !== 'image' && g.type !== 'wipe') v.len = trueLen(g) * q; const a = trueArea(g); if (a !== null && (g.type !== 'poly' || g.closed)) v.area = a * q * q; }
     if (g.type === 'circle' || g.type === 'arc') { v.x = g.c.x * q; v.y = g.c.y * q; } else if (g.type === 'point') { v.x = g.p.x * q; v.y = g.p.y * q; }
     out.push({ k, v });

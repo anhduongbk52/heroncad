@@ -1,7 +1,8 @@
 /** Chiều dài, diện tích thật của hình nằm nghiêng hay hình 3D, đo trong không gian chứ không trên hình chiếu bằng. */
-import { netArea } from './bool';
-import { type PolyS, type Shape, curveLen } from './entities';
+import { netArea, oddArea } from './bool';
+import { type HatchS, type PolyS, type Shape, curveLen } from './entities';
 import { primAt, pt } from './geom';
+import { filled } from './hatch';
 import { type V3, flatOf, toPlane, withLift } from './lift';
 import { type SplineS, bezOf, mkSpline, zSide } from './spline';
 
@@ -36,7 +37,9 @@ export function trueLen(e: Shape): number {
   if (e.type === 'spline') { const s = walk(e, e.lift.zs!).sum; return (m.L = s[s.length - 1]); }
   const v = (e as PolyS).v; return (m.L = v.reduce((s, q, i) => { const r = v[i + 1] ?? ((e as PolyS).closed ? v[0] : q); return s + Math.hypot(r.x - q.x, r.y - q.y, (r.z ?? 0) - (q.z ?? 0)); }, 0));
 }
+/** Diện tích phần được gạch: vòng trong vòng là lỗ, vòng chồng nhau một phần thì phần chung không tô. */
+const hatchArea = (e: HatchS) => oddArea(filled(e));
 /** Diện tích thật, cách tính như lệnh LIST của AutoCAD; null nếu không có nghĩa hoặc hình không nằm trong một mặt phẳng. */
 export function trueArea(e: Shape): number | null {
-  if (!e.lift) return netArea(e); const m = kept(e); if (m.S !== undefined) return m.S; const f = laid(e); return (m.S = f && netArea(f));
+  if (!e.lift && e.type !== 'hatch') return netArea(e); const m = kept(e); if (m.S !== undefined) return m.S; if (e.type === 'hatch') return (m.S = hatchArea(flatOf(e) as HatchS)); const f = laid(e); return (m.S = f && netArea(f));
 }

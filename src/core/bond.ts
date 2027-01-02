@@ -142,7 +142,7 @@ export function follow(e: Hatch, get: Get, had: Get, hit: (id: number) => boolea
     const v = reloop(b.loops[i], b.es[i], l), along = moved && same; es.push(v || along ? l : b.es[i]); // đang hở: giữ hình kín gần nhất, chờ khép lại
     return !v ? (along ? e.loops[i] : b.loops[i]) : along && alike(e.loops[i], v) ? e.loops[i] : v;
   });
-  return { ...e, loops, bond: { ...b, loops, ids: keep.map(i => b.ids[i]), es, flags: keep.map(i => b.flags[i]) } };
+  return { ...e, loops, ...(e.fl?.length === b.loops.length && { fl: keep.map(i => e.fl![i]) }), bond: { ...b, loops, ids: keep.map(i => b.ids[i]), es, flags: keep.map(i => b.flags[i]) } };
 }
 
 /** Bản chép to của from: vùng gạch đi cùng đủ đường bao thì liên kết với các bản chép, còn lại thì thôi. Trả về số vùng mất liên kết. */

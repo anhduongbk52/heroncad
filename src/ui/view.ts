@@ -12,7 +12,7 @@ import { fldMarks, tabShown } from '../core/fldmark';
 import { type Fld, fldOf } from '../core/field';
 import { dimTxt } from '../core/table';
 import { leadEnts, leadParts } from '../core/leader';
-import { gradFill, hatchSegs, spacing } from '../core/hatch';
+import { filled, gradFill, hatchSegs, spacing } from '../core/hatch';
 import { HatchS } from '../core/entities';
 import { FONTS, Face, faceOf } from '../core/style';
 import { type Ink, setText } from '../core/glyphs';
@@ -264,7 +264,7 @@ export class View {
     c.beginPath(); for (const t of g.tris) { t.forEach((p, i) => { const s = this.raw(p); if (i) c.lineTo(s.x, s.y); else c.moveTo(s.x, s.y); }); c.closePath(); } c.fill();
     ink(2); this.text(c, g.text, part); for (const t of g.more) this.text(c, t);
   }
-  private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of e.loops) this.path(c, { type: 'poly', closed: true, v }); }
+  private loops(c: CanvasRenderingContext2D, e: HatchS) { for (const v of filled(e)) this.path(c, { type: 'poly', closed: true, v }); }
   /** tone: màu của vùng chuyển màu sau khi làm mờ layer khóa. */
   hatch(c: CanvasRenderingContext2D, e: HatchS, tone = (x: Color) => cssColor(x)) {
     if (e.grad) {

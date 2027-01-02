@@ -1,9 +1,9 @@
 /** Ghép vùng kín: hợp, giao, trừ. */
-import { Pt, add, ang, bulgePrim, cross, dist, dot, mul, norm, perp, primAt, primTangent, pt, same, sub } from './geom';
+import { Box, Pt, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, intersect, mul, norm, overlap, perp, primAt, primTangent, pt, same, sub } from './geom';
 import { PolyS, Shape, Vtx, area, isClosed, prims } from './entities';
 import { crosses } from './offset';
 import { flatten, inside } from './hatch';
-import { buildRegions, loopsAt, regionAt } from './region';
+import { buildRegions, loopsAt, pbox, regionAt } from './region';
 
 export const closedPoly = (v: Vtx[]): PolyS => ({ type: 'poly', closed: true, v });
 export type BoolOp = 'or' | 'and' | 'not' | 'xor';
@@ -32,11 +32,35 @@ export function netArea(e: Shape): number | null {
     const v = e.v.map((p, i) => (!e.closed && i === e.v.length - 1 ? { ...p, b: 0 } : p)), b = v.reduce((m, p) => Math.max(m, dist(p, v[0])), 1);
     if (crosses(closedPoly(v), 1e-9 * b)) {
       const rs = buildRegions(prims(closedPoly(v))), flat = flatten(v); let s = 0;
-      for (const f of rs) if (f.area > 0) { const q = innerPoint(rs, f); if (q && turns(flat, q)) loopsAt(rs, q)!.forEach((l, i) => { s += i ? -Math.abs(l.area) : Math.abs(l.area); }); }
+      for (const f of rs) if (f.area > 0) { const q = innerPoint(rs, f); if (q && turns(flat, q)) loopsAt(rs, q)!.forEach((l, i) => { const w = area(closedPoly(l.v)) ?? 0; s += i ? -w : w; }); }
       r = s;
     }
   }
   nets.set(e, r); return r;
+}
+/** Diện tích phần nằm trong một số lẻ các vòng. Các vòng cắt hay chạm nhau được dò mặt, nhóm còn lại chỉ xét lồng nhau. */
+export function oddArea(loops: Vtx[][]): number {
+  const L = loops.map(v => { const f = flatten(v), ps = prims(closedPoly(v)); return { v, f, ps, bs: ps.map(pbox), box: boxOf(f) }; }).filter(l => l.v.length > 1), n = L.length, top = L.map((_, i) => i), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
+  const ord = L.map((_, i) => i).sort((a, b) => L[a].box.x0 - L[b].box.x0), near: number[][] = L.map(() => []);
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n && L[ord[b]].box.x0 <= L[ord[a]].box.x1; b++) {
+    const i = ord[a], j = ord[b], p = L[i], q = L[j]; if (!overlap(p.box, q.box)) continue; near[i].push(j); near[j].push(i); if (root(i) === root(j)) continue;
+    const ks = q.ps.filter((_, k) => overlap(q.bs[k], p.box)); if (p.ps.some((s, k) => overlap(p.bs[k], q.box) && ks.some(t => intersect(s, t).length))) top[root(i)] = root(j);
+  }
+  const groups = new Map<number, number[]>(); L.forEach((_, i) => { const r = root(i), g = groups.get(r); if (g) g.push(i); else groups.set(r, [i]); });
+  let sum = 0;
+  for (const [r, g] of groups) {
+    const out = near[g[0]].filter(j => root(j) !== r && inside([L[j].f], L[g[0]].f[0])).length % 2; let s = 0;
+    if (g.length === 1) s = area(closedPoly(L[g[0]].v)) ?? 0;
+    else {
+      const rs = buildRegions(g.flatMap(i => L[i].ps));
+      // Xếp vòng và mặt theo cột để mỗi điểm chỉ phải xét vài hình ở gần
+      const X = g.map(i => L[i].box), x0 = Math.min(...X.map(b => b.x0)), w = (Math.max(...X.map(b => b.x1)) - x0) / Math.min(512, g.length) || 1, col = (x: number) => Math.floor((x - x0) / w), put = <T>(m: Map<number, T[]>, b: Box, v: T) => { for (let k = col(b.x0 - 1e-6); k <= col(b.x1 + 1e-6); k++) { const c = m.get(k); if (c) c.push(v); else m.set(k, [v]); } };
+      const cl = new Map<number, number[]>(), cf = new Map<number, (typeof rs)[number][]>(); g.forEach(i => put(cl, L[i].box, i)); rs.forEach(f => put(cf, f.box, f));
+      for (const f of rs) if (f.area > 0) { const at = new Set<(typeof rs)[number]>(); for (let k = col(f.box.x0 - 1e-6); k <= col(f.box.x1 + 1e-6); k++) cf.get(k)?.forEach(x => { if (overlap(x.box, f.box)) at.add(x); }); const rn = [...at], q = innerPoint(rn, f); if (q && (cl.get(col(q.x)) ?? []).filter(i => inBox(L[i].box, q) && inside([L[i].f], q)).length % 2) loopsAt(rn, q)!.forEach((l, i) => { const w = area(closedPoly(l.v)) ?? 0; s += i ? -w : w; }); }
+    }
+    sum += out ? -s : s;
+  }
+  return Math.abs(sum);
 }
 /** Ghép hai nhóm vòng kín (mỗi nhóm tính chẵn lẻ, nên vòng nằm trong là lỗ). Trả về vòng ngoài đi ngược chiều kim đồng hồ, lỗ đi xuôi chiều. */
 export function combine(A: Vtx[][][], B: Vtx[][][], op: BoolOp): Vtx[][] {

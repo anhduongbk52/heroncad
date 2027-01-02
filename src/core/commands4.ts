@@ -10,7 +10,7 @@ import { wid, widAt } from './width';
 import * as O from './ops';
 import { G, applied, askNum, askOpt, askPt, clone, deg, isPt, moved, num, rect, select, strip, swap, lenOr } from './ask';
 import { atLength, isPick, pickOne } from './commands2';
-import { flatten, inside } from './hatch';
+import { filled, flatten, inside } from './hatch';
 import { buildRegions, regionAt } from './region';
 import type { Cmd, Command, Runner } from './runner';
 
@@ -65,7 +65,7 @@ function* cStar(h: Runner): Cmd {
 export function clipTo(e: Shape, a: Pt, b: Pt): Shape[] | null {
   const box = boxOf([a, b]), eb = bbox(e);
   if (eb.x0 >= box.x0 && eb.x1 <= box.x1 && eb.y0 >= box.y0 && eb.y1 <= box.y1) return [e];
-  if (e.type === 'hatch') { const l = combine([e.loops], [[rect(pt(box.x0, box.y0), pt(box.x1, box.y1)).v]], 'and'); return l.length ? [{ ...e, loops: l }] : []; }
+  if (e.type === 'hatch') { const l = combine([filled(e)], [[rect(pt(box.x0, box.y0), pt(box.x1, box.y1)).v]], 'and'); return l.length ? [{ ...e, loops: l, isl: undefined, fl: undefined }] : []; }
   if (e.type === 'wipe') return combine([[rect(a, b).v]], [[poly(e.v, true).v]], 'and').map(v => ({ ...e, v: v.map(p => pt(p.x, p.y)) }));
   if (e.type === 'image') return combine([[poly([box.x0, box.x1].flatMap((x, i) => (i ? [pt(x, box.y1), pt(x, box.y0)] : [pt(x, box.y0), pt(x, box.y1)])).map(q => imgUv(e, q)), true).v]], [[poly(cropOf(e), true).v]], 'and').map(v => ({ ...e, clip: v.map(p => pt(p.x, p.y)), uncut: undefined }));
   if (e.type === 'point') return [];
