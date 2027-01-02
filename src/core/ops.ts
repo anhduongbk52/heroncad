@@ -11,7 +11,7 @@ import { leadGrips, leadParts, mapLead, moveLeadGrip, stretchLead } from './lead
 import { mapVp, moveVpGrip, vpGrips } from './vport';
 import { mapX } from './dimx';
 import { SplineS, bezOf, cutSpline, fitSpline, joinBez, mkSpline, movePoint, zSide } from './spline';
-import { FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, angLines, rays, inWindow, dimFoot } from './entities';
+import { dimArc, FAR, uTol, xline, edges, Entity, Shape, HatchS, PolyS, Vtx, EllipseS, ArcS, LineS, prims, nearest, isClosed, line, textBox, dimGeo, arcShape, bbox, readable, DimS, angLines, rays, inWindow, dimFoot } from './entities';
 
 import { flipW, inRing, scaleW, wid, widAt } from './width';
 import { chordCut, filletEdges } from './corners';
@@ -456,6 +456,8 @@ function ordFlat(rot: number, was: number): { hx?: number } {
 }
 /** Chân đường gióng thứ nhất trên đường kích thước: nằm trong khung kéo giãn thì cả đường đi theo, như AutoCAD. */
 /** Kéo giãn kích thước theo các điểm đo nằm trong khung; quy tắc đo từ AutoCAD. */
+/** Số đo góc: điểm giữ đường cung nằm ở một phần ba cung, như AutoCAD; dời đỉnh thì bán kính mới tính từ điểm này. */
+export const third = (d: DimS): DimS => { if (d.kind !== 'angular' || d.arc || !d.p4) return d; const a = dimArc(d); return { ...d, p3: polar(a.c, a.r, a.a0 + a.sw / 3) }; };
 function stretchDim(e: DimS, has: (p: Pt) => boolean, d: Pt): DimS {
   const mv = (p: Pt) => (has(p) ? add(p, d) : p), a = has(e.p1), b = has(e.p2);
   if (e.x && a && b) { const { x, ...g } = e; return { ...stretchDim(g, has, d), x: mapX(x, p => add(p, d), 1) }; }
@@ -471,6 +473,7 @@ function stretchDim(e: DimS, has: (p: Pt) => boolean, d: Pt): DimS {
   if (e.kind === 'angular') {
     const l = angLines(e), ps = l ?? [e.p1, e.p2, ...(e.p4 ? [e.p4] : [])], p3 = mv(e.p3); let out: DimS = { ...e, p1: mv(e.p1), p2: mv(e.p2), p3, ...(e.p4 && { p4: mv(e.p4) }) };
     if (l && l.some(has)) { const n = l.map(mv) as NonNullable<DimS['ln']>, c = intersect({ k: 's', a: n[0], b: n[1] }, { k: 's', a: n[2], b: n[3] }, true, true)[0], r = c && rays(c, [n[0], n[1]], [n[2], n[3]], p3); if (r) out = { ...e, p1: r[0], p2: r[1], p3, p4: c, ln: n }; }
+    if (ps.some(has) || has(e.p3)) out = third(out);
     if (!e.tp) return out; if (ps.every(has) || has(e.p3)) return { ...out, tp: add(e.tp, d) }; if (!ps.some(has)) return out; const { tp, ta, ...g } = out; return g; // góc đổi thì chữ dời tay về chỗ mặc định
   }
   const line = has(dimFoot(e, e.p1)) || has(dimFoot(e, e.p2)), out: DimS = { ...e, p1: mv(e.p1), p2: mv(e.p2) };

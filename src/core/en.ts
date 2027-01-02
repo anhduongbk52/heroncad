@@ -1243,6 +1243,7 @@ export const EN: Record<string, string> = {
   "Bán trục nhỏ": "Minor half-axis",
   "Số đỉnh": "Vertices",
   "Khép kín": "Closed",
+  "Không phẳng": "Not planar",
   "Thay đổi": "Varies",
   "Cách dựng": "Method",
   "Số điểm": "Points",

@@ -3,6 +3,7 @@
  * Mỗi lần gọi dùng một Runner riêng nên không đụng tới lệnh, phần chọn hay con trỏ của người dùng,
  * và gộp thành đúng một bước hoàn tác; có lỗi thì trả bản vẽ về như cũ.
  */
+import { trueArea, trueLen } from './true3';
 import { netArea } from './bool';
 import { imgFrame } from './image';
 import { refPath } from './refs';
@@ -60,11 +61,11 @@ const kindOf = (e: Entity) => (e.type === 'poly' ? 'polyline' : e.type === 'wipe
 export function toJson(e: Entity, d?: Doc): J {
   const o: J = { id: e.id, type: kindOf(e), layer: e.layer, ...(e.color !== undefined && { color: e.color }), ...(e.ltype !== undefined && { ltype: e.ltype }), ...(e.lw !== undefined && e.lw >= 0 && { lineweight: e.lw / 100 }), ...(e.lts !== undefined && { ltscale: e.lts }), ...(e.inv && { invisible: true }), ...(d?.groupsOf(e.id).length && { groups: d.groupsOf(e.id).map(g => g.name) }) };
   switch (e.type) {
-    case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(curveLen(e)) };
+    case 'line': return { ...o, from: P(e.a), to: P(e.b), length: r6(trueLen(e as Shape)) };
     case 'circle': return { ...o, center: P(e.c), radius: r6(e.r) };
     case 'arc': return { ...o, center: P(e.c), radius: r6(e.r), start: D(e.a0), end: D(e.a1) };
     case 'ellipse': return { ...o, center: P(e.c), major: P(e.mj), ratio: r6(e.ratio), start: D(e.a0), end: D(e.a1) };
-    case 'poly': return { ...o, points: vs(e.v), closed: e.closed, ...(isWide(e) && (evenWidth(e) === null ? { widths: e.v.map(v => [r6(v.w0 ?? 0), r6(v.w1 ?? 0)]) } : { width: r6(evenWidth(e)!) })), length: r6(curveLen(e)), ...(e.closed && { area: r6(netArea(e) ?? 0) }) };
+    case 'poly': return { ...o, points: vs(e.v), closed: e.closed, ...(isWide(e) && (evenWidth(e) === null ? { widths: e.v.map(v => [r6(v.w0 ?? 0), r6(v.w1 ?? 0)]) } : { width: r6(evenWidth(e)!) })), length: r6(trueLen(e as Shape)), ...(e.closed && { area: trueArea(e as Shape) === null ? null : r6(trueArea(e as Shape)!) }) };
     case 'wipe': return { ...o, points: e.v.map(P), area: r6(netArea(e) ?? 0) };
     case 'image': return { ...o, path: e.def.path, status: e.def.state, at: P(e.o), width: r6(len(e.u)), height: r6(len(e.v)), rotation: D(ang(e.u)), pixels: [e.def.w, e.def.h], ...(e.clip && !e.uncut && { clip: imgFrame(e).map(P) }) };
     case 'spline': return { ...o, points: (e.fit ?? e.c).map(P), closed: e.closed, ...(!e.fit && { controlPoints: true }) };

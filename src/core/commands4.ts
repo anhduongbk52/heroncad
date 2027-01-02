@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung ngoài AutoCAD: ghép hình, cắt theo khung, chia đoạn, chọn chuỗi nét, căn hàng, sửa đỉnh. */
+import { trueLen } from './true3';
 import { into, isWorld, outOf } from './ucs';
 import { cropOf, imgUv } from './image';
 import { sizeLead } from './leader';
@@ -210,7 +211,7 @@ function* cInvert(h: Runner): Cmd { h.sel = new Set(free(h).map(e => e.id).filte
 function* cSumLength(h: Runner): Cmd {
   const es = (yield* select(h, tr('Chọn các đường cần cộng chiều dài, Enter để tính'))).filter(e => prims(e).length && e.type !== 'xline'), by = new Map<string, { n: number; l: number }>();
   if (!es.length) throw new O.OpError(tr('Chưa chọn đường nào đo được chiều dài.'));
-  for (const e of es) { const s = by.get(e.layer) ?? { n: 0, l: 0 }; s.n++; s.l += curveLen(e); by.set(e.layer, s); }
+  for (const e of es) { const s = by.get(e.layer) ?? { n: 0, l: 0 }; s.n++; s.l += trueLen(e as Shape); by.set(e.layer, s); }
   if (by.size > 1) for (const [k, s] of [...by].sort((a, b) => b[1].l - a[1].l).slice(0, 20)) h.log(tr`  ${k}: ${s.n} đường, dài ${num(s.l)}`);
   h.log(tr`Tổng chiều dài ${es.length} đường = ${num([...by.values()].reduce((s, x) => s + x.l, 0))}`);
 }

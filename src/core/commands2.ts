@@ -1,4 +1,5 @@
 /** Các lệnh bổ sung theo AutoCAD: dấu tâm, chuỗi kích thước, chia đều, sao chép thuộc tính, layer, dọn dẹp... */
+import { trueArea, trueLen, walk } from './true3';
 import { netArea } from './bool';
 import { type Lift, axes, flatOf as flatOf3, levelOf, withLift, xf3 } from './lift';
 import { WORLD, flatOf, into, isWorld } from './ucs';
@@ -55,7 +56,7 @@ export const round = (e: Entity, q: Pt): { c: Pt; r: number } | null => {
 };
 const chained = (e: Entity): e is Entity & DimS => e.type === 'dim' && (e.kind === 'linear' || e.kind === 'aligned' || (e.kind === 'angular' && !e.arc && !!e.p4));
 const lastDim = (h: Runner) => h.doc.list().filter(chained).at(-1);
-const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => ({ type: 'dim', rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps(d.kind), ...d });
+const mkDim = (h: Runner, d: Pick<DimS, 'kind' | 'p1' | 'p2' | 'p3'> & Partial<DimS>): DimS => O.third({ type: 'dim', rot: 0, ...flatOf(h.ucs), ...h.doc.dimProps(d.kind), ...d });
 
 // ---------- Dấu tâm và đường tâm ----------
 /** Theo biến DIMCEN: dương = dấu cộng, âm = thêm đường tâm vượt ra ngoài đường tròn, 0 = không vẽ. */
@@ -374,9 +375,7 @@ function along3(e: Entity): { L: number; at: (s: number) => { p: Pt; t: Pt; put:
     return { L: g.reduce((a, b) => a + b, 0), at: s => { let i = 0; while (i < g.length - 1 && s > g[i]) s -= g[i++]; const k = g[i] ? s / g[i] : 0, a = v[i], b = v[i + 1], z = a.z + (b.z - a.z) * k; return { p: lerp(a.p, b.p, k), t: same(a.p, b.p) ? pt(1, 0) : unit(sub(b.p, a.p)), put: x => withLift(x, { z }) }; } };
   }
   if (l?.zs && e.type === 'spline') {
-    // Chiều dài cộng từ các dây cung ngắn trong không gian
-    const a = bezOf(e), b = bezOf(zSide(e, l.zs)), N = Math.max(64, Math.ceil(4000 / a.length)), at = (i: number, k: number) => { const p = primAt(a[i], k); return { x: p.x, y: p.y, z: primAt(b[i], k).y }; }, sum: number[] = [0], ps = [at(0, 0)];
-    a.forEach((_, i) => { for (let j = 1; j <= N; j++) { const p = at(i, j / N), q = ps[ps.length - 1]; sum.push(sum[sum.length - 1] + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z)); ps.push(p); } });
+    const { a, N, at, sum } = walk(e, l.zs);
     return { L: sum[sum.length - 1], at: s => { let lo = 0, hi = sum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (sum[m] <= s) lo = m; else hi = m; } const k = (lo + (sum[hi] > sum[lo] ? Math.min(1, Math.max(0, (s - sum[lo]) / (sum[hi] - sum[lo]))) : 0)) / N, i = Math.min(a.length - 1, Math.floor(k)), p = at(i, k - i); return { p: pt(p.x, p.y), t: primTangent(a[i], k - i), put: x => withLift(x, { z: p.z }) }; } };
   }
   const z = levelOf(e); if (z === null) throw new O.OpError(tr('Chưa chia được đường cong 3D này.'));
@@ -617,7 +616,7 @@ const at = (p: Pt) => `(${num(p.x)}, ${num(p.y)})`;
 /** u: hệ trục để đọc tọa độ và góc. */
 export function describe(e: Entity, d: Doc, u = WORLD): string {
   if (!isWorld(u)) e = O.transform(e as Shape, into(u)) as Entity;
-  const L = curveLen(e), S = prims(e).length ? netArea(e) : null, more: string[] = [];
+  const L = trueLen(e as Shape), S = prims(e).length ? trueArea(e as Shape) : null, more: string[] = [];
   const l = (e as Shape).lift, at3 = (p: Pt, z = 0) => (l ? `(${num(p.x)}, ${num(p.y)}, ${num(z)})` : at(p));
   if (e.type === 'line') more.push(tr`từ ${at3(e.a, l?.z)} đến ${at3(e.b, l?.z1)}`, tr`góc ${num(norm(ang(sub(e.b, e.a))) / deg)}°`);
   else if (e.type === 'circle' || e.type === 'arc') more.push(tr`tâm ${at(e.c)}`, tr`bán kính ${num(e.r)}`);
@@ -625,7 +624,7 @@ export function describe(e: Entity, d: Doc, u = WORLD): string {
   else if (e.type === 'text') more.push(`"${e.s}"`, tr`tại ${at(e.p)}`, tr`cao ${num(e.h)}`); else if (e.type === 'point') more.push(tr`tại ${at(e.p)}`);
   else if (e.type === 'dim') more.push(tr`giá trị ${num(dimValue(e))}`); else if (e.type === 'insert') more.push(`"${nameOf(e.def)}"`, tr`tại ${at(e.p)}`, tr`tỷ lệ ${num(e.sx)}`, tr`góc ${num(e.rot / deg)}°`); else if (e.type === 'wipe') more.push(tr`${e.v.length} đỉnh`); else if (e.type === 'image') more.push(`"${e.def.name}"`, refPath(e.def, d.path), tr`tại ${at(e.o)}`, `${num(len(e.u))} × ${num(len(e.v))}`, tr`góc ${num(ang(e.u) / deg)}°`); else if (e.type === 'hatch') more.push(e.pattern); else if (e.type === 'viewport') more.push(tr`tỷ lệ ${scaleText(e.k * (d.layouts.find(l => l.id === e.sp)?.u ?? 1))}`, tr`khổ ${num(e.w)} × ${num(e.h)}`, ...(e.lock ? [tr('khóa tỷ lệ')] : []), ...(e.off ? [tr('đang tắt')] : [])); else if (e.type === 'leader') more.push(...(e.text ? [`"${e.text.s}"`, tr`cao ${num(e.text.h)}`] : []), tr`${e.arms.reduce((n, a) => n + a.lines.length, 0)} mũi tên`, tr`tại ${at(e.arms[0].p)}`);
   if (l?.s) more.push(tr('nằm nghiêng trong không gian')); else if (l?.d3 && e.type === 'poly') { const z = e.v.map(q => q.z ?? 0); more.push(tr`cao độ Z từ ${num(Math.min(...z))} đến ${num(Math.max(...z))}`); } else if (l?.z && e.type !== 'line') more.push(tr`cao độ Z ${num(l.z)}`);
-  if (L) more.push(tr`dài ${num(e.type === 'line' && l ? Math.hypot(L, (l.z1 ?? 0) - (l.z ?? 0)) : L)}`);
+  if (L) more.push(tr`dài ${num(L)}`);
   if (S) more.push(tr`diện tích ${num(S)}`);
   return `${TYPE_NAMES[e.type]}: ${more.join(', ')}; layer ${e.layer}${e.ltype ? tr`, nét ${e.ltype === 'BYBLOCK' ? 'ByBlock' : e.ltype}` : ''}${e.lts ? tr`, tỷ lệ nét ${e.lts}` : ''}${e.lw !== undefined && e.lw >= 0 ? tr`, dày ${(e.lw / 100).toFixed(2)} mm` : ''}${d.isEditable(e) ? '' : tr(', đang khóa')}`;
 }

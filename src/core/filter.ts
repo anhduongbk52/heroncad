@@ -1,4 +1,5 @@
 /** Lọc chọn đối tượng theo thuộc tính (QSELECT, FILTER). */
+import { trueArea, trueLen } from './true3';
 import { netArea } from './bool';
 import { nameOf } from './blocks';
 import { tr } from './lang';
@@ -12,8 +13,8 @@ export interface Criteria { type?: Entity['type']; layer?: string; color?: Color
 const measure = (e: Entity, p: Prop): number | null => {
   switch (p) {
     case 'r': return e.type === 'circle' || e.type === 'arc' ? e.r : null;
-    case 'len': return curveLen(e) || null;
-    case 'area': return netArea(e);
+    case 'len': return trueLen(e) || null;
+    case 'area': return trueArea(e);
     case 'h': return e.type === 'text' || e.type === 'dim' ? e.h : e.type === 'leader' ? e.text?.h ?? null : null;
     case 'val': return e.type === 'dim' ? dimValue(e) : null;
     case 'lts': return e.lts ?? 1;

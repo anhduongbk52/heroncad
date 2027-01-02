@@ -1,4 +1,5 @@
 /** Trường (FIELD) và biểu thức: mã viết như AutoCAD, %<\AcVar Date \f "d/M/yyyy">%. Tham chiếu đối tượng dùng id trong bản vẽ: %<\_ObjId 12>%. */
+import { trueArea, trueLen } from './true3';
 import { netArea } from './bool';
 import { nameOf } from './blocks';
 import { locale } from './lang';
@@ -88,12 +89,12 @@ type Val = { n: number; ang?: boolean } | { s: string } | { p: Pt };
 const N = (n: number | null | undefined): Val | null => (n === null || n === undefined ? null : { n });
 /** Các thuộc tính đọc được, tên như AutoCAD. */
 export function propOf(e: Shape & { layer?: string; ltype?: string; lts?: number }, name: string): Val | null {
-  const len = () => { const l = curveLen(e); return l > 0 ? N(l) : null; };
+  const len = () => { const l = trueLen(e); return l > 0 ? N(l) : null; };
   switch (name.toLowerCase()) {
     case 'layer': return { s: e.layer ?? '0' };
     case 'linetype': return { s: e.ltype ?? 'ByLayer' };
     case 'linetypescale': return N(e.lts ?? 1);
-    case 'area': return N(netArea(e));
+    case 'area': return N(trueArea(e));
     case 'length': case 'arclength': case 'perimeter': case 'circumference': return len();
     case 'radius': return e.type === 'circle' || e.type === 'arc' ? N(e.r) : null;
     case 'diameter': return e.type === 'circle' ? N(2 * e.r) : null;

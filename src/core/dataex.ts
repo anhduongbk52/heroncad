@@ -1,4 +1,6 @@
 /** Trích số liệu: đếm khối, đọc thuộc tính, layer, chiều dài, diện tích rồi lọc, gộp, xếp thành bảng, XLSX hoặc CSV. */
+import { trueArea, trueLen } from './true3';
+import { flatOf } from './lift';
 import { netArea } from './bool';
 import { tr } from './lang';
 import { Entity, InsertS, Props, Shape, TYPE_NAMES, area, curveLen } from './entities';
@@ -59,8 +61,8 @@ export function collect(doc: Doc, s: Pick<Spec, 'space' | 'nested' | 'xref' | 'h
       k = `b:${nameOf(g.def)}`; Object.assign(v, { name: nameOf(g.def), x: g.p.x * q, y: g.p.y * q, rot: (((g.rot * 180) / Math.PI) % 360 + 360) % 360, sx: Math.abs(g.sx), sy: Math.abs(g.sy), mirror: g.sx * g.sy < 0 ? tr('Có') : tr('Không') });
       for (const a of (e as InsertS).att ?? []) if (a.tag !== 'HERONPART') v[ATT + a.tag] = typed(a.s);
     } else if (g.type === 'text') { v.text = g.s; v.x = g.p.x * q; v.y = g.p.y * q; v.rot = (((g.rot * 180) / Math.PI) % 360 + 360) % 360; }
-    else if (g.type === 'hatch') v.area = hatchArea(g) * q * q;
-    else if (g.type !== 'point' && g.type !== 'dim' && g.type !== 'leader' && g.type !== 'xline') { if (g.type !== 'image' && g.type !== 'wipe') v.len = curveLen(g) * q; const a = netArea(g); if (a !== null && (g.type !== 'poly' || g.closed)) v.area = a * q * q; }
+    else if (g.type === 'hatch') v.area = hatchArea(flatOf(g) as typeof g) * q * q;
+    else if (g.type !== 'point' && g.type !== 'dim' && g.type !== 'leader' && g.type !== 'xline') { if (g.type !== 'image' && g.type !== 'wipe') v.len = trueLen(g) * q; const a = trueArea(g); if (a !== null && (g.type !== 'poly' || g.closed)) v.area = a * q * q; }
     if (g.type === 'circle' || g.type === 'arc') { v.x = g.c.x * q; v.y = g.c.y * q; } else if (g.type === 'point') { v.x = g.p.x * q; v.y = g.p.y * q; }
     out.push({ k, v });
   };
