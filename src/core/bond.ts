@@ -139,9 +139,9 @@ export function follow(e: Hatch, get: Get, had: Get, hit: (id: number) => boolea
   if (moved && !edited.some(Boolean)) return { ...e, bond: { ...b, loops: e.loops } };
   if (now.some((l, i) => l.length === 1 && split(b.es[i][0], l[0]))) return loose(e);
   if (!stale.some(Boolean)) return moved ? { ...e, loops: b.loops } : e;
-  const flat = b.loops.map(flatten), dead = now.map(l => l.every(x => !x)), twin = moved ? [] : twins(b.loops), keep: number[] = [];
+  const flat = b.loops.map(flatten), dead = now.map(l => l.every(x => !x)), slid = moved && shifted(b.loops, e.loops), twin = slid ? [] : twins(b.loops), keep: number[] = [];
   for (let i = 0; i < now.length; i++) {
-    if (twin[i] >= 0 && b.flags[i] & 4) continue; // vòng lấy hai lần do bấm hai vùng lồng nhau: sửa đường bao là AutoCAD chỉ giữ một
+    if (twin[i] >= 0 && b.flags[i] & 4) continue; // vòng lấy hai lần do bấm hai vùng lồng nhau: sửa đường bao, xoay, lật, phóng là AutoCAD chỉ giữ một. Chỉ dời thì để nguyên cho vùng tô khỏi đổi
     if (now[i].every(Boolean)) { keep.push(i); continue; }
     if (!dead[i] || !flat.some((f, k) => k !== i && !dead[k] && area(f) > area(flat[i]) && inside([f], flat[i][0]))) return loose(e);
   }
@@ -154,20 +154,22 @@ export function follow(e: Hatch, get: Get, had: Get, hit: (id: number) => boolea
   return { ...e, loops, fl: whole ? e.fl : undefined, bond: { ...b, loops, ids: keep.map(i => b.ids[i]), es, flags: keep.map(i => b.flags[i]) } };
 }
 
-/** Bản chép to của from: vùng gạch đi cùng đủ đường bao thì liên kết với các bản chép, còn lại thì thôi. Trả về số vùng mất liên kết. */
-export function rebond(from: readonly Entity[], to: Entity[]): number {
+/** Bản chép to của from: vùng gạch đi cùng đủ đường bao thì liên kết với các bản chép, còn lại thì thôi. whole: chỉ đổi hệ trục, giữ mọi vòng. Trả về số vùng mất liên kết. */
+export function rebond(from: readonly Entity[], to: Entity[], whole = false): number {
   if (!from.some(e => isHatch(e) && e.bond)) return 0;
   const at = new Map(from.map((e, i) => [e.id, i])); let lost = 0;
   const next = from.map((e, i): Entity => {
     const n = to[i]; if (!isHatch(e) || !e.bond || !isHatch(n)) return n;
     const b = e.bond; if (!b.ids.flat().every(k => at.has(k) && to[at.get(k)!])) { lost++; return loose(n); }
     const old = b.loops === e.loops && b.ids.some((l, k) => l.some((x, j) => !still(from[at.get(x)!], b.es[k][j]))); // đường bao đã đổi mà vùng gạch chưa kịp theo, hoặc đang hở
-    return { ...n, bond: { ...b, loops: n.loops, ids: b.ids.map(l => l.map(k => to[at.get(k)!].id)), es: old ? b.es : b.ids.map(l => l.map(k => to[at.get(k)!])) } };
+    const ids = b.ids.map(l => l.map(k => to[at.get(k)!].id)), es = old ? b.es : b.ids.map(l => l.map(k => to[at.get(k)!])), t = whole || old || shifted(e.loops, n.loops) ? [] : twins(n.loops), on = <T>(l: T[]) => l.filter((_, k) => !(t[k] >= 0 && b.flags[k] & 4));
+    if (!t.some((k, j) => k >= 0 && b.flags[j] & 4)) return { ...n, bond: { ...b, loops: n.loops, ids, es } };
+    const loops = on(n.loops); return { ...n, loops, fl: undefined, bond: { ...b, loops, ids: on(ids), es: on(es), flags: on(b.flags) } }; // chép kèm xoay, lật: như khi xoay, lật chính nó
   });
   next.forEach((e, i) => { to[i] = e; }); return lost;
 }
 /** Hình của khối: vùng gạch chỉ giữ liên kết với đường bao cùng nằm trong khối; trường trỏ theo hình trong khối. */
-export const inBlock = (es: readonly Entity[], to: Entity[] = [...es]): Entity[] => { rebond(es, to); rebondDims(es, to); localize(es, to); return to; };
+export const inBlock = (es: readonly Entity[], to: Entity[] = [...es]): Entity[] => { rebond(es, to, true); rebondDims(es, to); localize(es, to); return to; };
 /** Những vòng của một mạng đường, kèm ít đối tượng nhất đủ tạo nên từng vòng. */
 export const rimsOf = (ls: readonly Loop[], es: readonly Entity[]): Rim[] => ls.map(l => {
   let rest = l.segs; const out: Entity[] = [];

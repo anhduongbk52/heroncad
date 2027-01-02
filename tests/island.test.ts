@@ -98,6 +98,14 @@ describe('dò đảo như AutoCAD (đo bằng AutoCAD 2027)', () => {
     const go = (...c: string[]) => { const b = bench(1, null, [O(12, 0, 8), O(12, 0, 20), P(R(-32, -25.6, 32, 25.6))]), e = b.one(); expect(loopFlags(e)).toEqual([16, 17, 1]); b.d.replace(e.id, { ...e, fl: [16, 0, 1] }); b.h.sel = new Set(b.d.list().map(x => x.id)); b.h.start(c[0]); c.slice(1).forEach(s => b.h.submit(s)); expect(b.one().bond).toBeDefined(); return b.one().fl; };
     expect(go('MOVE', '0,0', '13.7,5.3')).toEqual([16, 0, 1]); expect(go('ROTATE', '0,0', '33')).toBeUndefined();
   });
+  it('bấm hai vùng lồng nhau rồi lật, xoay, phóng: vòng lấy hai lần còn một, vùng tô không lệ thuộc hướng elip (AutoCAD)', () => {
+    const ring = Math.PI * (33 * 33 - 18 * 12.6);
+    for (const a of [0, 20, 90, 140, 180, 320]) for (const keep of ['', 'N']) for (const c of [['MIRROR', '-100,7', '3,90', keep || 'Y'], ['MIRROR', '50,0', '50,1', keep || 'Y'], keep ? ['ROTATE', '90,9', 'C', '33'] : ['ROTATE', '90,9', '100'], ...(keep ? [] : [['SCALE', '9,9', '1.7']])]) {
+      const t = (a * Math.PI) / 180, b = bench(1, [[25.3, 0.37], [2.1, 1.37]], [O(0, 0, 33), { type: 'ellipse', c: pt(0, 0), mj: pt(18 * Math.cos(t), 18 * Math.sin(t)), ratio: 0.7, a0: 0, a1: 2 * Math.PI }]);
+      b.h.sel = new Set(b.d.list().map(e => e.id)); b.h.start(c[0]); c.slice(1).forEach(s => b.h.submit(s)); const hs = b.d.list().filter((e): e is Entity & HatchS => e.type === 'hatch');
+      expect(hs).toHaveLength(keep ? 2 : 1); const two = hs.find(x => x.loops.length === 2)!; expect(loopFlags(two), c.join()).toEqual([1, 16]); expect(two.bond!.ids).toHaveLength(2); expect(trueArea(two as Shape)! / (c[0] === 'SCALE' ? 2.89 : 1)).toBeCloseTo(ring, 1); if (keep) expect(hs.find(x => x !== two)!.loops).toHaveLength(3);
+    }
+  });
   it('hình nằm giữa nhóm đảo cắt nhau là đảo riêng', () => {
     const F = P(R(0, 0, 100, 100)), AB = [O(40, 50, 25), O(65, 50, 25)], u = 3159.26;
     for (const [s, n, a] of [[[O(40, 50, 6)], 3, 113.1], [[O(40, 46, 6), O(40, 54, 6)], 3, 201.4], [[O(40, 42, 4), O(40, 58, 4)], 4, 100.5], [[O(40, 50, 8), O(40, 50, 3)], 4, 201.06 - 28.27], [[P(R(30, 40, 75, 60))], 3, 900]] as [Shape[], number, number][]) {
