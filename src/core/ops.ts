@@ -547,7 +547,7 @@ export function stretch(e: Shape, b: Box | Box[], d: Pt): Shape {
     case 'text': case 'point': return { ...e, p: mv(e.p) };
     case 'viewport': return e.clip ? (has(e.c) ? transform(e, translate(d)) : e) : (() => { const g = vpGrips(e).slice(0, 4), hit = g.map(p => has(p)); if (hit.every(x => x)) return transform(e, translate(d)); const i = hit.indexOf(true); if (i < 0) return e; const two = (j: number) => hit[(i + j) % 4], side = two(1) ? i : two(3) ? (i + 3) % 4 : -1, q = g[side < 0 ? i : side], v = side < 0 ? d : side % 2 ? pt(d.x, 0) : pt(0, d.y); return moveVpGrip(e, side < 0 ? i : side, add(q, v)); })();
     case 'leader': return stretchLead(e, p => has(p), d);
-    case 'hatch': return { ...e, loops: e.loops.map(v => bend(v, v.map(mv), true)) };
+    case 'hatch': { if (e.bond) return e; const k = bbox(e); return has(pt((k.x0 + k.x1) / 2, (k.y0 + k.y1) / 2)) ? transform(e, translate(d)) : e; } // như AutoCAD: không tự méo. Có liên kết thì theo đường bao (bond.ts), không thì dời nguyên khi tâm khung bao nằm trong khung chọn
     case 'xline': return { ...e, p: mv(e.p) };
     case 'spline': if (e.lift?.zs) return { ...e, c: e.c.map(mv), fit: undefined }; return (e.fit ? fitSpline(e.fit.map(mv), e.closed) : mkSpline(e.deg, e.knots, e.c.map(mv), e.w)) ?? e;
     case 'insert': return has(e.p) ? transform(e, translate(d)) : e;

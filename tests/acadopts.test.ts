@@ -5,9 +5,10 @@ import { Runner } from '../src/core/runner';
 import { COMMANDS } from '../src/core/commands';
 import { Scr } from '../src/core/scr';
 import { readDxf, writeDxf } from '../src/core/dxf';
-import { type CircleS, type DimS, type Entity, type InsertS, type LineS, type PolyS, type TextS, dimGeo, dimValue, textBox } from '../src/core/entities';
+import { type CircleS, type DimS, type Entity, type InsertS, type LineS, type PolyS, type TextS, bbox, dimGeo, dimValue, textBox } from '../src/core/entities';
 import { jogPts } from '../src/core/dimx';
 import { seat } from '../src/core/dimgeo';
+import { trueArea } from '../src/core/true3';
 import type { Pt } from '../src/core/geom';
 
 const play = (d: Doc, ...ls: string[]) => {
@@ -73,7 +74,9 @@ describe('kích thước', () => {
   });
   it('chữ kéo ra còn đè đầu đường kích thước thì bị đẩy hẳn ra ngoài mũi tên', () => {
     const t = (q: string) => seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60'), 'DIMTEDIT', q))).x; for (const [q, x] of [[77, 77], [80.5, 84.918], [82, 84.918], [84, 84.918], [85.3, 85.3], [19.5, 15.082], [16, 15.082], [14.7, 14.7]]) expect(Math.abs(t(`${q},63`) - x)).toBeLessThan(0.06);
-    for (const q of [82, 99, 106, 51]) expect(seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60', 'DIMEDIT|O|ALL||60'), 'DIMTEDIT', `${q},60`))).x).toBeCloseTo(q); // đường gióng nghiêng: đầu đường ở chỗ khác, không đẩy theo chân gióng
+    for (const q of [82, 99, 106, 51]) expect(seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60', 'DIMEDIT|O|ALL||60'), 'DIMTEDIT', `${q},60`))).x).toBeCloseTo(q); // đường gióng nghiêng: đầu đường ở chỗ khác chân gióng
+    // Chữ kéo lệch khỏi đường cũ: hai đầu trượt theo, trong hay ngoài xét theo đầu cũ, đẩy theo đầu mới
+    for (const [q, x] of [['47,60', 43.949], ['101,60', 105.125], ['96,50', 96], ['99,50', 89.516], ['39,50', 38.176], ['101,50', 101], ['48,70', 48], ['52,70', 59.559], ['110,70', 110.899]] as const) expect(Math.abs(seat(dim(edit(run('DIMLINEAR|20,10|80,25|H|50,60', 'DIMEDIT|O|ALL||60'), 'DIMTEDIT', q))).x - x), q).toBeLessThan(0.06);
     expect(Math.abs(seat(dim(run('DIMLINEAR|20,10|80,25|H|50,60', 'STRETCH|C|44,57|56,67||0,0|31,0'))).x - 84.918)).toBeLessThan(0.06);
   });
   it('DIMJOGGED: góc gập đặt riêng trong DXF là radian, file HeronCAD cũ ghi độ; chữ mang cờ đã dời', () => {
@@ -112,5 +115,22 @@ describe('tùy chọn lệnh', () => {
     const f = at('ATTDEF|L||TAG1|Hoi|MD|J|F|3,3|30,3|2'); expect(f.fix).toBeUndefined(); expect(textBox({ ...f, s: 'TAG1' }).x1).toBeCloseTo(27); // co theo mã thuộc tính
     const d = new Doc(), h = new Runner(d); h.register(COMMANDS); const go = (...k: string[]) => { h.start('ATTDEF'); k.forEach(s => h.submit(s)); }; go('I', '', 'T1', 'H', 'V', '3,3', '2', '0'); go('', 'T2', 'H', 'V', '3,13', '2', '0'); go('I', '', 'T3', 'H', 'V', '3,23', '2', '0'); expect(d.list().map(e => !!(e as TextS).hid)).toEqual([true, true, false]);
     const m = again(run('ATTDEF|M||TAG1|Hoi|mot\\Phai|3,3|2|0')); expect(last<TextS>(m)).toMatchObject({ s: 'mot\nhai', tag: 'TAG1' });
+  });
+});
+
+describe('lỗi cũ sau bản 0.1.11', () => {
+  it('DIMLINEAR góc xoay: chỗ đặt vẫn chọn đo theo góc đó hay vuông góc với nó', () => {
+    for (const [l, v] of [['20,10|80,25|R|60|50,60', 44.462], ['20,10|80,25|R|90|50,60', 60], ['10,20|30,80|R|0|120,30', 60], ['10,20|30,80|R|-20|50,60', 63.222], ['60,40|20,20|R|60|50,60', 24.641], ['10,20|30,80|R|0|45,20', 20], ['10,20|30,80|45,20', 20], ['10,20|30,80|45,50', 60], ['20,10|80,25|R|30|50,60', 59.462]] as const) expect(dimValue(dim(run(`DIMLINEAR|${l}`))), l).toBeCloseTo(v, 2);
+  });
+  it('STRETCH qua một phần vùng gạch: không méo, chỉ theo đường bao liên kết', () => {
+    const go = (assoc: number, shape: string) => { const d = run(shape, `HPASSOC|${assoc}`, '-HATCH|P|ANSI31|1|0|S|ALL||', 'STRETCH|C|15,-15|45,45||0,0|10,0'); return d.list().find(e => e.type === 'hatch')!; };
+    for (const a of [0, 1]) expect(trueArea(go(a, 'CIRCLE|10,10|20') as never)).toBeCloseTo(400 * Math.PI, 0);
+    expect((go(1, 'CIRCLE|10,10|20') as { bond?: unknown }).bond).toBeTruthy();
+    // Không liên kết: tâm khung bao nằm trong khung chọn thì dời nguyên. Liên kết: theo đường bao, không đường bao nào đổi mà tâm ở trong khung thì dời một mình
+    const at = (assoc: number, box: string, ...shapes: string[]) => { const e = run(...shapes, `HPASSOC|${assoc}`, '-HATCH|P|ANSI31|1|0|S|ALL||', `STRETCH|C|${box}||0,0|7,4`).list().find(e => e.type === 'hatch')!, b = bbox(e); return [b.x0, b.y0, b.x1, b.y1].map(v => Math.round(v * 100) / 100).join(); };
+    const R = 'RECTANG|0,0|60,40', P2 = ['RECTANG|0,0|20,20', 'RECTANG|60,30|80,50'];
+    for (const a of [0, 1]) for (const box of ['-5,-5|70,50', '26,16|34,24']) expect(at(a, box, R), box).toBe('7,4,67,44');
+    expect(at(0, '35,20|90,60', ...P2)).toBe('7,4,87,54'); expect(at(0, '55,25|90,60', ...P2)).toBe('0,0,80,50'); expect(at(1, '55,25|90,60', ...P2)).toBe('0,0,87,54'); expect(at(1, '35,20|90,60', ...P2)).toBe('0,0,87,54');
+    expect(trueArea(go(0, 'RECTANG|0,0|20,20') as never)).toBeCloseTo(400, 3); expect(trueArea(go(1, 'RECTANG|0,0|20,20') as never)).toBeCloseTo(600, 3);
   });
 });

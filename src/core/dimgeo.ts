@@ -169,12 +169,13 @@ export function seated(d: DimS, q: Pt): DimS {
   if (d.kind === 'angular') { const c = d.p4!, r = dist(c, q); if (r < 1e-9) return { ...d, tp: q }; return { ...d, p3: add(c, mul(unit(sub(d.p3, c)), r)), tp: add(q, rise(d, q)) }; }
   const n = lineUp(d); return { ...d, p3: add(d.p3, mul(n, dot(sub(q, d.p3), n))), tp: add(q, rise(d, q)) };
 }
-/** Chữ người dùng vừa đặt tại q mà còn đè lên đầu đường kích thước thì AutoCAD đẩy hẳn ra ngoài mũi tên. Đường gióng nghiêng thì AutoCAD theo luật khác, chưa rõ: để chữ đúng chỗ đặt. */
+/** Chữ người dùng vừa đặt tại q mà còn đè lên đầu đường kích thước thì AutoCAD đẩy hẳn ra ngoài mũi tên. Đường gióng nghiêng thì đường kích thước dời theo chữ kéo hai đầu trượt đi: xét chữ ở trong hay ngoài theo đầu cũ, đẩy theo đầu mới. */
 export function placed(d: DimS, q: Pt): DimS {
-  const e = seated(d, q); if (!rides(d) || d.kind === 'angular' || d.ob !== undefined) return e;
+  const e = seated(d, q); if (!rides(d) || d.kind === 'angular') return e;
   const u = d.kind === 'linear' ? polar(pt(0, 0), 1, d.rot) : unit(sub(d.p2, d.p1)), g = dimGeo(e).text; if (Math.abs(cross(polar(pt(0, 0), 1, g.rot), u)) > 1e-6) return e;
-  const { s, k } = styleOf(d), b = textBox(g), t = dot(q, u), [lo, hi] = [dot(d.p1, u), dot(d.p2, u)].sort((a, c) => a - c), w = (b.x1 - b.x0) / 2 + (Math.abs(s.gap) + s.asz) * k;
-  const to = t > hi && t < hi + w ? hi + w : t < lo && t > lo - w ? lo - w : t; return to === t ? e : seated(d, add(q, mul(u, to - t)));
+  const { s, k } = styleOf(d), b = textBox(g), t = dot(q, u), n = perp(u), o = d.ob === undefined ? n : polar(pt(0, 0), 1, d.ob), on = dot(o, n);
+  const ends = (x: DimS) => [d.p1, d.p2].map(p => dot(p, u) + (Math.abs(on) < 1e-9 ? 0 : (dot(sub(x.p3, p), n) * dot(o, u)) / on)).sort((a, c) => a - c), [l0, h0] = ends(d), [lo, hi] = ends(e), near = (b.x1 - b.x0) / 2 + Math.abs(s.gap) * k, w = near + s.asz * k;
+  const to = t > h0 ? Math.max(t, hi + w) : t < l0 ? Math.min(t, lo - w) : t > hi + near ? hi - w : t < lo - near ? lo + w : t; return to === t ? e : seated(d, add(q, mul(u, to - t)));
 }
 /** Ngược lại với seated: điểm trên đường kích thước ứng với chữ dời tay; chữ nằm chỗ khác thì là chính tâm chữ. */
 export function seat(d: DimS): Pt {

@@ -772,13 +772,15 @@ function* cExplode(h: Runner): Cmd {
 function* cStretch(h: Runner): Cmd {
   if (!h.cuts(true)) h.sel.clear();
   const es = yield* select(h, tr('Quét khung từ phải sang trái qua phần cần kéo giãn, Enter để tiếp tục')); if (!es.length) return;
-  const w = h.cuts(), part = es.filter(e => w?.cut.has(e.id)), whole = es.filter(e => !w?.cut.has(e.id)), pull = (e: Entity, d: Pt) => O.stretchIn(e, w!.cut.get(e.id)!, d); // mỗi đối tượng chỉ theo khung đầu tiên chọn được nó
+  const w = h.cuts(), part = es.filter(e => w?.cut.has(e.id)), whole = es.filter(e => !w?.cut.has(e.id)), cut = (e: Entity) => w!.cut.get(e.id)!, by = new Map(es.map(e => [e.id, e])), moves = (e: Entity, d: Pt) => !w?.cut.has(e.id) || !alike(O.stretchIn(e as Shape, cut(e), d), e as Shape),
+    free = (e: Entity, d: Pt): Entity => { if (e.type !== 'hatch' || !e.bond || e.bond.ids.flat().some(i => { const x = by.get(i); return x && moves(x, d); })) return e; const { bond, ...r } = e; return r as Entity; }, // không đường bao nào đổi: kéo như vùng gạch không liên kết
+    pull = (e: Entity, d: Pt): Entity => { const f = free(e, d), q = O.stretchIn(f as Shape, cut(e), d) as Entity; return f !== e && f.type === 'hatch' && q.type === 'hatch' && same(f.loops[0][0], q.loops[0][0]) ? e : q; }; // mỗi đối tượng chỉ theo khung đầu tiên chọn được nó
   let o = yield* askPt(tr`${es.length} đối tượng. Điểm gốc`, { z: true, opts: { D: tr('Độ dời') } });
   if (!o) return;
   const way = !isPt(o); if (!isPt(o)) o = h.last = pt(0, 0);
   const s = o, t = yield* askPt(o === h.last && same(o, pt(0, 0)) ? tr('Độ dời x,y') : tr('Điểm đến'), { z: true, base: pt(o.x, o.y), preview: q => [...part.slice(0, 400).map(e => pull(e, sub(q, s))), ...moved(whole, O.translate(sub(q, s)))] });
   if (!isPt(t)) return;
-  const d = sub(t, s), stay = part.filter(e => O.part3(e as Shape, w!.cut.get(e.id)!, d)).length, dz = rise(h, way ? null : s, t), m = shift3(h, whole, d, dz); part.forEach(e => h.doc.replace(e.id, O.stretchZ(e as Shape, w!.cut.get(e.id)!, d, O.hasZ(e) ? dz : 0))); if (part.some(e => e.type === 'spline' && e.lift?.zs && !alike(h.doc.get(e.id) as Shape, e as Shape))) h.log(tr('Spline 3D được kéo theo điểm điều khiển: dáng cong có thể hơi khác AutoCAD.'), true); if (dz && part.some(e => O.keepsZ(e as Shape, w!.cut.get(e.id)!))) h.log(tr('Giữ nguyên cao độ: đa tuyến phẳng kín hoặc nằm một phần trong khung, kích thước bán kính nằm một phần trong khung.'), true); if (stay) h.log(tr`${stay} hình nằm nghiêng trong không gian chỉ nằm một phần trong khung nên giữ nguyên.`, true); whole.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.hasZ(e) ? m : O.translate(d))));
+  const d = sub(t, s), stay = part.filter(e => O.part3(e as Shape, w!.cut.get(e.id)!, d)).length, dz = rise(h, way ? null : s, t), m = shift3(h, whole, d, dz); part.forEach(e => h.doc.replace(e.id, e.type === 'hatch' && !dz ? pull(e, d) : O.stretchZ(e as Shape, cut(e), d, O.hasZ(e) ? dz : 0))); if (part.some(e => e.type === 'spline' && e.lift?.zs && !alike(h.doc.get(e.id) as Shape, e as Shape))) h.log(tr('Spline 3D được kéo theo điểm điều khiển: dáng cong có thể hơi khác AutoCAD.'), true); if (dz && part.some(e => O.keepsZ(e as Shape, w!.cut.get(e.id)!))) h.log(tr('Giữ nguyên cao độ: đa tuyến phẳng kín hoặc nằm một phần trong khung, kích thước bán kính nằm một phần trong khung.'), true); if (stay) h.log(tr`${stay} hình nằm nghiêng trong không gian chỉ nằm một phần trong khung nên giữ nguyên.`, true); whole.forEach(e => h.doc.replace(e.id, O.transform(e as Shape, O.hasZ(e) ? m : O.translate(d))));
 }
 /** Điểm của đối tượng nằm trên vòng khi -ARRAY tròn không xoay, theo AutoCAD; null: lấy tâm khung bao. */
 function refPt(e: Entity | undefined): Pt | null {
@@ -997,23 +999,23 @@ const dimLinear = (kind: 'linear' | 'aligned') => function* (h: Runner): Cmd {
   if (!b) b = yield* askPt(tr('Gốc đường gióng thứ hai'), { base: p, preview: q => [line(p, q)] });
   if (!isPt(b) || same(p, b)) return;
   const r = b;
-  const U = h.ucs.a, P = h.flat(p), R = h.flat(r); let text: string | undefined, dir: number | null = null;
+  const U = h.ucs.a, P = h.flat(p), R = h.flat(r); let text: string | undefined, dir: number | null = null, turn = 0;
   // Kéo lên/xuống cho kích thước ngang, kéo sang bên cho kích thước đứng
   const mk = (q: Pt): DimS => {
-    const m = mid(P, R), Q = h.flat(q), dx = Math.abs(P.x - R.x), dy = Math.abs(P.y - R.y), ox = Math.abs(Q.x - m.x) - dx / 2, oy = Math.abs(Q.y - m.y) - dy / 2;
-    // Ngoài cả hai dải thì đo ngang, như AutoCAD; phương nào dài 0 thì lấy phương kia
-    const up = dx < 1e-9 || (dy >= 1e-9 && ox > oy && !(ox > 0 && oy > 0) && !(h.scripted && ox <= 0));
-    return { ...dim(h, kind, p, r, q, dir ?? (kind === 'linear' ? U + (up ? Math.PI / 2 : 0) : 0)), ...(text && { text }) };
+    const f = (p: Pt) => turned(p, -turn), A = f(P), B = f(R), m = mid(A, B), Q = f(h.flat(q)), dx = Math.abs(A.x - B.x), dy = Math.abs(A.y - B.y), ox = Math.abs(Q.x - m.x) - dx / 2, oy = Math.abs(Q.y - m.y) - dy / 2;
+    // Ngoài cả hai dải hoặc đúng mép dải đứng thì đo ngang, như AutoCAD; phương nào dài 0 thì lấy phương kia
+    const e = 1e-9 * (1 + Math.abs(m.x) + Math.abs(m.y)), up = dx < 1e-9 || (dy >= 1e-9 && oy < -e && (ox >= -e || (!h.scripted && ox > oy)));
+    return { ...dim(h, kind, p, r, q, dir ?? (kind === 'linear' ? U + turn + (up ? Math.PI / 2 : 0) : 0)), ...(text && { text }) };
   };
   for (;;) {
     const c = yield* askPt(tr('Vị trí đường kích thước'), { noSnap: true, opts: { T: tr('Chữ'), ...(kind === 'linear' && { H: tr('Ngang'), V: tr('Đứng'), R: tr('Xoay') }) }, preview: q => [mk(q)] });
     if (!c) return;
-    if (isPt(c)) { const d = mk(c); if (dimValue(d) < 1e-9) { h.log(tr('Kích thước theo phương này bằng 0.'), true); if (dir === null) return; dir = null; continue; } addDim(h.doc, d); return; }
+    if (isPt(c)) { const d = mk(c); if (dimValue(d) < 1e-9) { h.log(tr('Kích thước theo phương này bằng 0.'), true); if (dir === null && !turn) return; dir = null; turn = 0; continue; } addDim(h.doc, d); return; }
     if (!('opt' in c)) continue;
     if (c.opt === 'T') text = yield* dimText(text);
     else if (c.opt === 'H') dir = U;
     else if (c.opt === 'V') dir = U + Math.PI / 2;
-    else { const g = yield* askAng(h, tr('Góc của đường kích thước (độ)'), num(ang(sub(R, P)) / deg) === '0' ? 0 : Number(num(ang(sub(R, P)) / deg))); if (g !== null) dir = g * deg + U; }
+    else { const g = yield* askAng(h, tr('Góc của đường kích thước (độ)'), num(ang(sub(R, P)) / deg) === '0' ? 0 : Number(num(ang(sub(R, P)) / deg))); if (g !== null) { dir = null; turn = g * deg; } } // như AutoCAD: chỉ xoay hệ trục, chỗ đặt vẫn chọn đo ngang hay đứng
   }
 };
 const dimRound = (kind: 'radius' | 'diameter') => function* (h: Runner): Cmd {
