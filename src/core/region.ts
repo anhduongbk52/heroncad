@@ -103,8 +103,21 @@ const holds = (l: Loop, q: Pt) => q.x >= l.box.x0 && q.x <= l.box.x1 && q.y >= l
 const face = (rs: Regions, q: Pt, not = -1) => rs.reduce<Loop | null>((b, l) => (l.area > 0 && l.comp !== not && (!b || l.area < b.area) && holds(l, q) ? l : b), null);
 /** Biên của vùng chứa q: vòng ngoài trước, sau đó là các lỗ. Null nếu q không nằm trong vùng kín. */
 export const regionAt = (rs: Regions, q: Pt): Vtx[][] | null => loopsAt(rs, q)?.map(l => l.v) ?? null;
-/** Như loopsAt, kèm mọi vòng lồng sâu hơn bên trong: cách dò đảo của HATCH. */
-export const islandsAt = (rs: Regions, q: Pt): Loop[] | null => { const f = face(rs, q); return f && [f, ...rs.filter(l => l.area < 0 && l.comp !== f.comp && overlap(l.box, f.box) && most(l.flat, q => inside([f.flat], q)))]; };
+/**
+ * Như loopsAt, kèm mọi vòng lồng sâu hơn bên trong: cách dò đảo của HATCH. Các hình cắt nhau cho một vòng viền chung; như AutoCAD, hình nào không góp vào viền đó
+ * thì lại thành đảo riêng nằm bên trong. prims: các đường của một đối tượng.
+ */
+export function islandsAt(rs: Regions, q: Pt, prims?: (o: number) => Prim[]): Loop[] | null {
+  const f = face(rs, q); if (!f) return null;
+  const holes = rs.filter(l => l.area < 0 && l.comp !== f.comp && overlap(l.box, f.box) && most(l.flat, q => inside([f.flat], q))), out = [f, ...holes];
+  const left = (l: Loop, all: Regions) => {
+    const used = new Set(l.segs.flat()), rest = new Set(all.filter(o => o.comp === l.comp).flatMap(o => o.segs.flat()).filter(o => !used.has(o))); if (!rest.size) return;
+    const own: number[] = [], ps = [...rest].sort((a, b) => a - b).flatMap(o => prims!(o).map(p => { own.push(o); return p; })), sub = buildRegions(ps, own);
+    for (const o of sub) if (o.area < 0) { out.push(o); left(o, sub); }
+  };
+  if (prims) for (const l of holes) left(l, rs);
+  return out;
+}
 export const faceAt = (rs: Regions, q: Pt) => face(rs, q);
 export function loopsAt(rs: Regions, q: Pt): Loop[] | null {
   const f = face(rs, q);

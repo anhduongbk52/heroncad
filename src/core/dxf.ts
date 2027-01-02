@@ -645,8 +645,8 @@ export function readDxf(text: string, soft = false): ImportResult {
         for (let j = 0; j < m && i < c.length; j++) { const x = next(10), y = next(20); let b = 0; if (c[i]?.[0] === 42) b = F(i++); v.push({ x, y, b }); }
       } else {
         const m = next(93);
-        let end: Pt | null = null;
-        const join = (w: Vtx[]) => { // w gồm cả điểm cuối; đảo chiều nếu nối ngược
+        let end: Pt | null = null; const parts: Vtx[][] = [], join = (w: Vtx[]) => void parts.push(w);
+        const link = (w: Vtx[]) => { // w gồm cả điểm cuối; đảo chiều nếu nối ngược
           const rev = w.map((_, a): Vtx => { const q = w.length - 1 - a; return { x: w[q].x, y: w[q].y, b: q > 0 ? -w[q - 1].b : 0 }; });
           const use = end && dist(end, w[w.length - 1]) < dist(end, w[0]) - 1e-9 ? rev : w;
           v.push(...use.slice(0, -1)); end = use[use.length - 1];
@@ -668,6 +668,10 @@ export function readDxf(text: string, soft = false): ImportResult {
             else { const p = spline({ type: 'SPLINE', c: w, sub: [] }); if (p) join(p.map(q => ({ ...q, b: 0 }))); }
           } else return null;
         }
+        // AutoCAD đôi khi ghi thừa một cạnh đi ngược, ngay trước cạnh thật nối đúng hai điểm đó
+        const near = (p: Pt, q: Pt) => dist(p, q) < 1e-5, tip = (w: Vtx[]) => w[w.length - 1];
+        for (let j = 1; j + 1 < parts.length; j++) { const o = parts[j - 1], w = parts[j], z = parts[j + 1]; if (near(tip(o), z[0]) && near(w[0], tip(z)) && near(tip(w), z[0]) && !near(w[0], z[0]) && near(tip(z), (parts[j + 2] ?? parts[0])[0])) parts.splice(j, 1); }
+        parts.forEach(link);
       }
       if (v.length > 1) { loops.push(v); fl.push(flag & 17); }
     }

@@ -42,6 +42,12 @@ it('cờ từng vòng (mã 92) được đọc, dùng để tô và ghi lại; t
   expect(trueArea({ ...h, fl: [1, 1] } as Shape)).toBeCloseTo(200, 9); expect(trueArea({ ...h, fl: [0, 0, 0, 0] } as Shape)).toBeCloseTo(200, 9);
 });
 
+it('bỏ cạnh elip đi ngược mà AutoCAD ghi thừa', () => {
+  const ell = (a: number, b: number, w: number) => `72\n3\n10\n600.29626\n20\n154.0559\n11\n16.69178\n21\n0\n40\n0.60000012\n50\n${a}\n51\n${b}\n73\n${w}`, arc = (x: number, y: number, r: number, a: number, b: number) => `72\n2\n10\n${x}\n20\n${y}\n40\n${r}\n50\n${a}\n51\n${b}\n73\n0`;
+  const es = [ell(-194.3132940494628, 32.50311243952505, 0), arc(604.07529, 151.18222, 8.84617, 29.95744316830977, 126.6086164455611), ell(98.53151032996455, 120.4974971113563, 0), ell(194.3132940494628, 239.5025028886436, 1), arc(591.48508, 150.302, 6.55154, 60.26478631109831, 178.5544729988223)];
+  const A = (l: string[]) => trueArea(readDxf(`0\nSECTION\n2\nENTITIES\n0\nHATCH\n8\n0\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n2\nSOLID\n70\n1\n71\n0\n91\n1\n92\n1\n93\n${l.length}\n${l.join('\n')}\n97\n0\n75\n0\n76\n1\n98\n0\n0\nENDSEC\n0\nEOF\n`).doc.list(0)[0] as unknown as Shape)!;
+  expect(Math.abs(A(es) - 561.9)).toBeLessThan(0.1); expect(A(es)).toBeCloseTo(A(es.filter((_, i) => i !== 3)), 6);
+});
 describe('dò đảo như AutoCAD (đo bằng AutoCAD 2027)', () => {
   const P = (v: Vtx[]): Shape => ({ type: 'poly', closed: true, v }), O = (x: number, y: number, r: number): Shape => ({ type: 'circle', c: pt(x, y), r }), nest = [P(R(0, 0, 60, 60)), O(30, 30, 24), P(R(18, 18, 42, 42)), O(30, 30, 6)];
   const bench = (isl: number, pts: [number, number][] | null, shapes: Shape[] = nest) => {
@@ -61,10 +67,27 @@ describe('dò đảo như AutoCAD (đo bằng AutoCAD 2027)', () => {
     [2431, 1855, 3600].forEach((a, k) => { const b = bench(k, null); shift(b, 3, 21); expect(loopFlags(b.one())).toEqual([1, 16, 0, 16]); expect(Math.abs(b.area() - a)).toBeLessThan(0.6); });
   });
   it('cờ của các vòng cắt, chạm, trùng nhau', () => {
-    const f = (...s: Vtx[][]) => nested(s);
-    expect(f(C(30, 30, 20), C(50, 30, 15))).toEqual([1, 1]); expect(f(R(0, 0, 70, 60), C(25, 30, 15), C(42, 30, 12))).toEqual([1, 16, 16]); expect(f(C(30, 30, 25), C(55, 30, 15), C(25, 30, 10))).toEqual([1, 1, 17]);
-    expect(f(C(30, 30, 25), C(50, 30, 22), C(42, 30, 4))).toEqual([1, 1, 17]); expect(f(R(0, 0, 60, 40), R(0, 10, 30, 30))).toEqual([1, 17]); expect(f(R(0, 0, 60, 40), R(0, 0, 60, 40))).toEqual([17, 17]); expect(f(R(0, 0, 60, 50), C(30, 25, 15), C(30, 25, 15))).toEqual([1, 16, 16]);
-    expect(f(R(0, 0, 70, 60), R(5, 5, 65, 55), C(25, 30, 15), C(42, 30, 12))).toEqual([1, 16, 0, 0]); expect(f(R(0, 0, 50, 60), C(25, 30, 15), C(50, 30, 8), C(50, 30, 3))).toEqual([1, 16, 1, 17]);
+    // Cần cả đối tượng: điểm đầu của đường tròn quyết định bậc 17
+    const V = (s: Shape): Vtx[] => { const a = arced(s); return a.type === 'poly' ? a.v : a.type === 'circle' ? C(a.c.x, a.c.y, a.r) : []; }, f = (...s: Shape[]) => nested(s.map(V), false, s.map(x => [{ ...x, id: 1, layer: '0' } as Entity]));
+    expect(f(O(30, 30, 20), O(50, 30, 15))).toEqual([1, 1]); expect(f(P(R(0, 0, 70, 60)), O(25, 30, 15), O(42, 30, 12))).toEqual([1, 16, 16]); expect(f(O(30, 30, 25), O(55, 30, 15), O(25, 30, 10))).toEqual([1, 1, 17]);
+    expect(f(O(30, 30, 25), O(50, 30, 22), O(42, 30, 4))).toEqual([1, 1, 17]); expect(f(P(R(0, 0, 60, 40)), P(R(0, 10, 30, 30)))).toEqual([1, 17]); expect(f(P(R(0, 0, 60, 40)), P(R(0, 0, 60, 40)))).toEqual([17, 17]); expect(f(P(R(0, 0, 60, 50)), O(30, 25, 15), O(30, 25, 15))).toEqual([1, 16, 16]);
+    expect(f(P(R(0, 0, 70, 60)), P(R(5, 5, 65, 55)), O(25, 30, 15), O(42, 30, 12))).toEqual([1, 16, 0, 0]); expect(f(P(R(0, 0, 50, 60)), O(25, 30, 15), O(50, 30, 8), O(50, 30, 3))).toEqual([1, 16, 1, 17]);
+  });
+  it('đường tròn đồng tâm chọn bằng đối tượng: mỗi bậc chỉ tính một nửa', () => {
+    const c = [35, 26, 17, 8, 3].map(r => O(0, 0, r)), fl = (isl: number, s: Shape[], p: [number, number][] | null = null) => loopFlags(bench(isl, p, s).one());
+    expect(fl(1, c.slice(0, 2))).toEqual([1, 17]); expect(fl(1, c)).toEqual([1, 17, 16, 16, 0]); expect(fl(1, [...c.slice(0, 4)].reverse())).toEqual([16, 16, 17, 1]); expect(fl(1, [O(0, 0, 35), O(0, 1, 26), O(0, 0, 17)])).toEqual([1, 16, 0]);
+    expect(fl(1, [P(R(-38, -38, 38, 38)), ...c])).toEqual([1, 16, 16, 0, 0, 0]); expect(fl(1, [O(0, 2, 35), O(5, 2, 4)])).toEqual([1, 17]); expect(fl(1, [O(0, 1e-9, 35), O(0, 0, 8)])).toEqual([1, 16]);
+    const E = (a: number): Shape => ({ type: 'ellipse', c: pt(0, 0), mj: pt(30 * Math.cos(a), 30 * Math.sin(a)), ratio: 0.6, a0: 0, a1: 2 * Math.PI }); expect(fl(1, [E(0), O(3, 0, 8)])).toEqual([1, 17]); expect(fl(1, [E(0), O(3, 2, 8)])).toEqual([1, 16]); expect(fl(1, [E(Math.PI / 2), O(3, 0, 8)])).toEqual([1, 16]); expect(fl(1, [E(Math.PI), O(3, 0, 8)])).toEqual([1, 16]);
+    expect(fl(1, [O(33, 20, 6), O(0, 0, 35), O(0, 1, 26), O(0, 2, 17)])).toEqual([1, 1, 16, 0]); // bị vòng khác cắt qua thì không đổi bậc
+    expect(fl(1, c.slice(0, 3), [[30, 0]])).toEqual([1, 16, 0]); // bấm điểm: đường tròn bắt đầu từ bên trái nên tính đủ bậc, chỉ elip bao ngoài mới có nửa bậc
+    expect(fl(1, [E(0), O(0, 0, 8)], [[28, 1]])).toEqual([1, 17]); expect(fl(1, [E(0), O(0, 0, 14), O(0, 0, 5)], [[28, 1]])).toEqual([1, 17, 16]); expect(fl(1, [E(0), O(0, 3, 8)], [[28, 1]])).toEqual([1, 16]); expect(fl(1, [E(Math.PI), O(0, 0, 8)], [[28, 1]])).toEqual([1, 16]);
+    const k = bench(2, null, [E(0), O(3, 0, 8)]), a = k.area(); k.h.sel = new Set(k.ids); k.h.start('SCALE'); k.h.submit('0,0'); k.h.submit('1.3'); expect(k.area() / a).toBeCloseTo(1.69, 6);
+  });
+  it('hình nằm giữa nhóm đảo cắt nhau là đảo riêng', () => {
+    const F = P(R(0, 0, 100, 100)), AB = [O(40, 50, 25), O(65, 50, 25)], u = 3159.26;
+    for (const [s, n, a] of [[[O(40, 50, 6)], 3, 113.1], [[O(40, 46, 6), O(40, 54, 6)], 3, 201.4], [[O(40, 42, 4), O(40, 58, 4)], 4, 100.5], [[O(40, 50, 8), O(40, 50, 3)], 4, 201.06 - 28.27], [[P(R(30, 40, 75, 60))], 3, 900]] as [Shape[], number, number][]) {
+      const b = bench(0, [[2, 2]], [F, ...AB, ...s]); expect(b.one().loops).toHaveLength(n); expect(Math.abs(b.area() - (10000 - u + a))).toBeLessThan(0.2); expect(Math.abs(bench(1, [[2, 2]], [F, ...AB, ...s]).area() - (10000 - u))).toBeLessThan(0.2);
+    }
   });
   it('biên elip, spline vẫn là cung sau khi sửa; diện tích đúng', () => {
     const e: Shape = { type: 'ellipse', c: pt(0, 0), mj: pt(40, 0), ratio: 0.6, a0: 0, a1: 2 * Math.PI }, b = bench(1, null, [e]); shift(b, 0, 7); expect(b.one().bond).toBeDefined(); expect(b.area() / (Math.PI * 40 * 24)).toBeCloseTo(1, 6);

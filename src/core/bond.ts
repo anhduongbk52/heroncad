@@ -20,7 +20,7 @@ const area = (f: Pt[]) => Math.abs(f.reduce((s, p, i) => { const q = f[(i + 1) %
 const still = (a: Entity, b: Entity) => a === b || (a.type === 'insert' && b.type === 'insert' ? a.def === b.def && a.p.x === b.p.x && a.p.y === b.p.y && a.sx === b.sx && a.sy === b.sy && a.rot === b.rot : sameForm(a, b));
 
 export function mkBond(loops: Vtx[][], rims: readonly Rim[]): Bond {
-  const fl = rims.some(r => r.pick) ? picked(loops) : nested(loops); return { loops, ids: rims.map(r => r.of.map(e => e.id)), es: rims.map(r => r.of), flags: rims.map((r, i) => fl[i] | (r.pick ? 4 : 0)) };
+  const fl = rims.some(r => r.pick) ? picked(loops, rims.map(r => r.of)) : nested(loops, false, rims.map(r => r.of)); return { loops, ids: rims.map(r => r.of.map(e => e.id)), es: rims.map(r => r.of), flags: rims.map((r, i) => fl[i] | (r.pick ? 4 : 0)) };
 }
 /** Độ sâu của từng vòng: 0 là ngoài cùng, lẻ là lỗ. */
 const depths = (flat: Pt[][]) => { const a = flat.map(area); return flat.map((f, i) => flat.filter((g, k) => k !== i && a[k] > a[i] && inside([g], f[0])).length); };
