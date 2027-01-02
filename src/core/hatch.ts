@@ -84,17 +84,56 @@ export function gradFill(e: HatchS & { grad: Grad }): GradFill {
   return { round: false, a: at(x0, ym), b: at(x1, ym), stops: g.shift && cs.length < 3 ? ramp(bend) : cs.map((c, i): [number, Color] => [i / (cs.length - 1), c]) };
 }
 const flats = new WeakMap<HatchS, Pt[][]>(), segs = new WeakMap<HatchS, [Pt, Pt][] | null>();
-const fills = new WeakMap<HatchS, Vtx[][]>(), nests = new WeakMap<Vtx[][], number[]>();
-/** Cờ 1 và 16 của từng vòng: lấy từ file nếu có, không thì theo độ lồng nhau (ngoài cùng 1, vòng ngay bên trong 16, sâu hơn 0). */
-export function loopFlags(e: HatchS): number[] {
-  if (e.fl?.length === e.loops.length) return e.fl; if (e.bond?.loops === e.loops && e.bond.flags.some(f => f & 4)) return e.bond.flags.map(f => f & 17); // bấm điểm: mỗi vùng bấm có vòng ngoài riêng
-  return nested(e.loops);
+const fills = new WeakMap<HatchS, Vtx[][]>(), nests = new WeakMap<Vtx[][], number[]>(), plains = new WeakMap<Vtx[][], number[]>();
+/** Phần lớn trong vài đỉnh rải đều thỏa ok. Dùng cho vòng không cắt vòng khác: một đỉnh nằm sát biên thì riêng nó không nói được vòng ở trong hay ngoài. */
+export function most(l: readonly Pt[], ok: (q: Pt) => boolean): boolean { const n = Math.min(5, l.length), need = (n >> 1) + 1; let yes = 0; for (let i = 0; i < n; i++) { if (ok(l[Math.floor((i * l.length) / n)])) yes++; if (yes >= need) return true; if (i + 1 - yes > n - need) return false; } return false; }
+/** Cờ 1 và 16 của từng vòng: lấy từ file nếu có, không thì tính theo cách các vòng lồng nhau. */
+export const loopFlags = (e: HatchS): number[] => (e.fl?.length === e.loops.length ? e.fl : e.bond?.loops === e.loops && e.bond.flags.some(f => f & 4) ? picked(e.loops) : nested(e.loops));
+/** Vòng trùng khít với một vòng đứng trước. */
+export function twins(loops: Vtx[][]): number[] {
+  const out = loops.map(() => -1); if (loops.length < 2) return out; const b = loops.map(l => boxOf(l)), w = b.map(x => x.x1 - x.x0 + x.y1 - x.y0), ord = loops.map((_, i) => i).sort((i, j) => b[i].x0 - b[j].x0 || i - j);
+  const same = (i: number, k: number) => { const e = 1e-7 * w[i], g = loops[k], l = loops[i]; return g.length === l.length && Math.abs(b[k].y0 - b[i].y0) + Math.abs(b[k].x1 - b[i].x1) + Math.abs(b[k].y1 - b[i].y1) <= e && g.every(p => l.some(q => Math.abs(p.x - q.x) + Math.abs(p.y - q.y) <= e)) && Math.abs(sizeOf(g) - sizeOf(l)) <= e * (w[i] + Math.sqrt(sizeOf(l))); };
+  for (let a = 0; a < ord.length; a++) for (let c = a + 1; c < ord.length && b[ord[c]].x0 - b[ord[a]].x0 <= 1e-7 * w[ord[a]]; c++) { const i = Math.max(ord[a], ord[c]), k = Math.min(ord[a], ord[c]); if ((out[i] < 0 || k < out[i]) && same(i, k)) out[i] = k; }
+  return out;
 }
-function nested(loops: Vtx[][]): number[] {
-  let r = nests.get(loops); if (r) return r;
-  const f = loops.map(flatten), b = f.map(boxOf), in1 = (i: number, j: number) => b[i].x0 >= b[j].x0 && b[i].x1 <= b[j].x1 && b[i].y0 >= b[j].y0 && b[i].y1 <= b[j].y1 && inside([f[j]], f[i][0]);
-  r = f.map((_, i) => { let n = 0; for (let j = 0; j < f.length && n < 2; j++) if (j !== i && in1(i, j)) n++; return [1, 16, 0][n]; });
-  nests.set(loops, r); return r;
+const sizeOf = (v: Vtx[]) => Math.abs(flatten(v).reduce((s, p, i, l) => { const q = l[(i + 1) % l.length]; return s + p.x * q.y - q.x * p.y; }, 0));
+/** Hatch dò từ điểm bấm: vòng lấy hai lần (vừa là đảo, vừa là vòng ngoài của điểm khác) thì bản sau không mang cờ; AutoCAD cũng không dùng bậc 17 ở đây. */
+export function picked(loops: Vtx[][]): number[] { const t = twins(loops); const one = nested(t.every(k => k < 0) ? loops : loops.filter((_, i) => t[i] < 0), true); let k = 0; return t.map(x => (x < 0 ? one[k++] : 0)); }
+/** Hai vòng: 2 là cắt qua nhau, 1 là chỉ chạm, 0 là rời nhau hoặc nằm trọn trong nhau. */
+function meet(f: Pt[], bf: Box, g: Pt[], bg: Box): 0 | 1 | 2 {
+  const eps = 1e-7 * Math.max(bf.x1 - bf.x0, bf.y1 - bf.y0, bg.x1 - bg.x0, bg.y1 - bg.y0), x0 = Math.max(bf.x0, bg.x0) - eps, x1 = Math.min(bf.x1, bg.x1) + eps, y0 = Math.max(bf.y0, bg.y0) - eps, y1 = Math.min(bf.y1, bg.y1) + eps;
+  if (x0 > x1 || y0 > y1) return 0;
+  const cut = (l: Pt[]) => { const o: [Pt, Pt, number][] = []; for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length], n = Math.hypot(b.x - a.x, b.y - a.y); if (n && Math.min(a.x, b.x) <= x1 && Math.max(a.x, b.x) >= x0 && Math.min(a.y, b.y) <= y1 && Math.max(a.y, b.y) >= y0) o.push([a, b, n]); } return o; };
+  if (f.length > g.length) [f, g] = [g, f]; const A = cut(f); if (!A.length) return 0; const B = cut(g), off = (s: [Pt, Pt, number], p: Pt) => ((s[1].x - s[0].x) * (p.y - s[0].y) - (s[1].y - s[0].y) * (p.x - s[0].x)) / s[2]; let r: 0 | 1 = 0;
+  const on = (s: [Pt, Pt, number], p: Pt, d: number) => { if (Math.abs(d) > eps) return false; const t = ((s[1].x - s[0].x) * (p.x - s[0].x) + (s[1].y - s[0].y) * (p.y - s[0].y)) / s[2]; return t >= -eps && t <= s[2] + eps; };
+  for (const a of A) for (const b of B) {
+    const u = off(a, b[0]), v = off(a, b[1]); if ((u > eps && v > eps) || (u < -eps && v < -eps)) continue; const p = off(b, a[0]), q = off(b, a[1]);
+    if (((u > eps && v < -eps) || (u < -eps && v > eps)) && ((p > eps && q < -eps) || (p < -eps && q > eps))) return 2;
+    if (!r && (on(a, b[0], u) || on(a, b[1], v) || on(b, a[0], p) || on(b, a[1], q))) r = 1;
+  }
+  return r;
+}
+/**
+ * Cờ như AutoCAD tự tính: vòng ngoài cùng 1, vòng nằm trọn trong nó 16, sâu hơn 0. Vòng chỉ cắt qua nhau thì không tính là lồng nhau. Vòng ngoài cùng đã
+ * bị một vòng đứng trước cắt hay chạm thì những vòng bên trong lùi một bậc: 17, 16, 0.
+ */
+export function nested(loops: Vtx[][], plain = false): number[] {
+  const memo = plain ? plains : nests; let r = memo.get(loops); if (r) return r;
+  const f = loops.map(flatten), b = f.map(boxOf), n = f.length, size = f.map(l => Math.abs(l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p.x * q.y - q.x * p.y; }, 0))), depth = new Array<number>(n).fill(0), tops: number[][] = f.map(() => []), first = new Map<number, number>();
+  const B = new Float64Array(4 * n); b.forEach((x, i) => B.set([x.x0, x.y0, -x.x1, -x.y1], 4 * i)); const in1 = (i: number, j: number) => { i *= 4; j *= 4; return B[i] >= B[j] - 1e-9 && B[i + 2] >= B[j + 2] - 1e-9 && B[i + 1] >= B[j + 1] - 1e-9 && B[i + 3] >= B[j + 3] - 1e-9; };
+  const within = (i: number, j: number) => { const m = meet(f[i], b[i], f[j], b[j]); return m === 2 ? false : m === 0 ? most(f[i], q => inside([f[j]], q)) : f[i].filter((p, k) => { const q = f[i][(k + 1) % f[i].length]; return inside([f[j]], { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }) || inside([f[j]], p); }).length * 2 > f[i].length; };
+  const near = (k: number) => { let m = first.get(k); if (m === undefined) { m = n; for (let j = 0; j < n; j++) if (j !== k && meet(f[j], b[j], f[k], b[k])) { m = j; break; } first.set(k, m); } return m; };
+  const order = f.map((_, i) => i).sort((i, j) => size[j] - size[i]), twin = new Set<number>();
+  order.forEach((i, at) => {
+    for (let k = at - 1; k >= 0 && depth[i] < 3; k--) {
+      const j = order[k]; if (!in1(i, j)) continue;
+      if (size[j] - size[i] <= 1e-9 * size[j]) { if (in1(j, i) && meet(f[i], b[i], f[j], b[j]) === 1) { twin.add(i).add(j); } continue; }
+      if (depth[j] + 1 <= depth[i] && depth[j]) continue;
+      if (within(i, j)) { depth[i] = Math.max(depth[i], depth[j] + 1); if (!depth[j]) tops[i].push(j); }
+    }
+  });
+  r = f.map((_, i) => { const d = depth[i]; if (!d) return twin.has(i) && !plain ? 17 : 1; return !plain && tops[i].some(k => near(k) <= i) ? [1, 17, 16, 0][d] : d === 1 ? 16 : 0; });
+  memo.set(loops, r); return r;
 }
 /** Các vòng quyết định phần được tô theo luật chẵn lẻ. Như AutoCAD: chỉ vành ngoài thì lấy vòng có cờ 1 hoặc 16, tô kín thì lấy vòng có cờ 1. */
 export function filled(e: HatchS): Vtx[][] {

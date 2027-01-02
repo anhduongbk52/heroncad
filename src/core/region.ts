@@ -1,7 +1,7 @@
 /** Dò vùng kín quanh một điểm từ mạng đường bất kỳ (đường chưa cần nối hay cắt sẵn). */
-import { Box, Prim, Pt, ang, boxOf, dist, intersect, mul, norm, onPrim, overlap, primAt, primLen, primTangent } from './geom';
+import { Box, Prim, Pt, ang, boxOf, cross, dist, dot, intersect, mul, norm, onPrim, overlap, primAt, primLen, primTangent, sub } from './geom';
 import type { Vtx } from './entities';
-import { flatten, inside } from './hatch';
+import { flatten, inside, most } from './hatch';
 
 interface Half { /** Các đường đi qua đoạn này, và dấu chiều đi so với đường đầu tiên. */ own: number[]; fwd: boolean; from: number; to: number; v: Vtx[]; end: Pt; ang: number; curv: number; twin: number; loop: number }
 export interface Loop { /** Các đường tạo nên từng đoạn của vòng, theo số trong own. */ segs: number[][]; /** Số đường + 1, âm khi vòng đi ngược chiều đường. */ way: number[]; v: Vtx[]; flat: Pt[]; area: number; box: Box; comp: number }
@@ -17,11 +17,12 @@ export const pbox = (p: Prim): Box => {
 /** Đường đi từ s0 tới s1 của p dưới dạng đỉnh có bulge (không gồm điểm cuối). */
 function path(p: Prim, s0: number, s1: number): Vtx[] {
   if (p.k === 's') return [{ ...primAt(p, s0), b: 0 }];
-  if (p.k === 'b') { const n = Math.max(2, Math.ceil(48 * Math.abs(s1 - s0))); return Array.from({ length: n }, (_, i) => ({ ...primAt(p, s0 + ((s1 - s0) * i) / n), b: 0 })); }
+  // Elip, spline: chuỗi cung nhỏ, mỗi cung đi qua ba điểm của đường gốc
+  const arcs = (n: number): Vtx[] => Array.from({ length: n }, (_, i) => { const q = (k: number) => primAt(p, s0 + ((s1 - s0) * (i + k)) / n), a = q(0), m = q(0.5), z = q(1), u = sub(m, a), w = sub(z, m); return { ...a, b: Math.tan(Math.atan2(cross(u, w), dot(u, w)) / 2) }; });
+  if (p.k === 'b') return arcs(Math.max(2, Math.ceil(32 * Math.abs(s1 - s0))));
   const sw = p.sw * (s1 - s0);
   if (p.k === 'a') { const n = Math.abs(sw) > 3 ? 2 : 1; return Array.from({ length: n }, (_, i) => ({ ...primAt(p, s0 + ((s1 - s0) * i) / n), b: Math.tan(sw / n / 4) })); }
-  const n = Math.max(2, Math.ceil(Math.abs(sw) / 0.05));
-  return Array.from({ length: n }, (_, i) => ({ ...primAt(p, s0 + ((s1 - s0) * i) / n), b: 0 }));
+  return arcs(Math.max(2, Math.ceil(Math.abs(sw) / 0.066)));
 }
 
 /** Các đường nối tiếp nhau thành một vòng, đoạn cuối thẳng nếu còn hở. */
@@ -36,11 +37,13 @@ export function buildRegions(ps: Prim[], own?: number[]): Regions {
   const items = ps.map((p, i) => ({ p, i, b: pbox(p) })).sort((a, b) => a.b.x0 - b.b.x0);
   const cuts: number[][] = ps.map(() => [0, 1]);
   const mark = (i: number, q: Pt) => { const s = onPrim(ps[i], q); if (s !== null) cuts[i].push(s); };
+  // onPrim chỉ so theo chiều dọc đường: đầu mút phải nằm đúng trên đường mới được cắt
+  const tip = (i: number, q: Pt) => { const s = onPrim(ps[i], q); if (s !== null && dist(primAt(ps[i], s), q) < 3e-5) cuts[i].push(s); };
   for (let a = 0; a < items.length; a++) for (let b = a + 1; b < items.length && items[b].b.x0 <= items[a].b.x1 + 1e-6; b++) {
     const A = items[a], B = items[b];
     if (!overlap(A.b, B.b, 1e-6)) continue;
     for (const x of intersect(A.p, B.p)) { mark(A.i, x); mark(B.i, x); }
-    for (const s of [0, 1]) { mark(A.i, primAt(B.p, s)); mark(B.i, primAt(A.p, s)); }
+    for (const s of [0, 1]) { tip(A.i, primAt(B.p, s)); tip(B.i, primAt(A.p, s)); }
   }
   // Nút gộp theo ô lưới, đường chồng nhau chỉ giữ một
   const grid = new Map<string, number>(), nodes: Pt[] = [], T = 1e-5;
@@ -58,6 +61,7 @@ export function buildRegions(ps: Prim[], own?: number[]): Regions {
       const [s0, s1] = [c[j], c[j + 1]];
       if ((s1 - s0) * L < 1e-6) continue;
       const a = node(primAt(p, s0)), b = node(primAt(p, s1)), m = primAt(p, (s0 + s1) / 2), key = `${Math.min(a, b)},${Math.max(a, b)},${Math.round(m.x / 1e-4)},${Math.round(m.y / 1e-4)}`;
+      if (a === b && (s1 - s0) * L < 5e-5) continue; // mẩu ngắn hơn độ gộp nút: coi như một điểm
       const o = own![i], had = seen.get(key);
       if (had) { if (!had.includes(o)) had.push(o); continue; }
       const by = [o]; seen.set(key, by);
@@ -99,10 +103,12 @@ const holds = (l: Loop, q: Pt) => q.x >= l.box.x0 && q.x <= l.box.x1 && q.y >= l
 const face = (rs: Regions, q: Pt, not = -1) => rs.reduce<Loop | null>((b, l) => (l.area > 0 && l.comp !== not && (!b || l.area < b.area) && holds(l, q) ? l : b), null);
 /** Biên của vùng chứa q: vòng ngoài trước, sau đó là các lỗ. Null nếu q không nằm trong vùng kín. */
 export const regionAt = (rs: Regions, q: Pt): Vtx[][] | null => loopsAt(rs, q)?.map(l => l.v) ?? null;
+/** Như loopsAt, kèm mọi vòng lồng sâu hơn bên trong: cách dò đảo của HATCH. */
+export const islandsAt = (rs: Regions, q: Pt): Loop[] | null => { const f = face(rs, q); return f && [f, ...rs.filter(l => l.area < 0 && l.comp !== f.comp && overlap(l.box, f.box) && most(l.flat, q => inside([f.flat], q)))]; };
 export const faceAt = (rs: Regions, q: Pt) => face(rs, q);
 export function loopsAt(rs: Regions, q: Pt): Loop[] | null {
   const f = face(rs, q);
   if (!f) return null;
-  const holes = rs.filter(l => l.area < 0 && l.comp !== f.comp && overlap(l.box, f.box) && face(rs, l.flat[0], l.comp) === f);
+  const holes = rs.filter(l => l.area < 0 && l.comp !== f.comp && overlap(l.box, f.box) && most(l.flat, q => face(rs, q, l.comp) === f));
   return [f, ...holes];
 }

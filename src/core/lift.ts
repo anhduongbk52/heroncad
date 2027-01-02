@@ -74,6 +74,9 @@ export function flatOf(e: Shape): Shape {
   return withLift({ ...own, ...l.s } as unknown as Shape, up);
 }
 
+/** Sửa hình thật của e trong mặt phẳng nghiêng của nó, rồi chiếu lại. */
+export function inPlane<T extends Shape>(e: T, f: (s: Shape) => Shape): T { const l = e.lift; if (!l?.s || !l.n) return f(e) as T; const s = withLift(f(flatOf(e)), undefined); return withLift(project(s, l.n, l.z ?? 0), { ...l, s }) as T; }
+
 /** Phép đồng dạng trong không gian: v → r·v + o. r không đồng dạng thì hình nghiêng chỉ còn hình chiếu. */
 export function xf3<T extends Shape>(e: T, r: M3, o: V3 = [0, 0, 0]): T {
   const at = (p: Pt, z = 0): V3 => { const v = mulV(r, [p.x, p.y, z]); return [v[0] + o[0], v[1] + o[1], v[2] + o[2]]; }, xy = (v: V3) => pt(v[0], v[1]);

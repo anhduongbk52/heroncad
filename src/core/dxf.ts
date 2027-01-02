@@ -655,7 +655,7 @@ export function readDxf(text: string, soft = false): ImportResult {
           const t = next(72);
           if (t === 1) { const a = pt(next(10), next(20)), b = pt(next(11), next(21)); join([{ ...a, b: 0 }, { ...b, b: 0 }]); }
           else if (t === 2 || t === 3) {
-            const o = pt(next(10), next(20)), mj = t === 3 ? pt(next(11), next(21)) : pt(next(40), 0), ratio = t === 3 ? next(40) : 1, s = next(50) / R, e = next(51) / R, ccw = next(73) !== 0, g = ccw ? 1 : -1;
+            const o = pt(next(10), next(20)), mj = t === 3 ? pt(next(11), next(21)) : pt(next(40), 0), ratio = t === 3 ? next(40) : 1, par = (a: number) => { if (t === 2 || !(ratio > 0)) return a; const u = Math.atan2(Math.sin(a) / ratio, Math.cos(a)); return u + TAU * Math.round((a - u) / TAU); }, s = par(next(50) / R), e = par(next(51) / R), /* cạnh elip của hatch ghi góc thật, không phải tham số như ELLIPSE */ ccw = next(73) !== 0, g = ccw ? 1 : -1;
             const sw = sweep(s, e) * g, a0 = s * g, q = t === 2 ? Math.max(1, Math.ceil(Math.abs(sw) / 3)) : Math.max(8, Math.ceil((96 * Math.abs(sw)) / TAU));
             const at = (u: number) => { const x = Math.cos(u), y = Math.sin(u) * ratio; return pt(o.x + mj.x * x - mj.y * y, o.y + mj.y * x + mj.x * y); };
             join(t === 3 ? arcsOf(u => at(a0 + sw * u), q) : Array.from({ length: q + 1 }, (_, a) => ({ ...at(a0 + (sw * a) / q), b: a < q ? Math.tan(sw / q / 4) : 0 })));

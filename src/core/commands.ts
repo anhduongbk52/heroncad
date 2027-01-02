@@ -37,8 +37,8 @@ import { flatOf } from './ucs';
 import { bridge, cornerPair } from './corners';
 import { InsertS, HatchS, edges } from './entities';
 import { type Coded, coded, editOf, retyped, symbols } from './mtext';
-import { PATTERNS, hatchSegs, mkHatch } from './hatch';
-import { Regions, buildRegions, loopsAt, regionAt } from './region';
+import { PATTERNS, hatchSegs, mkHatch, picked } from './hatch';
+import { Regions, buildRegions, islandsAt, regionAt } from './region';
 import { Rim, blockEnts, mkBond, rimsOf } from './bond';
 import { squashed, type BlockDef, askedTags, badName, makeAtts, tagsOf } from './blocks';
 import { dragDyn, flipDyn, gripsOf, place, setDyn } from './dyneval';
@@ -831,7 +831,11 @@ function network(h: Runner) {
   return c;
 }
 const regions = (h: Runner) => network(h).r;
-const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = loopsAt(n.r, q); return l && rimsOf(l, n.es).map(r => ({ ...r, pick: true })); };
+/** Các vòng của vùng sẽ được tô khi bấm tại q. */
+const shown = (h: Runner, q: Pt): Vtx[][] => { const r = regions(h), k = h.mem.hIsl; return (k === 0 ? islandsAt(r, q)?.map(l => l.v) : regionAt(r, q)?.slice(0, k === 2 ? 1 : undefined)) ?? []; };
+const rimsAt = (h: Runner, q: Pt): Rim[] | null => { const n = network(h), l = islandsAt(n.r, q); return l && rimsOf(l, n.es).map((r, i) => ({ ...r, pick: true, top: !i })); };
+/** Bấm thêm điểm: như AutoCAD, vòng đã có với cùng vai trò (ngoài hay đảo) thì không lấy lại. */
+const fresh = (r: Rim[], had: Rim[]) => r.filter(x => !had.some(y => y.pick && y.top === x.top && y.v.length === x.v.length && y.of.length === x.of.length && y.of.every(e => x.of.includes(e)) && y.v.every(p => x.v.some(q => same(p, q)))));
 /** Các biên kín do những đối tượng đã chọn tạo thành. */
 function loopsIn(es: Entity[]): Rim[] {
   const loops: Rim[] = [];
@@ -841,7 +845,8 @@ function loopsIn(es: Entity[]): Rim[] {
   return loops;
 }
 function addHatch(h: Runner, rims: Rim[]) {
-  const m = h.mem, e: HatchS = mkHatch(rims.map(r => r.v), m.hatch, m.hScale, m.hAngle * deg + h.ucs.a);
+  const m = h.mem, e: HatchS = mkHatch(rims.map(r => r.v), m.hatch, m.hScale, m.hAngle * deg + h.ucs.a); if (m.hIsl) e.isl = m.hIsl as 1 | 2;
+  if (rims.length > 1 && rims.some(r => r.pick)) e.fl = picked(e.loops);
   const id = h.addUnder(e); // nằm sau đường biên, như AutoCAD
   if (m.hAssoc) h.doc.replace(id, { ...e, bond: mkBond(e.loops, rims) });
   if (e.pattern !== 'SOLID' && !hatchSegs(e)) h.log(tr('Mẫu quá dày so với vùng này nên hiện dạng tô mờ. Hãy tăng tỷ lệ mẫu.'), !h.scripted);
@@ -852,7 +857,7 @@ function* cHatchLine(h: Runner): Cmd {
   for (;;) {
     const a = yield* askPt(tr`Điểm bên trong vùng kín (${PATTERNS[m.hatch].label}, tỷ lệ ${num(m.hScale)}, góc ${num(m.hAngle)}°)`, { noSnap: true, opts: { P: tr('Mẫu'), S: tr('Chọn đối tượng') } });
     if (!a) break;
-    if (isPt(a)) { const r = rimsAt(h, a); if (r) loops.push(...r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
+    if (isPt(a)) { const r = rimsAt(h, a); if (r) loops.push(...fresh(r, loops)); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }
     if (!('opt' in a)) continue;
     if (a.opt === 'S') { h.sel.clear(); loops.push(...loopsIn(yield* select(h, tr('Chọn các đường biên, Enter để tiếp tục')))); h.sel.clear(); continue; }
     const n = ((yield* askText(tr`Tên mẫu hoặc S để tô đặc (${Object.keys(PATTERNS).join(', ')})`, m.hatch)) ?? m.hatch).toUpperCase().replace(/^_/, ''), k = n === 'S' ? 'SOLID' : n;
@@ -867,7 +872,7 @@ function* cHatch(h: Runner): Cmd {
   for (;;) {
     const a = yield* askPt(tr`Điểm bên trong vùng kín (${PATTERNS[m.hatch].label}, tỷ lệ ${num(m.hScale)}, góc ${num(m.hAngle)}°)`, {
       noSnap: true, opts: { P: tr('Mẫu'), C: tr('Tỷ lệ'), G: tr('Góc'), S: tr('Chọn đối tượng') },
-      preview: q => (regionAt(regions(h), q) ?? []).map((v): PolyS => ({ type: 'poly', closed: true, v })),
+      preview: q => shown(h, q).map((v): PolyS => ({ type: 'poly', closed: true, v })),
     });
     if (!a) return;
     if (isPt(a)) { const r = rimsAt(h, a); if (r) add(r); else h.log(tr('Điểm này không nằm trong vùng kín. Kiểm tra khe hở giữa các đường biên.'), true); continue; }

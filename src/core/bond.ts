@@ -1,7 +1,8 @@
 /** Gạch mặt cắt liên kết: tạo liên kết với đường bao, tính lại vùng gạch khi đường bao đổi, nối lại liên kết khi sao chép. */
 import { Pt, TAU, add, boxOf, dist, len, mul, norm, sub } from './geom';
 import { Bond, Entity, HatchS, Shape, Vtx, bbox, edges, isClosed } from './entities';
-import { flatten, inside, sameForm } from './hatch';
+import { flatten, inside, nested, picked, sameForm, twins } from './hatch';
+import { arced } from './bool';
 import { Loop, buildRegions, faceAt, trace } from './region';
 import { bare } from './width';
 import { rebondDims } from './dimbond';
@@ -10,7 +11,7 @@ import * as O from './ops';
 import type { Ucs } from './ucs';
 
 /** Một vòng biên và các đối tượng tạo nên nó. */
-export interface Rim { v: Vtx[]; of: Entity[]; /** Dò từ điểm bấm. */ pick?: boolean }
+export interface Rim { v: Vtx[]; of: Entity[]; /** Dò từ điểm bấm. */ pick?: boolean; /** Vòng ngoài của vùng bấm. */ top?: boolean }
 type Hatch = Entity & HatchS;
 type Get = (id: number) => Entity | undefined;
 const isHatch = (e: Entity | undefined): e is Hatch => e?.type === 'hatch';
@@ -19,8 +20,7 @@ const area = (f: Pt[]) => Math.abs(f.reduce((s, p, i) => { const q = f[(i + 1) %
 const still = (a: Entity, b: Entity) => a === b || (a.type === 'insert' && b.type === 'insert' ? a.def === b.def && a.p.x === b.p.x && a.p.y === b.p.y && a.sx === b.sx && a.sy === b.sy && a.rot === b.rot : sameForm(a, b));
 
 export function mkBond(loops: Vtx[][], rims: readonly Rim[]): Bond {
-  const flat = loops.map(flatten), holed = (i: number) => flat.filter((f, k) => k !== i && area(f) > area(flat[i]) && inside([f], flat[i][0])).length % 2 === 1;
-  return { loops, ids: rims.map(r => r.of.map(e => e.id)), es: rims.map(r => r.of), flags: rims.map((r, i) => (holed(i) ? 16 : 1) | (r.pick ? 4 : 0)) };
+  const fl = rims.some(r => r.pick) ? picked(loops) : nested(loops); return { loops, ids: rims.map(r => r.of.map(e => e.id)), es: rims.map(r => r.of), flags: rims.map((r, i) => fl[i] | (r.pick ? 4 : 0)) };
 }
 /** Độ sâu của từng vòng: 0 là ngoài cùng, lẻ là lỗ. */
 const depths = (flat: Pt[][]) => { const a = flat.map(area); return flat.map((f, i) => flat.filter((g, k) => k !== i && a[k] > a[i] && inside([g], f[0])).length); };
@@ -32,10 +32,10 @@ export function narrow(loops: Vtx[][]): number { const flat = loops.map(flatten)
  */
 export function seedsOf(e: HatchS, bound: Entity[][]): { at: Pt[]; px: number } | null {
   const b = e.bond; if (!b?.flags.some(f => f & 4) || bound.some((l, i) => l.some((x, j) => !still(x, b.es[i][j])))) return null;
-  const flat = e.loops.map(flatten), d = depths(flat), at: Pt[] = [];
-  for (let i = 0; i < flat.length; i++) if (!(d[i] % 2) && b.flags[i] & 4) {
-    const near = flat.filter((f, k) => k === i || (d[k] === d[i] + 1 && inside([flat[i]], f[0]))), p = middle(near.flat(), near); if (!inside(near, p)) return null; at.push(p);
-  }
+  // Như AutoCAD: mỗi vòng một điểm, nằm trong vùng đã bấm để lấy vòng đó
+  const flat = e.loops.map(flatten), twin = twins(e.loops), one = flat.filter((_, i) => twin[i] < 0), d = depths(one), size = one.map(area), ring = new Map<number, Pt | null>(), at: Pt[] = [];
+  const inRing = (i: number) => { let p = ring.get(i); if (p === undefined) { const near = one.filter((f, k) => k === i || (d[k] === d[i] + 1 && size[k] < size[i] && inside([one[i]], f[0]))); p = middle(near.flat(), near); if (!inside(near, p)) p = null; ring.set(i, p); } return p; };
+  for (let i = 0; i < flat.length; i++) if (b.flags[i] & 4) { const s = one.indexOf(flat[twin[i] < 0 ? i : twin[i]]), top = twin[i] < 0 ? one.findIndex((f, k) => !d[k] && (k === s || (size[k] > size[s] && inside([f], one[s][0])))) : s, p = inRing(top < 0 ? s : top); if (!p) return null; at.push(p); }
   const px = narrow(e.loops) * (b.px ?? 1 / 400); return at.length && px > 0 && Number.isFinite(px) ? { at, px } : null;
 }
 
@@ -47,10 +47,10 @@ export function outline(e: Shape): Vtx[] | null {
     let v = bare(e.v); if (!e.closed) { v = v.map((p, i) => (i === v.length - 1 ? { ...p, b: 0 } : p)); if (v.length > 2 && dist(v[0], v[v.length - 1]) < 1e-9) v = v.slice(0, -1); }
     return v.length > 2 || (v.length === 2 && v.some(p => p.b)) ? v : null;
   }
-  if (isClosed(e)) return buildRegions(ps).find(l => l.area > 0)?.v ?? null;
+  if (isClosed(e)) { const c = arced(e); return c.type === 'poly' ? c.v : buildRegions(ps).find(l => l.area > 0)?.v ?? null; }
   return trace(ps);
 }
-const chain = (es: Entity[]): Vtx[] | null => { try { const j = O.join(es); return j.poly.closed && j.used.length === es.length ? bare(j.poly.v) : null; } catch { return null; } };
+const chain = (es: Entity[]): Vtx[] | null => { try { const j = O.join(es.map(e => arced(e as Shape))); return j.poly.closed && j.used.length === es.length ? bare(j.poly.v) : null; } catch { return null; } };
 
 /** Nối dù đầu mút không chạm hẳn, khe hở bắc bằng đoạn thẳng; gap: khe lớn nhất. */
 function sewn(es: Entity[]): { v: Vtx[]; gap: number } | null {
@@ -132,8 +132,9 @@ export function follow(e: Hatch, get: Get, had: Get, hit: (id: number) => boolea
   if (moved && !edited.some(Boolean)) return { ...e, bond: { ...b, loops: e.loops } };
   if (now.some((l, i) => l.length === 1 && split(b.es[i][0], l[0]))) return loose(e);
   if (!stale.some(Boolean)) return moved ? { ...e, loops: b.loops } : e;
-  const flat = b.loops.map(flatten), dead = now.map(l => l.every(x => !x)), keep: number[] = [];
+  const flat = b.loops.map(flatten), dead = now.map(l => l.every(x => !x)), twin = moved ? [] : twins(b.loops), keep: number[] = [];
   for (let i = 0; i < now.length; i++) {
+    if (twin[i] >= 0 && b.flags[i] & 4) continue; // vòng lấy hai lần do bấm hai vùng lồng nhau: sửa đường bao là AutoCAD chỉ giữ một
     if (now[i].every(Boolean)) { keep.push(i); continue; }
     if (!dead[i] || !flat.some((f, k) => k !== i && !dead[k] && area(f) > area(flat[i]) && inside([f], flat[i][0]))) return loose(e);
   }
@@ -142,7 +143,7 @@ export function follow(e: Hatch, get: Get, had: Get, hit: (id: number) => boolea
     const v = reloop(b.loops[i], b.es[i], l), along = moved && same; es.push(v || along ? l : b.es[i]); // đang hở: giữ hình kín gần nhất, chờ khép lại
     return !v ? (along ? e.loops[i] : b.loops[i]) : along && alike(e.loops[i], v) ? e.loops[i] : v;
   });
-  return { ...e, loops, ...(e.fl?.length === b.loops.length && { fl: keep.map(i => e.fl![i]) }), bond: { ...b, loops, ids: keep.map(i => b.ids[i]), es, flags: keep.map(i => b.flags[i]) } };
+  return { ...e, loops, fl: undefined, bond: { ...b, loops, ids: keep.map(i => b.ids[i]), es, flags: keep.map(i => b.flags[i]) } };
 }
 
 /** Bản chép to của from: vùng gạch đi cùng đủ đường bao thì liên kết với các bản chép, còn lại thì thôi. Trả về số vùng mất liên kết. */

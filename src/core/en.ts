@@ -2933,6 +2933,7 @@ export const EN: Record<string, string> = {
   "Đang sửa khối": "Editing a Block",
   "Đã bỏ liên kết của vùng gạch với đường bao.": "Hatch boundary associativity removed.",
   "Đã bỏ liên kết của {0} vùng gạch với đường bao.": "Boundary associativity removed from {0} hatches.",
+  "Vòng lồng nhau trong gạch mới (0 xen kẽ, 1 chỉ vành ngoài, 2 tô kín)": "Nested islands in new hatches (0 normal, 1 outer, 2 ignore)",
   "Gạch mới liên kết với đường bao (0, 1)": "New hatches follow their boundary (0, 1)",
   "Đã đổi kiểu chữ của {0} đối tượng sang {1}.": "Changed the text style of {0} objects to {1}.",
   "Đã đổi {0} kích thước sang kiểu {1}.": "Changed {0} dimensions to style {1}.",

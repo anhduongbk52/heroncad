@@ -1,12 +1,14 @@
 /** Kiểu tô khi vòng lồng nhau (mã 75), diện tích hatch nhiều vòng, biên elip và spline. Số liệu đo bằng AutoCAD 2027. */
-import { expect, it } from 'vitest';
-import { oddArea } from '../src/core/bool';
+import { describe, expect, it } from 'vitest';
+import { arced, combine, oddArea } from '../src/core/bool';
 import { Doc } from '../src/core/doc';
-import type { HatchS, Shape, Vtx } from '../src/core/entities';
+import type { Entity, HatchS, Shape, Vtx } from '../src/core/entities';
 import { readDxf, writeDxf } from '../src/core/dxf';
-import { inHatch, mkHatch } from '../src/core/hatch';
+import { inHatch, loopFlags, mkHatch, nested } from '../src/core/hatch';
 import { pt } from '../src/core/geom';
 import { trueArea } from '../src/core/true3';
+import { Runner } from '../src/core/runner';
+import { COMMANDS } from '../src/core/commands';
 
 const R = (a: number, b: number, c: number, d: number): Vtx[] => [[a, b], [c, b], [c, d], [a, d]].map(([x, y]) => ({ x, y, b: 0 })), C = (x: number, y: number, r: number): Vtx[] => [{ x: x - r, y, b: 1 }, { x: x + r, y, b: 1 }];
 const nest = [R(0, 0, 40, 40), R(5, 5, 35, 35), R(10, 10, 30, 30)], back = (e: HatchS) => { const d = new Doc(); d.add(e as Shape); const s = writeDxf(d); return { s, e: readDxf(s).doc.list(0)[0] as unknown as HatchS }; };
@@ -25,6 +27,9 @@ it('biên là elip hay spline đọc thành cung, không thành đa giác', () =
   const H = (edge: string) => readDxf(`0\nSECTION\n2\nENTITIES\n0\nHATCH\n8\n0\n100\nAcDbHatch\n10\n0\n20\n0\n30\n0\n2\nSOLID\n70\n1\n71\n0\n91\n1\n92\n1\n${edge}\n97\n0\n75\n0\n76\n1\n98\n0\n0\nENDSEC\n0\nEOF\n`).doc.list(0)[0] as unknown as Shape;
   for (const w of [1, 0]) expect(Math.abs(trueArea(H(`93\n1\n72\n3\n10\n5\n20\n5\n11\n20\n21\n0\n40\n0.5\n50\n0\n51\n360\n73\n${w}`))! - 200 * Math.PI)).toBeLessThan(2e-3);
   const half = H('93\n2\n72\n3\n10\n0\n20\n0\n11\n20\n21\n0\n40\n0.5\n50\n0\n51\n180\n73\n1\n72\n1\n10\n-20\n20\n0\n11\n20\n21\n0'); expect(Math.abs(trueArea(half)! - 100 * Math.PI)).toBeLessThan(2e-3);
+  // Cạnh elip dở dang: mã 50, 51 là góc thật. Cung từ góc 45 độ tới 180 độ, khép bằng đoạn thẳng qua tâm
+  const k = 20 / Math.sqrt(5), u = Math.atan2(2, 1), line = (a: number, b: number, c: number, d: number) => `72\n1\n10\n${a}\n20\n${b}\n11\n${c}\n21\n${d}`;
+  for (const [s, e, w] of [[45, 180, 1], [-315, -180, 1], [180, 315, 0]]) { const g = H(`93\n3\n72\n3\n10\n0\n20\n0\n11\n20\n21\n0\n40\n0.5\n50\n${s}\n51\n${e}\n73\n${w}\n${w ? line(-20, 0, 0, 0) + '\n' + line(0, 0, k, k) : line(k, k, 0, 0) + '\n' + line(0, 0, -20, 0)}`); expect(Math.abs(trueArea(g)! - 100 * (Math.PI - u))).toBeLessThan(2e-3); }
   const sp = H('93\n2\n72\n4\n94\n3\n73\n0\n74\n0\n95\n8\n96\n4\n40\n0\n40\n0\n40\n0\n40\n0\n40\n1\n40\n1\n40\n1\n40\n1\n10\n0\n20\n0\n10\n0\n20\n20\n10\n30\n20\n20\n10\n30\n20\n0\n72\n1\n10\n30\n20\n0\n11\n0\n21\n0'); expect(Math.abs(trueArea(sp)! - 360)).toBeLessThan(5e-3);
 });
 it('nhiều vòng vẫn tính nhanh', () => { const l = [R(-5, -5, 2000, 2000)]; for (let i = 0; i < 50; i++) for (let j = 0; j < 50; j++) l.push(R(i * 10, j * 10, i * 10 + 8, j * 10 + 8)); const t = performance.now(); expect(oddArea(l)).toBeCloseTo(2005 ** 2 - 2500 * 64, 3); expect(performance.now() - t).toBeLessThan(1500); });
@@ -35,4 +40,52 @@ it('cờ từng vòng (mã 92) được đọc, dùng để tô và ghi lại; t
   // Cờ lạ từ AutoCAD: vòng trong cũng là vòng ngoài thì bị trừ dù là kiểu tô kín
   const b = back({ ...h, fl: [1, 17, 1, 16] }); expect(fl(b.s)).toEqual([1, 17, 1, 16]); expect(trueArea(b.e as Shape)).toBeCloseTo(164, 9); expect(trueArea({ ...b.e, isl: 1 } as Shape)).toBeCloseTo(168, 9);
   expect(trueArea({ ...h, fl: [1, 1] } as Shape)).toBeCloseTo(200, 9); expect(trueArea({ ...h, fl: [0, 0, 0, 0] } as Shape)).toBeCloseTo(200, 9);
+});
+
+describe('dò đảo như AutoCAD (đo bằng AutoCAD 2027)', () => {
+  const P = (v: Vtx[]): Shape => ({ type: 'poly', closed: true, v }), O = (x: number, y: number, r: number): Shape => ({ type: 'circle', c: pt(x, y), r }), nest = [P(R(0, 0, 60, 60)), O(30, 30, 24), P(R(18, 18, 42, 42)), O(30, 30, 6)];
+  const bench = (isl: number, pts: [number, number][] | null, shapes: Shape[] = nest) => {
+    const d = new Doc(), h = new Runner(d); h.register(COMMANDS); const ids = shapes.map(s => d.add(s)); h.mem.hIsl = isl; h.mem.hatch = 'SOLID'; h.start('-HATCH');
+    if (pts) pts.forEach(([x, y]) => h.point(pt(x, y))); else { h.submit('S'); h.sel = new Set(ids); h.submit(''); } h.submit('');
+    const one = () => d.list().find(e => e.type === 'hatch') as Entity & HatchS; return { d, h, ids, one, area: () => trueArea(one() as Shape)! };
+  };
+  const shift = (b: ReturnType<typeof bench>, i: number, y: number) => { b.h.sel = new Set([b.ids[i]]); b.h.start('MOVE'); b.h.submit('0,0'); b.h.submit(`0,${y}`); };
+  it('bấm vành ngoài thì lấy mọi vòng bên trong; mặc định chỉ tô vành ngoài', () => {
+    expect(new Runner(new Doc()).mem.hIsl).toBe(1);
+    [2253.3, 1790.4, 3600].forEach((a, k) => { const b = bench(k, [[2, 2]]); expect(b.one().loops).toHaveLength(4); expect(loopFlags(b.one())).toEqual([1, 16, 0, 0]); expect(b.area()).toBeCloseTo(a, 1); expect(b.one().isl).toBe(k || undefined); });
+  });
+  it('bấm hai vùng lồng nhau: vòng chung lấy hai lần, sửa đường bao thì còn một', () => {
+    [[3137.1, 2253.3], [1790.4, 1790.4], [3600, 3600]].forEach(([a, z], k) => { const b = bench(k, [[2, 2], [30, 15]]); expect(b.one().loops).toHaveLength(5); expect(b.area()).toBeCloseTo(a, 1); const r = readDxf(writeDxf(b.d)).doc.list().find(e => e.type === 'hatch') as HatchS; expect(trueArea(r as Shape)).toBeCloseTo(a, 1); shift(b, 3, 2); expect(b.one().loops).toHaveLength(4); expect(b.one().bond).toBeDefined(); expect(b.area()).toBeCloseTo(z, 1); });
+  });
+  it('đảo bị dời ra cắt vòng chứa nó thì cờ được tính lại', () => {
+    [2431, 1855, 3600].forEach((a, k) => { const b = bench(k, null); shift(b, 3, 21); expect(loopFlags(b.one())).toEqual([1, 16, 0, 16]); expect(Math.abs(b.area() - a)).toBeLessThan(0.6); });
+  });
+  it('cờ của các vòng cắt, chạm, trùng nhau', () => {
+    const f = (...s: Vtx[][]) => nested(s);
+    expect(f(C(30, 30, 20), C(50, 30, 15))).toEqual([1, 1]); expect(f(R(0, 0, 70, 60), C(25, 30, 15), C(42, 30, 12))).toEqual([1, 16, 16]); expect(f(C(30, 30, 25), C(55, 30, 15), C(25, 30, 10))).toEqual([1, 1, 17]);
+    expect(f(C(30, 30, 25), C(50, 30, 22), C(42, 30, 4))).toEqual([1, 1, 17]); expect(f(R(0, 0, 60, 40), R(0, 10, 30, 30))).toEqual([1, 17]); expect(f(R(0, 0, 60, 40), R(0, 0, 60, 40))).toEqual([17, 17]); expect(f(R(0, 0, 60, 50), C(30, 25, 15), C(30, 25, 15))).toEqual([1, 16, 16]);
+    expect(f(R(0, 0, 70, 60), R(5, 5, 65, 55), C(25, 30, 15), C(42, 30, 12))).toEqual([1, 16, 0, 0]); expect(f(R(0, 0, 50, 60), C(25, 30, 15), C(50, 30, 8), C(50, 30, 3))).toEqual([1, 16, 1, 17]);
+  });
+  it('biên elip, spline vẫn là cung sau khi sửa; diện tích đúng', () => {
+    const e: Shape = { type: 'ellipse', c: pt(0, 0), mj: pt(40, 0), ratio: 0.6, a0: 0, a1: 2 * Math.PI }, b = bench(1, null, [e]); shift(b, 0, 7); expect(b.one().bond).toBeDefined(); expect(b.area() / (Math.PI * 40 * 24)).toBeCloseTo(1, 6);
+    const c = bench(1, [[0, 0]], [e]); expect(c.area() / (Math.PI * 40 * 24)).toBeCloseTo(1, 6); c.d.replace(c.ids[0], { ...e, mj: pt(50, 0), ratio: 0.5 } as Shape); expect(c.one().loops[0].length).toBeLessThan(200);
+  });
+  it('MIRROR hatch nghiêng giữ mặt phẳng và góc mẫu', () => {
+    const d = new Doc(), h = new Runner(d); h.register(COMMANDS); const n = [0.6, 0, 0.8], t = writeDxf((() => { const q = new Doc(); q.add(mkHatch([R(0, 0, 10, 10)], 'ANSI31', 1, 0.5)); return q; })()).replace(/(AcDbHatch[\s\S]*?\n210\r?\n)0\.0(\r?\n220\r?\n)0\.0(\r?\n230\r?\n)1\.0/, `$1${n[0]}$2${n[1]}$3${n[2]}`);
+    const e = readDxf(t).doc.list()[0] as Entity & HatchS; expect(e.lift?.s).toBeDefined(); const id = d.add(e as Shape); h.sel = new Set([id]); h.start('MIRROR'); for (const s of ['0,0', '0,10', 'Y']) h.submit(s);
+    const g = d.get(id) as Entity & HatchS; expect(g.lift?.n?.map(v => +v.toFixed(6) + 0)).toEqual([-0.6, 0, 0.8]); expect((g.lift!.s as HatchS).angle).toBeCloseTo((e.lift!.s as HatchS).angle, 9); expect((g.lift!.s as HatchS).lines[0].a).toBeCloseTo((e.lift!.s as HatchS).lines[0].a, 9); expect(trueArea(g as Shape)).toBeCloseTo(100, 6);
+  });
+  it('bấm hai vùng hai bên đường chia: đảo mang cờ 16, không phải 17', () => {
+    const L: Shape = { type: 'line', a: pt(30, 0), b: pt(30, 60) }, b = bench(2, [[2, 2], [58, 2]], [P(R(0, 0, 60, 60)), L, O(45, 30, 6)]); expect([...loopFlags(b.one())].sort()).toEqual([1, 1, 16]); expect(b.area()).toBeCloseTo(3600, 6);
+    expect(b.one().bond!.flags.map(f => f & 17).sort()).toEqual([1, 1, 16]); const r = readDxf(writeDxf(b.d)).doc.list().find(e => e.type === 'hatch') as HatchS; expect(trueArea({ ...r, fl: undefined } as Shape)).toBeCloseTo(3600, 6);
+  });
+  it('cắt hatch bằng đa giác: phần trong cộng phần ngoài bằng cả hatch, kể cả khi đỉnh vùng cắt nằm trên đường cong', () => {
+    const arc = (x: number, y: number, a: number, k: number, t: number) => { const q = arced({ type: 'ellipse', c: pt(x, y), mj: pt(a * Math.cos(t), a * Math.sin(t)), ratio: k, a0: 0, a1: 2 * Math.PI }); return q.type === 'poly' ? q.v : []; };
+    const cut = [[-32, -14.4], [16, -21.6], [28, 4.8], [0, -2.4], [-16, 19.2]].map(([x, y]) => ({ x, y, b: 0 }));
+    for (let i = 0; i < 24; i++) for (const loops of [[arc(0, 0, 40, 0.6, 0), arc(-4 + i, i / 3, 9 + i / 7, 0.45 + i / 60, i / 4)], [C(0, 0, 50), arc(20 - i, 5, 6, 0.7, i / 5)]]) { const all = oddArea(loops), a = oddArea(combine([loops], [[cut]], 'and')), b = oddArea(combine([loops], [[cut]], 'not')); expect(Math.abs(a + b - all), `${i}`).toBeLessThan(1e-3 * all ** 0.5); }
+  });
+  it('UNION spline với elip ở tọa độ lớn: không mất vòng (AutoCAD 2244)', () => {
+    const v = ([{"type": "spline", "deg": 3, "knots": [0, 0, 0, 0, 24.23217530379143, 48.46435207724417, 72.6965141560089, 96.92868668702722, 121.1608641671324, 145.3927391984626, 145.3927391984626, 145.3927391984626, 145.3927391984626], "c": [{"x": 300921.15153, "y": 300900}, {"x": 300921.1514892374, "y": 300909.7694894393}, {"x": 300916.921180895, "y": 300929.3084855263}, {"x": 300888.3665363783, "y": 300920.1495094803}, {"x": 300866.1575457361, "y": 300899.9997542053}, {"x": 300888.3668266792, "y": 300879.8503161201}, {"x": 300916.9215040361, "y": 300870.6917895375}, {"x": 300921.1515707622, "y": 300890.2306316193}, {"x": 300921.15153, "y": 300900}], "closed": true}, {"type": "ellipse", "c": {"x": 300888.49195, "y": 300917.89682}, "mj": {"x": 22.28214000002481, "y": 0}, "ratio": 0.5999998204833608, "a0": 0, "a1": 6.283185307179586}] as Shape[]).map(e => { const q = arced(e); return q.type === 'poly' ? q.v : []; });
+    expect(Math.abs(oddArea(combine([[v[0]]], [[v[1]]], 'or')) - 2244.29)).toBeLessThan(0.1);
+  });
 });

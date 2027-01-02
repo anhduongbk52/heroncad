@@ -1,9 +1,10 @@
 /** Các câu hỏi và tiện ích dùng chung cho lệnh. */
 import { tr } from './lang';
 import { Pt, ang, dist, len, norm, overlap, polar, pt, sub, unit } from './geom';
-import { CircleS, Entity, Shape, bbox, hitDist, poly } from './entities';
+import { CircleS, Entity, HatchS, Shape, bbox, hitDist, poly } from './entities';
 import { expand } from './blocks';
 import * as O from './ops';
+import { flatOf, inPlane } from './lift';
 import { unflip } from './table';
 import { restAt } from './dimgeo';
 import type { Ans, Ghost, Req, Runner } from './runner';
@@ -79,7 +80,7 @@ export const applied = (e: Entity, m: O.Mat): Shape => {
   // Vùng chuyển màu giữ nguyên hướng khi xoay, lật, như AutoCAD
   if (r.type === 'hatch' && e.type === 'hatch' && e.grad) return { ...r, grad: e.grad };
   // MIRRHATCH = 0: lật vùng gạch chỉ lật đường bao, mẫu giữ nguyên
-  if (r.type === 'hatch' && e.type === 'hatch' && !r.grad && m.a * m.d - m.b * m.c < 0) return { ...r, angle: e.angle, lines: e.lines };
+  if (r.type === 'hatch' && e.type === 'hatch' && !r.grad && m.a * m.d - m.b * m.c < 0) { const was = flatOf(e) as HatchS; return inPlane(r, s => ({ ...s, angle: was.angle, lines: was.lines }) as Shape); }
   // Phóng to thì chữ bán kính, đường kính đang ở chỗ mặc định bên ngoài vẫn ở chỗ mặc định
   if (r.type === 'dim' && e.type === 'dim' && !r.x && Math.abs(Math.hypot(m.a, m.b) - 1) > 1e-9) { const a = restAt(e), b = a && dist(a, e.p3) < 0.1 * e.h ? restAt(r) : null; if (b) return { ...r, p3: b }; }
   return r;

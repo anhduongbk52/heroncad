@@ -2,7 +2,7 @@
 import { Box, Pt, add, ang, boxOf, bulgePrim, cross, dist, dot, inBox, intersect, mul, norm, overlap, perp, primAt, primTangent, pt, same, sub } from './geom';
 import { PolyS, Shape, Vtx, area, isClosed, prims } from './entities';
 import { crosses } from './offset';
-import { flatten, inside } from './hatch';
+import { flatten, inside, most, twins } from './hatch';
 import { buildRegions, loopsAt, pbox, regionAt } from './region';
 
 export const closedPoly = (v: Vtx[]): PolyS => ({ type: 'poly', closed: true, v });
@@ -40,6 +40,7 @@ export function netArea(e: Shape): number | null {
 }
 /** Diện tích phần nằm trong một số lẻ các vòng. Các vòng cắt hay chạm nhau được dò mặt, nhóm còn lại chỉ xét lồng nhau. */
 export function oddArea(loops: Vtx[][]): number {
+  { const t = twins(loops), off = new Set<number>(); t.forEach((k, i) => { if (k >= 0 && !off.has(k)) off.add(k).add(i); }); if (off.size) loops = loops.filter((_, i) => !off.has(i)); } // hai vòng trùng khít thì triệt tiêu nhau
   const L = loops.map(v => { const f = flatten(v), ps = prims(closedPoly(v)); return { v, f, ps, bs: ps.map(pbox), box: boxOf(f) }; }).filter(l => l.v.length > 1), n = L.length, top = L.map((_, i) => i), root = (i: number): number => { while (top[i] !== i) i = top[i] = top[top[i]]; return i; };
   const ord = L.map((_, i) => i).sort((a, b) => L[a].box.x0 - L[b].box.x0), near: number[][] = L.map(() => []);
   for (let a = 0; a < n; a++) for (let b = a + 1; b < n && L[ord[b]].box.x0 <= L[ord[a]].box.x1; b++) {
@@ -49,7 +50,7 @@ export function oddArea(loops: Vtx[][]): number {
   const groups = new Map<number, number[]>(); L.forEach((_, i) => { const r = root(i), g = groups.get(r); if (g) g.push(i); else groups.set(r, [i]); });
   let sum = 0;
   for (const [r, g] of groups) {
-    const out = near[g[0]].filter(j => root(j) !== r && inside([L[j].f], L[g[0]].f[0])).length % 2; let s = 0;
+    const out = near[g[0]].filter(j => root(j) !== r && most(L[g[0]].f, q => inside([L[j].f], q))).length % 2; let s = 0;
     if (g.length === 1) s = area(closedPoly(L[g[0]].v)) ?? 0;
     else {
       const rs = buildRegions(g.flatMap(i => L[i].ps));
